@@ -726,7 +726,7 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
     private func rebuildFormatIfNeeded() {
         let sr = engine.outputNode.outputFormat(forBus: 0).sampleRate
         let target = AVAudioFormat(standardFormatWithSampleRate: sr > 0 ? sr : 48000, channels: 2)
-        if let cur = chainFormat, abs(cur.sampleRate - target.sampleRate) < 0.5 {
+        if let cur = chainFormat, let tgt = target, abs(cur.sampleRate - tgt.sampleRate) < 0.5 {
             connectTail()
             return
         }
