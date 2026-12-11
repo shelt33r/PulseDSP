@@ -53,7 +53,9 @@ jobs:
           cp assets/icon.png .icon-src/icon-only.png
           npx capacitor-assets generate --ios --assetPath .icon-src --iconBackgroundColor '#07070b' --iconBackgroundColorDark '#07070b'
 
-      - name: Info.plist — background audio + Files app access
+      - name: Info.plist — background audio + Files app access + версия из run_number
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           PLIST=ios/App/App/Info.plist
           PB=/usr/libexec/PlistBuddy
@@ -64,7 +66,14 @@ jobs:
           $PB -c "Add :UIFileSharingEnabled bool true" "$PLIST"
           $PB -c "Delete :LSSupportsOpeningDocumentsInPlace" "$PLIST" 2>/dev/null || true
           $PB -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$PLIST"
+          # Автоверсия: CFBundleShortVersionString = 1.<run_number>, CFBundleVersion = <run_number>
+          $PB -c "Delete :CFBundleShortVersionString" "$PLIST" 2>/dev/null || true
+          $PB -c "Add :CFBundleShortVersionString string 1.${RUN_NUMBER}" "$PLIST"
+          $PB -c "Delete :CFBundleVersion" "$PLIST" 2>/dev/null || true
+          $PB -c "Add :CFBundleVersion string ${RUN_NUMBER}" "$PLIST"
           plutil -lint "$PLIST"
+          $PB -c "Print :CFBundleShortVersionString" "$PLIST"
+          $PB -c "Print :CFBundleVersion" "$PLIST"
           $PB -c "Print :UIBackgroundModes" "$PLIST"
 
       - name: AppDelegate.swift — AVAudioSession (.playback)
@@ -90,6 +99,31 @@ jobs:
                   sys.exit('didFinishLaunchingWithOptions not found')
           p.write_text(s)
           print(s)
+          PY
+
+      - name: Подставить версию сборки в www/index.html (до cap sync)
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          BUILD_VERSION="v1.${RUN_NUMBER}"
+          echo "BUILD_VERSION=${BUILD_VERSION}"
+          python3 - <<'PY'
+          import os, pathlib, re, sys
+          run = os.environ["RUN_NUMBER"]
+          version = f"v1.{run}"
+          p = pathlib.Path("www/index.html")
+          s = p.read_text(encoding="utf-8")
+          # JS-константа BUILD_VERSION (главный источник для подписи в DSP)
+          s2, n1 = re.subn(r"(const BUILD_VERSION\s*=\s*')v1\.\d+(')", rf"\g<1>{version}\g<2>", s, count=1)
+          if n1 != 1:
+              sys.exit(f"BUILD_VERSION не найдена в www/index.html (n={n1})")
+          s = s2
+          # HTML-подпись и meta (для надёжности / до загрузки JS)
+          s = re.sub(r'(id="buildVersion"[^>]*>)v1\.\d+(<)', rf'\g<1>{version}\g<2>', s, count=1)
+          s = re.sub(r'(<meta name="pulsedsp-version" content=")v?[\d.]+(")', rf'\g<1>1.{run}\g<2>', s, count=1)
+          p.write_text(s, encoding="utf-8")
+          m = re.search(r"(const BUILD_VERSION\s*=\s*')([^']+)(')", s)
+          print("BUILD_VERSION в www/index.html:", m.group(2) if m else "??")
           PY
 
       - name: Sync web assets and plugins
@@ -200,18 +234,21 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
 
-      - name: Package PulseDSP.ipa
+      - name: Package PulseDSP-v1.${{ github.run_number }}.ipa
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
+          IPA_NAME="PulseDSP-v1.${RUN_NUMBER}.ipa"
           APP=$(find ios/App/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           test -n "$APP" || { echo "App bundle not found"; exit 1; }
           rm -rf Payload && mkdir Payload
           cp -R "$APP" Payload/
-          zip -qry PulseDSP.ipa Payload
-          ls -lh PulseDSP.ipa
+          zip -qry "$IPA_NAME" Payload
+          ls -lh "$IPA_NAME"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PulseDSP-ipa
-          path: PulseDSP.ipa
+          name: PulseDSP-v1.${{ github.run_number }}
+          path: PulseDSP-v1.${{ github.run_number }}.ipa
           retention-days: 14

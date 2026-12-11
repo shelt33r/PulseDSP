@@ -531,6 +531,7 @@
         → RoughRider3 (AUv3) → Output Level → выход. HTML-аудио и Web Audio на iOS не используются.
       </p>
       <p class="dsp-hint" id="engineStatus" style="font-weight:700;font-size:13px;color:#fff"></p>
+      <p class="dsp-hint" id="buildVersion" style="font-size:12px;text-align:center">v1.0</p>
     </div>
   </section>
 
@@ -568,6 +569,7 @@ function getPlugin(name) {
 const Engine = isIOS ? getPlugin('NativeAudioEngine') : null;
 const native = !!Engine;
 
+const BUILD_VERSION = 'v1.0';
 const APP_VERSION = '3.0';
 const META_V = 3;
 const LAST_KEY = 'pulsedsp.last';
@@ -694,7 +696,7 @@ const els = {
   rrOn: $('#rrOn'), rrBypass: $('#rrBypass'), rrOpen: $('#rrOpen'), rrDb: $('#rrDb'), rrDbVal: $('#rrDbVal'),
   rrStatus: $('#rrStatus'), modRR: $('#modRR'),
   bgA: $('#bgA'), bgB: $('#bgB'), toast: $('#toast'),
-  engineStatus: $('#engineStatus')
+  engineStatus: $('#engineStatus'), buildVersion: $('#buildVersion')
 };
 
 function setStatus(msg) { els.libStatus.textContent = msg || ''; }
@@ -1860,6 +1862,10 @@ function updateDspUI() {
   if (els.engineStatus) {
     els.engineStatus.textContent = native ? 'Engine: Native Swift' : 'Engine: Fallback HTML';
     els.engineStatus.style.color = native ? '#34c759' : '#ff9f0a';
+  }
+
+  if (els.buildVersion) {
+    els.buildVersion.textContent = 'PulseDSP ' + BUILD_VERSION;
   }
 
   els.dspBtn.classList.toggle('on', s.eqOn || s.rateOn || (DSP.loaded && !s.rrBypass));
