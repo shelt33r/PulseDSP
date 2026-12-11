@@ -17,6 +17,7 @@
   :root{
     --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",Arial,sans-serif;
     --accent:#fa2d48;                 /* акцент Apple Music */
+    --brand-accent:hsl(255 90% 75%);   /* DSP в бренде: дефолт, затем цвет обложки */
     --green:#34c759;                  /* iOS-переключатели */
     --text:#fff;
     --muted:rgba(255,255,255,.65);
@@ -53,8 +54,8 @@
   #app{position:relative;z-index:1;height:100%;display:flex;flex-direction:column;
     padding:calc(var(--sat) + 8px) calc(var(--sar) + 22px) calc(var(--sab) + 14px) calc(var(--sal) + 22px)}
   .topbar{height:34px;display:flex;align-items:center;justify-content:space-between;flex:0 0 auto}
-  .brand{font-size:11.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;
-    color:rgba(255,255,255,.5)}
+  .brand{font-weight:700;font-size:17px;letter-spacing:-0.02em;color:rgba(255,255,255,.92)}
+  .brand span{color:var(--brand-accent)}
   .icon-btn{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;flex:0 0 auto;
     color:rgba(255,255,255,.75);transition:transform .15s,background .2s}
   .icon-btn:active{transform:scale(.9);background:rgba(255,255,255,.08)}
@@ -308,7 +309,7 @@
 
   <div id="app">
     <header class="topbar">
-      <div class="brand">PulseDSP</div>
+      <div class="brand">Pulse<span>DSP</span></div>
       <button class="icon-btn" id="libTopBtn" aria-label="Медиатека">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M4 6h16M4 12h16M4 18h10"/>
@@ -571,6 +572,7 @@ const APP_VERSION = '3.0';
 const META_V = 3;
 const LAST_KEY = 'pulsedsp.last';
 const DSP_KEY = 'pulsedsp.dsp';
+const BRAND_DEFAULT_ACCENT = 'hsl(255 90% 75%)';
 const AUDIO_RE = /\.(mp3|m4a|aac|flac|wav|aif|aiff|alac|ogg)$/i;
 
 /* ============================================================
@@ -664,7 +666,7 @@ const S = {
   filter: '', busy: false,
   lyOpen: false, lyLines: null, lyIdx: -1, lyCache: new Map(), lyTouch: 0, lyFreeT: 0,
   dspOpen: false,
-  bgSrc: null, bgFront: 'A',
+  bgSrc: null, bgFront: 'A', palettes: new Map(),
   hidden: document.hidden,
   queueSig: '', queueT: 0, queueWaiters: [],
   lastSaveAt: 0
@@ -698,8 +700,47 @@ const els = {
 function setStatus(msg) { els.libStatus.textContent = msg || ''; }
 
 /* ============================================================
-   5. Фон из обложки (статичный, blur 60px)
+   5. Акцент бренда из обложки + статичный размытый фон
    ============================================================ */
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0; const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+  }
+  return [h, s, l];
+}
+
+function extractAccent(img) {
+  const n = 40, c = document.createElement('canvas'); c.width = c.height = n;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0, n, n);
+  let d; try { d = x.getImageData(0, 0, n, n).data; } catch (e) { return BRAND_DEFAULT_ACCENT; }
+  const bins = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    const [h, s, l] = rgbToHsl(d[i], d[i + 1], d[i + 2]);
+    if (l < 0.08 || l > 0.95 || s < 0.18) continue;
+    const k = Math.floor(h / 20);
+    let b = bins.get(k); if (!b) { b = { h: 0, s: 0, w: 0 }; bins.set(k, b); }
+    const w = (0.3 + s) * (1.1 - Math.abs(l - 0.5));
+    b.h += h * w; b.s += s * w; b.w += w;
+  }
+  let best = null;
+  for (const b of bins.values()) if (!best || b.w > best.w) best = b;
+  if (!best) return 'hsl(0 0% 92%)';
+  return `hsl(${Math.round(best.h / best.w)} ${Math.round(clamp(best.s / best.w, 0.5, 0.9) * 100)}% 70%)`;
+}
+
+function setBrandAccent(a) {
+  document.documentElement.style.setProperty('--brand-accent', a || BRAND_DEFAULT_ACCENT);
+}
+
 function setBackground(src) {
   if (S.bgSrc === src) return;
   S.bgSrc = src || null;
@@ -961,16 +1002,37 @@ async function renderCover(t) {
   if (!src) {
     els.cover.classList.remove('show');
     els.cover.removeAttribute('src');
+    setBrandAccent(BRAND_DEFAULT_ACCENT);
     return;
   }
+
+  // Акцент бренда берём из уже загруженной картинки, если она та же самая.
+  const cached = t && S.palettes.get(t.id);
+  if (cached) setBrandAccent(cached);
+
   if (els.cover.getAttribute('src') === src) {
     els.cover.classList.add('show');
+    if (!cached) {
+      // Картинка уже показана, но акцент ещё не посчитан — считаем по ней.
+      const acc = extractAccent(els.cover);
+      if (t) S.palettes.set(t.id, acc);
+      setBrandAccent(acc);
+    }
     return;
   }
+
   els.cover.classList.remove('show');
-  els.cover.onload = () => { if (token === coverToken) els.cover.classList.add('show'); };
-  els.cover.onerror = () => { if (token === coverToken) els.cover.classList.remove('show'); };
-  els.cover.src = src;
+  const img = new Image();
+  img.onload = () => {
+    if (token !== coverToken) return;
+    els.cover.src = src;
+    els.cover.classList.add('show');
+    let acc = t && S.palettes.get(t.id);
+    if (!acc) { acc = extractAccent(img); if (t) S.palettes.set(t.id, acc); }
+    setBrandAccent(acc);
+  };
+  img.onerror = () => { if (token === coverToken) els.cover.classList.remove('show'); };
+  img.src = src;
 }
 
 function updatePlayUI() {
@@ -1949,6 +2011,8 @@ function bindUI() {
     S.qi = -1;
     S.queueSig = '';
     S.lyCache.clear();
+    S.palettes.clear();
+    setBrandAccent(BRAND_DEFAULT_ACCENT);
     await DB.clear('tracks');
     await DB.clear('lyrics');
     try { localStorage.removeItem(LAST_KEY); } catch (e) {}
