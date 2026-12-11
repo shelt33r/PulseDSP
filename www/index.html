@@ -418,6 +418,14 @@
         </svg>
         <span>+ Файлы</span>
       </button>
+      <button class="btn" id="scanDocsBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+          <path d="M12 10.5v5M9.5 13h5"/>
+          <circle cx="12" cy="12" r="3" fill="currentColor" opacity="0.3"/>
+        </svg>
+        <span>Сканировать папку PulseDSP</span>
+      </button>
       <button class="btn ghost" id="clearBtn">Очистить</button>
     </div>
     <input type="file" id="fileInputFallback" multiple accept="audio/*,.lrc" class="hidden">
@@ -683,7 +691,7 @@ const els = {
   prev: $('#prevBtn'), next: $('#nextBtn'),
   libTop: $('#libTopBtn'), queueBtn: $('#queueBtn'),
   library: $('#library'), libClose: $('#libClose'), libList: $('#libList'), libSub: $('#libSub'),
-  libStatus: $('#libStatus'), search: $('#search'), folderBtn: $('#folderBtn'), filesBtn: $('#filesBtn'),
+  libStatus: $('#libStatus'), search: $('#search'), folderBtn: $('#folderBtn'), filesBtn: $('#filesBtn'), scanDocsBtn: $('#scanDocsBtn'),
   fileInputFallback: $('#fileInputFallback'), clearBtn: $('#clearBtn'),
   shuffleBtn: $('#shuffleBtn'), repeatBtn: $('#repeatBtn'), repeatLbl: $('#repeatLbl'),
   lyricsBtn: $('#lyricsBtn'), lyrics: $('#lyrics'), lyClose: $('#lyClose'), lyScroll: $('#lyScroll'),
@@ -1446,6 +1454,54 @@ async function pickFiles() {
   }
 }
 
+async function scanAppDocuments() {
+  if (S.busy) { toast('Подождите, идёт обработка'); return; }
+  if (!native) {
+    alert('Нативный движок недоступен: сканирование папки PulseDSP работает только в приложении на iPhone');
+    return;
+  }
+  if (!Engine || typeof Engine.scanAppDocuments !== 'function') {
+    throw new Error('NativeAudioEngine.scanAppDocuments отсутствует в этой сборке приложения');
+  }
+
+  S.busy = true;
+  if (els.scanDocsBtn) els.scanDocsBtn.disabled = true;
+  try {
+    setStatus('Сканирование папки Documents/PulseDSP…');
+    const res = await Engine.scanAppDocuments({});
+    if (!res || res.canceled) { setStatus(''); return; }
+
+    // Диагностика: если треков нет — сразу показываем alert с деталями
+    const raw = Array.isArray(res.tracks) ? res.tracks : [];
+    if (!raw.length) {
+      alert(`[scanAppDocuments] Папка просканирована, но треков не найдено.\nfolderName: ${res.folderName || '—'}\nrootPath: ${res.rootPath || '—'}\nkind: ${res.kind || '—'}\naudioCount: ${res.audioCount ?? '—'}`);
+    }
+
+    const folderName = res.folderName || 'PulseDSP';
+    const { added } = await importTracks(raw, res.lyrics || [], {
+      folderName,
+      rootPath: res.rootPath || ''
+    });
+
+    toast(raw.length
+      ? `«${folderName}»: ${raw.length} ${plural(raw.length, 'трек', 'трека', 'треков')}` + (added.length ? ` · новых ${added.length}` : '')
+      : `В папке «${folderName}» не найдено аудиофайлов.`, 4800);
+
+    if (!S.current && S.order.length) await playId(S.order[0], { autoplay: false, position: 0 });
+  } catch (e) {
+    console.warn('scanAppDocuments', e);
+    // Диагностический alert для ошибок
+    if (!/cancel/i.test(String((e && e.message) || e))) {
+      alert(`[scanAppDocuments] Ошибка: ${e && e.message ? e.message : e}`);
+      throw e;
+    }
+  } finally {
+    S.busy = false;
+    if (els.scanDocsBtn) els.scanDocsBtn.disabled = false;
+    setStatus('');
+  }
+}
+
 function openFallbackFileInput() {
   if (!els.fileInputFallback) throw new Error('Fallback-выбор файлов недоступен в этой сборке');
   els.fileInputFallback.value = '';
@@ -1999,6 +2055,9 @@ function bindUI() {
   });
   if (els.filesBtn) els.filesBtn.addEventListener('click', async () => {
     try { await pickFiles(); } catch (e) { alert('Ошибка импорта: ' + (e.message || e)); }
+  });
+  if (els.scanDocsBtn) els.scanDocsBtn.addEventListener('click', async () => {
+    try { await scanAppDocuments(); } catch (e) { alert('Ошибка сканирования: ' + (e.message || e)); }
   });
   if (els.fileInputFallback) els.fileInputFallback.addEventListener('change', async () => {
     try { await importFromFallbackInput(); } catch (e) { alert('Ошибка импорта: ' + (e.message || e)); }

@@ -119,7 +119,8 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "openRoughRiderUI", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickFolder", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickFiles", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "getSavedFolders", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "getSavedFolders", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "scanAppDocuments", returnType: CAPPluginReturnPromise)
     ]
 
     // MARK: Граф
@@ -863,7 +864,9 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
 
             let picker: UIDocumentPickerViewController
             if #available(iOS 14.0, *) {
-                picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .mp3, .mpeg4Audio, .wav, .aiff], asCopy: false)
+                // asCopy: true — требуется для бесплатного сертификата GBox, иначе кнопка "Открыть" зависает.
+                // Файлы будут скопированы в tmp, мы их переместим в Documents/Imported/ и удалим временные.
+                picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .mp3, .mpeg4Audio, .wav, .aiff], asCopy: true)
             } else {
                 picker = UIDocumentPickerViewController(documentTypes: ["public.audio", "public.mp3", "public.mpeg-4-audio", "com.microsoft.waveform-audio", "public.aiff-audio"], in: .open)
             }
@@ -886,6 +889,35 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
             ]
         }
         call.resolve(["folders": list])
+    }
+
+    /// Мгновенное сканирование папки Documents приложения (видна в "Файлы -> На моем iPhone -> PulseDSP"
+    /// и в 3uTools -> Приложения -> PulseDSP -> Общие файлы). Не требует системного пикера,
+    /// работает мгновенно и не дублирует файлы (0 байт лишнего места).
+    @objc func scanAppDocuments(_ call: CAPPluginCall) {
+        call.keepAlive = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { call.reject("Плагин недоступен"); return }
+
+            let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            let outcome = self.scanFolder(at: docsURL)
+
+            let payload: [String: Any] = [
+                "canceled": false,
+                "kind": "appDocuments",
+                "folderName": "PulseDSP",
+                "rootPath": outcome.rootPath,
+                "rootUri": outcome.rootUri,
+                "path": outcome.rootPath,
+                "uri": outcome.rootUri,
+                "audioCount": outcome.tracks.count,
+                "lrcCount": outcome.lrcCount,
+                "count": outcome.tracks.count,
+                "tracks": outcome.tracks,
+                "lyrics": outcome.lyrics
+            ]
+            DispatchQueue.main.async { call.resolve(payload) }
+        }
     }
 
     // MARK: - Security-scoped доступ и bookmark
@@ -1072,6 +1104,44 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
     private func fileSize(_ url: URL) -> Int64 {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey])
         return Int64(values?.fileSize ?? 0)
+    }
+
+    /// Перемещает файл из tmp (asCopy: true) в Documents/Imported/ и возвращает постоянный URL.
+    /// Если файл уже есть — возвращает существующий.
+    private func moveImportedFileToDocuments(_ tmpURL: URL) -> URL {
+        let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let importedDir = docsURL.appendingPathComponent("Imported", isDirectory: true)
+        let fm = FileManager.default
+        
+        // Создаём папку Imported если её нет
+        if !fm.fileExists(atPath: importedDir.path) {
+            try? fm.createDirectory(at: importedDir, withIntermediateDirectories: true)
+        }
+        
+        let destURL = importedDir.appendingPathComponent(tmpURL.lastPathComponent)
+        
+        // Если уже существует — удаляем tmp и возвращаем существующий
+        if fm.fileExists(atPath: destURL.path) {
+            try? fm.removeItem(at: tmpURL)
+            return destURL
+        }
+        
+        // Перемещаем (быстрее копирования, так как на том же томе)
+        do {
+            if tmpURL.startAccessingSecurityScopedResource() {
+                defer { tmpURL.stopAccessingSecurityScopedResource() }
+                try fm.moveItem(at: tmpURL, to: destURL)
+                print("[NativeAudioEngine] Перемещён в Documents/Imported/: \(destURL.path)")
+            } else {
+                try fm.moveItem(at: tmpURL, to: destURL)
+                print("[NativeAudioEngine] Перемещён в Documents/Imported/ (без scope): \(destURL.path)")
+            }
+        } catch {
+            print("[NativeAudioEngine] Ошибка перемещения в Documents/Imported/: \(error)")
+            return tmpURL // fallback
+        }
+        
+        return destURL
     }
 
     // MARK: - JS API: очередь и транспорт
@@ -1779,14 +1849,23 @@ extension NativeAudioEnginePlugin: UIDocumentPickerDelegate {
                 if NativeAudioEnginePlugin.audioExts.contains(ext) {
                     let parent = url.deletingLastPathComponent()
                     let rootName = parent.lastPathComponent.isEmpty ? "Файлы" : parent.lastPathComponent
+                    
+                    // Если asCopy: true (pickFiles) — перемещаем файл в Documents/Imported/
+                    let finalURL: URL
+                    if kind == "files" {
+                        finalURL = self.moveImportedFileToDocuments(url)
+                    } else {
+                        finalURL = url
+                    }
+                    
                     allTracks.append([
-                        "id": "f:" + url.path,
-                        "path": url.path,
-                        "uri": url.absoluteString,
-                        "name": url.lastPathComponent,
-                        "rel": url.lastPathComponent,
+                        "id": "f:" + finalURL.path,
+                        "path": finalURL.path,
+                        "uri": finalURL.absoluteString,
+                        "name": finalURL.lastPathComponent,
+                        "rel": finalURL.lastPathComponent,
                         "folder": rootName,
-                        "size": self.fileSize(url),
+                        "size": self.fileSize(finalURL),
                         "rootPath": parent.standardizedFileURL.path,
                         "rootUri": parent.absoluteString,
                         "rootName": rootName
