@@ -43,8 +43,8 @@ import CoreAudioKit
 // MARK: - Bridge view controller (регистрация локального плагина)
 
 @objc(PulseBridgeViewController)
-public class PulseBridgeViewController: CAPBridgeViewController {
-    override public func capacitorDidLoad() {
+open class PulseBridgeViewController: CAPBridgeViewController {
+    override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(NativeAudioEnginePlugin())
     }
 }
@@ -91,6 +91,7 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getRoughRiderState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openRoughRiderUI", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickFolder", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pickFiles", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getSavedFolders", returnType: CAPPluginReturnPromise)
     ]
 
@@ -165,6 +166,7 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
     private static let lyricExts: Set<String> = ["lrc", "txt"]
     private var folderAccess: [String: URL] = [:]
     private var pickerCall: CAPPluginCall?
+    private var pickerKind = "folder"
 
     // MARK: Lifecycle
 
@@ -749,30 +751,93 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
 
     /// Открывает системный пикер папок поверх WebView.
     /// Результат: { canceled, folderName, rootPath, rootUri, audioCount, lrcCount, tracks: [...] }
+    /// Самый верхний видимый контроллер: проходим цепочку presentedViewController
+    /// (внутри неё могут быть и UINavigationController/UITabBarController).
+    /// Представлять пикер с корневого контроллера нельзя, если поверх него уже
+    /// что-то открыто — iOS молча откажет в показе окна.
+    private func topViewController() -> UIViewController? {
+        guard let root = bridge?.viewController else { return nil }
+        var top = root
+        var seen = Set<ObjectIdentifier>()
+        while let presented = top.presentedViewController {
+            let oid = ObjectIdentifier(presented)
+            if seen.contains(oid) { break }
+            seen.insert(oid)
+            top = presented
+            if let nav = top as? UINavigationController, let visible = nav.visibleViewController {
+                top = visible
+            } else if let tab = top as? UITabBarController, let selected = tab.selectedViewController {
+                top = selected
+            }
+        }
+        return top
+    }
+
+    /// Показывает пикер с самого верхнего контроллера. Если топ-контроллер —
+    /// сам пикер (повторный вызов), честно реджектится, а не падает молча.
+    private func presentPicker(_ picker: UIDocumentPickerViewController, call: CAPPluginCall) -> Bool {
+        guard let presenter = topViewController() else {
+            call.reject("Нет активного контроллера экрана для открытия выбора файлов")
+            return false
+        }
+        if presenter is UIDocumentPickerViewController {
+            call.reject("Системный выбор файлов уже открыт")
+            return false
+        }
+        guard presenter.viewIfLoaded?.window != nil else {
+            call.reject("Контроллер экрана не находится в окне приложения")
+            return false
+        }
+        picker.delegate = self
+        picker.modalPresentationStyle = .formSheet
+        self.pickerCall = call
+        presenter.present(picker, animated: true)
+        return true
+    }
+
     @objc func pickFolder(_ call: CAPPluginCall) {
+        call.keepAlive = true
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { call.reject("Плагин недоступен"); return }
-            guard self.pickerCall == nil else { call.reject("Выбор папки уже открыт"); return }
-            guard let presenter = self.bridge?.viewController else { call.reject("Нет корневого контроллера"); return }
-            guard presenter.presentedViewController == nil else {
-                call.reject("Закройте открытое нативное окно и повторите")
+            guard self.pickerCall == nil else {
+                call.reject("Системный выбор уже открыт — закройте его и повторите")
                 return
             }
-            
-            // Keep the plugin call alive during picker presentation (Capacitor may dismiss it)
-            call.keepAlive = true
-            
+
             let picker: UIDocumentPickerViewController
             if #available(iOS 14.0, *) {
                 picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
             } else {
                 picker = UIDocumentPickerViewController(documentTypes: ["public.folder"], in: .open)
             }
-            picker.delegate = self
             picker.allowsMultipleSelection = false
-            picker.modalPresentationStyle = .formSheet
-            self.pickerCall = call
-            presenter.present(picker, animated: true)
+            self.pickerKind = "folder"
+            _ = self.presentPicker(picker, call: call)
+        }
+    }
+
+    /// Выбор отдельных файлов (нескольких сразу): UIDocumentPickerViewController
+    /// с .audio/.item и allowsMultipleSelection = true. Так можно выделить все
+    /// песни в папке 3uTools на iPhone, не выбирая папку целиком. В делегате
+    /// каждый выбранный файл и каждую папку обрабатываем по фактическому типу.
+    @objc func pickFiles(_ call: CAPPluginCall) {
+        call.keepAlive = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { call.reject("Плагин недоступен"); return }
+            guard self.pickerCall == nil else {
+                call.reject("Системный выбор уже открыт — закройте его и повторите")
+                return
+            }
+
+            let picker: UIDocumentPickerViewController
+            if #available(iOS 14.0, *) {
+                picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .item], asCopy: false)
+            } else {
+                picker = UIDocumentPickerViewController(documentTypes: ["public.audio", "public.item"], in: .open)
+            }
+            picker.allowsMultipleSelection = true
+            self.pickerKind = "files"
+            _ = self.presentPicker(picker, call: call)
         }
     }
 
@@ -1602,38 +1667,138 @@ extension NativeAudioEnginePlugin: UIDocumentPickerDelegate {
     public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let call = pickerCall else { return }   // не наш picker
         pickerCall = nil
+        let kind = pickerKind
 
-        guard let url = urls.first else {
+        guard !urls.isEmpty else {
             call.resolve(["canceled": true])
             return
         }
 
-        // 1. Постоянный доступ: держим security scope и запоминаем bookmark между запусками
-        if folderAccess[url.path] == nil {
-            _ = url.startAccessingSecurityScopedResource()
-            folderAccess[url.path] = url
+        // 1. Постоянный доступ: держим security scope и запоминаем bookmark между запусками.
+        //    Для pickFiles папка-родитель может быть одна на много файлов; folderAccess
+        //    хранит именно те URL, что вернул пикер (файлы тоже могут нуждаться в scope).
+        for url in urls {
+            if folderAccess[url.path] == nil {
+                _ = url.startAccessingSecurityScopedResource()
+                folderAccess[url.path] = url
+            }
+            saveBookmark(for: url)
         }
-        saveBookmark(for: url)
 
-        // 2. Рекурсивный обход — фоном, чтобы WebView не замирал на больших папках
+        // 2. Фоновая обработка. Для папки — рекурсивный обход (scanFolder).
+        //    Для файлов — каждый выбранный элемент классифицируем по факту:
+        //    папку разворачиваем сканнером, аудио/текст добавляем как есть.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { call.reject("Плагин недоступен"); return }
-            let outcome = self.scanFolder(at: url)
+
+            var allTracks: [[String: Any]] = []
+            var allLyrics: [[String: Any]] = []
+            var lrcCount = 0
+
+            if urls.count == 1, let first = urls.first, self.isDirectory(first) {
+                let outcome = self.scanFolder(at: first)
+                allTracks = outcome.tracks
+                allLyrics = outcome.lyrics
+                lrcCount = outcome.lrcCount
+                let payload: [String: Any] = [
+                    "canceled": false,
+                    "kind": kind,
+                    "folderName": outcome.folderName,
+                    "rootPath": outcome.rootPath,
+                    "rootUri": outcome.rootUri,
+                    "path": outcome.rootPath,
+                    "uri": outcome.rootUri,
+                    "audioCount": outcome.tracks.count,
+                    "lrcCount": outcome.lrcCount,
+                    "count": outcome.tracks.count,
+                    "tracks": outcome.tracks,
+                    "lyrics": outcome.lyrics
+                ]
+                DispatchQueue.main.async { call.resolve(payload) }
+                return
+            }
+
+            // Файлы (pickFiles): папки среди выбранного тоже разворачиваем.
+            for url in urls {
+                if self.isDirectory(url) {
+                    let outcome = self.scanFolder(at: url)
+                    allTracks.append(contentsOf: outcome.tracks)
+                    allLyrics.append(contentsOf: outcome.lyrics)
+                    lrcCount += outcome.lrcCount
+                    continue
+                }
+                let ext = url.pathExtension.lowercased()
+                if NativeAudioEnginePlugin.audioExts.contains(ext) {
+                    let parent = url.deletingLastPathComponent()
+                    let rootName = parent.lastPathComponent.isEmpty ? "Файлы" : parent.lastPathComponent
+                    allTracks.append([
+                        "id": "f:" + url.path,
+                        "path": url.path,
+                        "uri": url.absoluteString,
+                        "name": url.lastPathComponent,
+                        "rel": url.lastPathComponent,
+                        "folder": rootName,
+                        "size": self.fileSize(url),
+                        "rootPath": parent.standardizedFileURL.path,
+                        "rootUri": parent.absoluteString,
+                        "rootName": rootName
+                    ])
+                } else if NativeAudioEnginePlugin.lyricExts.contains(ext) {
+                    if ext == "lrc" { lrcCount += 1 }
+                    allLyrics.append([
+                        "path": url.path,
+                        "uri": url.absoluteString,
+                        "name": url.lastPathComponent,
+                        "rel": url.lastPathComponent
+                    ])
+                }
+            }
+
+            // .lrc/.txt, выбранные вместе с аудио, привязываем по тому же
+            // ключу «путь без расширения» (как в scanFolder).
+            var lrcMap: [String: URL] = [:]
+            for l in allLyrics {
+                guard let p = l["path"] as? String, let u = URL(string: "file://" + p) else { continue }
+                let key = (p as NSString).deletingPathExtension.lowercased()
+                let isLrc = u.pathExtension.lowercased() == "lrc"
+                if let prev = lrcMap[key], prev.pathExtension.lowercased() == "lrc", !isLrc { continue }
+                lrcMap[key] = u
+            }
+            for i in allTracks.indices {
+                guard let p = allTracks[i]["path"] as? String else { continue }
+                let key = (p as NSString).deletingPathExtension.lowercased()
+                if let l = lrcMap[key] {
+                    allTracks[i]["lrcPath"] = l.path
+                    allTracks[i]["lrcUri"] = l.absoluteString
+                    allTracks[i]["lrcName"] = l.lastPathComponent
+                }
+            }
+
+            let firstParent = urls.first?.deletingLastPathComponent()
+            let rootName = firstParent?.lastPathComponent ?? "Файлы"
             let payload: [String: Any] = [
                 "canceled": false,
-                "folderName": outcome.folderName,
-                "rootPath": outcome.rootPath,
-                "rootUri": outcome.rootUri,
-                "path": outcome.rootPath,
-                "uri": outcome.rootUri,
-                "audioCount": outcome.tracks.count,
-                "lrcCount": outcome.lrcCount,
-                "count": outcome.tracks.count,
-                "tracks": outcome.tracks,
-                "lyrics": outcome.lyrics
+                "kind": kind,
+                "folderName": rootName,
+                "rootPath": firstParent?.standardizedFileURL.path ?? "",
+                "rootUri": firstParent?.absoluteString ?? "",
+                "path": firstParent?.standardizedFileURL.path ?? "",
+                "uri": firstParent?.absoluteString ?? "",
+                "audioCount": allTracks.count,
+                "lrcCount": lrcCount,
+                "count": allTracks.count,
+                "tracks": allTracks,
+                "lyrics": allLyrics
             ]
             DispatchQueue.main.async { call.resolve(payload) }
         }
+    }
+
+    private func isDirectory(_ url: URL) -> Bool {
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey])
+        if let isDir = values?.isDirectory { return isDir }
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
     }
 
     public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {

@@ -410,8 +410,17 @@
         </svg>
         <span>Выбрать папку с музыкой</span>
       </button>
+      <button class="btn" id="filesBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+          <path d="M14 3v5h5M12 18v-6M9.5 14h5"/>
+        </svg>
+        <span>+ Файлы</span>
+      </button>
       <button class="btn ghost" id="clearBtn">Очистить</button>
     </div>
+    <input type="file" id="fileInputFallback" multiple accept="audio/*,.lrc" class="hidden">
+
     <div class="lib-status" id="libStatus"></div>
 
     <div class="search-wrap">
@@ -608,6 +617,10 @@ const DB = (() => {
       if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('lyrics')) db.createObjectStore('lyrics');
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      // Fallback-импорт (<input type=file>): Blob/File клипабельного трека.
+      // Нативный движок такие записи не играет (path = blob:…). Хранилище
+      // нужно, чтобы запись трека не «зависла» между сессиями без файла.
+      if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
     };
     req.onsuccess = () => res(req.result);
     req.onerror = () => rej(req.error);
@@ -666,7 +679,8 @@ const els = {
   prev: $('#prevBtn'), next: $('#nextBtn'),
   libTop: $('#libTopBtn'), queueBtn: $('#queueBtn'),
   library: $('#library'), libClose: $('#libClose'), libList: $('#libList'), libSub: $('#libSub'),
-  libStatus: $('#libStatus'), search: $('#search'), folderBtn: $('#folderBtn'), clearBtn: $('#clearBtn'),
+  libStatus: $('#libStatus'), search: $('#search'), folderBtn: $('#folderBtn'), filesBtn: $('#filesBtn'),
+  fileInputFallback: $('#fileInputFallback'), clearBtn: $('#clearBtn'),
   shuffleBtn: $('#shuffleBtn'), repeatBtn: $('#repeatBtn'), repeatLbl: $('#repeatLbl'),
   lyricsBtn: $('#lyricsBtn'), lyrics: $('#lyrics'), lyClose: $('#lyClose'), lyScroll: $('#lyScroll'),
   lyArt: $('#lyArt'), lyTitle: $('#lyTitle'), lyArtist: $('#lyArtist'),
@@ -731,7 +745,12 @@ function makeTrack(o) {
     coverImage: null,
     coverThumb: typeof o.coverThumb === 'string' && o.coverThumb ? o.coverThumb : null,
     hasCover: !!(o.coverImage && typeof o.coverImage === 'string'),
-    metaV: +o.metaV || 0
+    metaV: +o.metaV || 0,
+    // Browser fallback: сам File/Blob живёт только в памяти (path вида blob:…);
+    // в IndexedDB он сериализуемо не хранится, поэтому после reload трек
+    // превращается в.session-only запись и нативно не играется.
+    fileBlob: o.fileBlob || null,
+    isBlob: Boolean(o.fileBlob) || String(o.id || '').startsWith('blob:')
   };
 }
 
@@ -1109,7 +1128,7 @@ function readLast() {
    13. Метаданные и обложки: строго последовательно, for…of + await
    ============================================================ */
 async function readOneMetadata(t) {
-  if (!native || !t.path) return;
+  if (!native || !t.path || t.isBlob || String(t.path || '').startsWith('blob:')) return;
   try {
     const md = await Engine.readMetadata({ path: t.path });
     if (!md) return;
@@ -1165,10 +1184,109 @@ async function readMissingMetadata() {
 }
 
 /* ============================================================
-   14. Выбор папки (нативный UIDocumentPicker)
+   14. Импорт: папка, отдельные файлы и браузерный fallback
    ============================================================ */
+async function importTracks(rawTracks, rawLyrics, meta = {}) {
+  const list = Array.isArray(rawTracks) ? rawTracks : [];
+  const folderName = meta.folderName || 'Файлы';
+  const added = [];
+
+  // Браузерный fallback: .lrc/.txt пришли как File — читаем текст сразу и
+  // привязываем по имени без расширения к аудиотрекам из этой же выборки.
+  const lyricTextByBase = new Map();
+  for (const lyr of (Array.isArray(rawLyrics) ? rawLyrics : [])) {
+    const file = lyr && (lyr._file || lyr.file);
+    if (!file || typeof file.text !== 'function') continue;
+    try {
+      lyricTextByBase.set(baseName(file.name).toLowerCase(), await file.text());
+    } catch (e) { console.warn('lyric file', e); }
+  }
+
+  for (const o of list) {
+    if (!o || (!o.path && !o.id)) continue;
+    const id = o.id || ('f:' + o.path);
+    const ex = S.byId.get(id);
+    if (ex) {
+      if (o.lrcPath) { ex.lrcPath = o.lrcPath; ex.lrcUri = o.lrcUri || ''; ex.lrcName = o.lrcName || ''; }
+      continue;
+    }
+    const t = makeTrack({
+      id,
+      path: o.path || id,
+      uri: o.uri || '',
+      name: o.name || lastSeg(o.path || id),
+      rel: o.rel || o.name || '',
+      folder: o.folder || folderName,
+      rootPath: o.rootPath || meta.rootPath || '',
+      rootName: o.rootName || folderName,
+      size: o.size || 0,
+      lrcPath: o.lrcPath || '',
+      lrcUri: o.lrcUri || '',
+      lrcName: o.lrcName || '',
+      fileBlob: o.fileBlob || o._file || null
+    });
+    S.tracks.push(t);
+    S.byId.set(id, t);
+    added.push(t);
+  }
+
+  if (lyricTextByBase.size) {
+    for (const t of S.tracks) {
+      const text = lyricTextByBase.get(baseName(t.name).toLowerCase());
+      if (text) await DB.set('lyrics', t.id, text);
+    }
+  }
+
+  rebuild();
+  renderLibrary();
+
+  if (added.length) {
+    for (const t of added) {
+      await saveRecord(t, { coverImage: null });
+      // Fallback-трек: Blob нельзя унести в нативную очередь как путь.
+      // Сохраняем сам Blob в IndexedDB рядом с записью после saveRecord
+      // (saveRecord сам собирает запись из полей трека; fileBlob туда не кладём,
+      // чтобы не ломать сериализацию обычной записи).
+      if (t.fileBlob) {
+        try { await DB.set('blobs', t.id, t.fileBlob); } catch (e) { console.warn('store blob', e); }
+      }
+    }
+    if (native) {
+      await readMetadataSequential(added, (done, total) => {
+        if (done % 3 === 0 || done === total) setStatus(`Теги и обложки: ${done} / ${total}`);
+        if (done % 15 === 0) { rebuild(); scheduleRender(); }
+      });
+    }
+    rebuild();
+    renderLibrary();
+    await flushQueue();
+  }
+
+  return { added, count: list.length };
+}
+
+async function importFallbackFiles(fileList) {
+  const files = Array.from(fileList || []);
+  const audioFiles = files.filter((f) => AUDIO_RE.test(f.name || ''));
+  const lyricFiles = files.filter((f) => /\.(lrc|txt)$/i.test(f.name || ''));
+  const raw = audioFiles.map((f) => {
+    const rel = f.webkitRelativePath || f.name || '';
+    const folder = rel.includes('/') ? rel.split('/')[0] : 'Файлы';
+    const id = 'blob:' + encodeURIComponent(f.name || 'file') + ':' + (f.size || 0) + ':' + (f.lastModified || 0);
+    return {
+      id, path: id, uri: '', name: f.name || '', rel, folder,
+      rootPath: '', rootName: folder, size: f.size || 0, fileBlob: f
+    };
+  });
+  const lyrics = lyricFiles.map((f) => ({ _file: f, name: f.name || '' }));
+  const firstRel = raw.length ? (raw[0].rel || '') : '';
+  const folderName = firstRel.includes('/') ? firstRel.split('/')[0] : 'Файлы';
+  return importTracks(raw, lyrics, { folderName });
+}
+
 async function pickFolder() {
-  if (!native) { toast('Выбор папки доступен только в приложении на iPhone', 4000); return; }
+  if (!native) throw new Error('Нативный движок недоступен: выбор папки работает только в приложении на iPhone');
+  if (!Engine || typeof Engine.pickFolder !== 'function') throw new Error('NativeAudioEngine.pickFolder отсутствует в этой сборке приложения');
   if (S.busy) { toast('Подождите, идёт обработка'); return; }
   S.busy = true;
   els.folderBtn.disabled = true;
@@ -1186,58 +1304,94 @@ async function pickFolder() {
 
     const folderName = res.folderName || lastSeg(res.rootPath) || 'Папка';
     const raw = Array.isArray(res.tracks) ? res.tracks : [];
+    const { added } = await importTracks(raw, res.lyrics || [], {
+      folderName,
+      rootPath: res.rootPath || ''
+    });
 
-    const added = [];
-    for (const o of raw) {
-      if (!o || !o.path) continue;
-      const id = o.id || ('f:' + o.path);
-      const ex = S.byId.get(id);
-      if (ex) {
-        if (o.lrcPath) { ex.lrcPath = o.lrcPath; ex.lrcUri = o.lrcUri || ''; ex.lrcName = o.lrcName || ''; }
-        continue;
-      }
-      const t = makeTrack({
-        id, path: o.path, uri: o.uri || '', name: o.name || lastSeg(o.path),
-        rel: o.rel || '', folder: o.folder || folderName,
-        rootPath: res.rootPath || o.rootPath || '', rootName: folderName,
-        size: o.size || 0,
-        lrcPath: o.lrcPath || '', lrcUri: o.lrcUri || '', lrcName: o.lrcName || ''
-      });
-      S.tracks.push(t);
-      S.byId.set(id, t);
-      added.push(t);
-    }
-
-    rebuild();
-    renderLibrary();
-
-    if (added.length) {
-      for (const t of added) await saveRecord(t, { coverImage: null });   // записи появляются сразу
-      await readMetadataSequential(added, (done, total) => {
-        if (done % 3 === 0 || done === total) setStatus(`Теги и обложки: ${done} / ${total}`);
-        if (done % 15 === 0) { rebuild(); scheduleRender(); }
-      });
-      rebuild();
-      renderLibrary();
-      await flushQueue();
-    }
-
-    const count = raw.length;
-    toast(count
-      ? `«${folderName}»: ${count} ${plural(count, 'трек', 'трека', 'треков')}` + (added.length ? ` · новых ${added.length}` : '')
+    toast(raw.length
+      ? `«${folderName}»: ${raw.length} ${plural(raw.length, 'трек', 'трека', 'треков')}` + (added.length ? ` · новых ${added.length}` : '')
       : `В папке «${folderName}» не найдено аудиофайлов.`, 4800);
 
     if (!S.current && S.order.length) await playId(S.order[0], { autoplay: false, position: 0 });
   } catch (e) {
     console.warn('pickFolder', e);
-    if (!/cancel/i.test(String((e && e.message) || e))) {
-      toast('Не удалось прочитать папку: ' + ((e && e.message) || e), 5200);
-    }
+    // Не глотаем ошибку: обёртка кнопки покажет alert('Ошибка импорта: …').
+    if (!/cancel/i.test(String((e && e.message) || e))) throw e;
   } finally {
     try { if (handle && handle.remove) handle.remove(); } catch (e) {}
     S.busy = false;
     els.folderBtn.disabled = false;
     setStatus('');
+  }
+}
+
+async function pickFiles() {
+  if (S.busy) { toast('Подождите, идёт обработка'); return; }
+  if (!native) {
+    openFallbackFileInput();
+    return;
+  }
+  if (!Engine || typeof Engine.pickFiles !== 'function') {
+    throw new Error('NativeAudioEngine.pickFiles отсутствует в этой сборке приложения');
+  }
+
+  S.busy = true;
+  if (els.filesBtn) els.filesBtn.disabled = true;
+  try {
+    setStatus('Открытие системного выбора файлов…');
+    const res = await Engine.pickFiles({});
+    if (!res || res.canceled) { setStatus(''); return; }
+
+    const raw = Array.isArray(res.tracks) ? res.tracks : [];
+    const folderName = res.folderName || lastSeg(res.rootPath) || 'Файлы';
+    const { added } = await importTracks(raw, res.lyrics || [], {
+      folderName,
+      rootPath: res.rootPath || ''
+    });
+
+    toast(raw.length
+      ? `Файлы: ${raw.length} ${plural(raw.length, 'трек', 'трека', 'треков')}` + (added.length ? ` · новых ${added.length}` : '')
+      : 'Среди выбранных файлов нет аудиофайлов.', 4800);
+
+    if (!S.current && S.order.length) await playId(S.order[0], { autoplay: false, position: 0 });
+  } catch (e) {
+    console.warn('pickFiles', e);
+    if (!/cancel/i.test(String((e && e.message) || e))) throw e;
+  } finally {
+    S.busy = false;
+    if (els.filesBtn) els.filesBtn.disabled = false;
+    setStatus('');
+  }
+}
+
+function openFallbackFileInput() {
+  if (!els.fileInputFallback) throw new Error('Fallback-выбор файлов недоступен в этой сборке');
+  els.fileInputFallback.value = '';
+  els.fileInputFallback.click();
+}
+
+async function importFromFallbackInput() {
+  const input = els.fileInputFallback;
+  if (!input || !input.files || !input.files.length) return;
+  if (S.busy) { toast('Подождите, идёт обработка'); return; }
+  S.busy = true;
+  if (els.filesBtn) els.filesBtn.disabled = true;
+  setStatus('Импорт выбранных файлов…');
+  try {
+    const { added, count } = await importFallbackFiles(input.files);
+    toast(count
+      ? `Файлы: ${count} ${plural(count, 'трек', 'трека', 'треков')}` + (added.length ? ` · новых ${added.length}` : '')
+      : 'Среди выбранных файлов нет аудиофайлов.', 4800);
+    if (!S.current && S.order.length) await playId(S.order[0], { autoplay: false, position: 0 });
+  } catch (e) {
+    console.warn('importFromFallbackInput', e);
+    if (!/cancel/i.test(String((e && e.message) || e))) throw e;
+  } finally {
+    S.busy = false;
+    if (els.filesBtn) els.filesBtn.disabled = false;
+    setStatus('');
+    input.value = '';
   }
 }
 
@@ -1755,7 +1909,15 @@ function bindUI() {
   els.libTop.addEventListener('click', openLibrary);
   els.queueBtn.addEventListener('click', openLibrary);
   els.libClose.addEventListener('click', closeLibrary);
-  els.folderBtn.addEventListener('click', pickFolder);
+  els.folderBtn.addEventListener('click', async () => {
+    try { await pickFolder(); } catch (e) { alert('Ошибка импорта: ' + (e.message || e)); }
+  });
+  if (els.filesBtn) els.filesBtn.addEventListener('click', async () => {
+    try { await pickFiles(); } catch (e) { alert('Ошибка импорта: ' + (e.message || e)); }
+  });
+  if (els.fileInputFallback) els.fileInputFallback.addEventListener('change', async () => {
+    try { await importFromFallbackInput(); } catch (e) { alert('Ошибка импорта: ' + (e.message || e)); }
+  });
 
   els.search.addEventListener('input', () => {
     S.filter = els.search.value;
