@@ -1366,8 +1366,13 @@ async function pickFolder() {
     const res = await Engine.pickFolder({});
     if (!res || res.canceled) { setStatus(''); return; }
 
-    const folderName = res.folderName || lastSeg(res.rootPath) || 'Папка';
+    // Диагностика: если треков нет — сразу показываем alert с деталями
     const raw = Array.isArray(res.tracks) ? res.tracks : [];
+    if (!raw.length) {
+      alert(`[pickFolder] Папка выбрана, но треков не найдено.\nfolderName: ${res.folderName || '—'}\nrootPath: ${res.rootPath || '—'}\nkind: ${res.kind || '—'}\naudioCount: ${res.audioCount ?? '—'}`);
+    }
+
+    const folderName = res.folderName || lastSeg(res.rootPath) || 'Папка';
     const { added } = await importTracks(raw, res.lyrics || [], {
       folderName,
       rootPath: res.rootPath || ''
@@ -1380,8 +1385,11 @@ async function pickFolder() {
     if (!S.current && S.order.length) await playId(S.order[0], { autoplay: false, position: 0 });
   } catch (e) {
     console.warn('pickFolder', e);
-    // Не глотаем ошибку: обёртка кнопки покажет alert('Ошибка импорта: …').
-    if (!/cancel/i.test(String((e && e.message) || e))) throw e;
+    // Диагностический alert для ошибок
+    if (!/cancel/i.test(String((e && e.message) || e))) {
+      alert(`[pickFolder] Ошибка: ${e && e.message ? e.message : e}`);
+      throw e;
+    }
   } finally {
     try { if (handle && handle.remove) handle.remove(); } catch (e) {}
     S.busy = false;
@@ -1407,7 +1415,12 @@ async function pickFiles() {
     const res = await Engine.pickFiles({});
     if (!res || res.canceled) { setStatus(''); return; }
 
+    // Диагностика: если треков нет — сразу показываем alert с деталями
     const raw = Array.isArray(res.tracks) ? res.tracks : [];
+    if (!raw.length) {
+      alert(`[pickFiles] Файлы выбраны, но треков не найдено.\nfolderName: ${res.folderName || '—'}\nrootPath: ${res.rootPath || '—'}\nkind: ${res.kind || '—'}\naudioCount: ${res.audioCount ?? '—'}`);
+    }
+
     const folderName = res.folderName || lastSeg(res.rootPath) || 'Файлы';
     const { added } = await importTracks(raw, res.lyrics || [], {
       folderName,
@@ -1421,7 +1434,11 @@ async function pickFiles() {
     if (!S.current && S.order.length) await playId(S.order[0], { autoplay: false, position: 0 });
   } catch (e) {
     console.warn('pickFiles', e);
-    if (!/cancel/i.test(String((e && e.message) || e))) throw e;
+    // Диагностический alert для ошибок
+    if (!/cancel/i.test(String((e && e.message) || e))) {
+      alert(`[pickFiles] Ошибка: ${e && e.message ? e.message : e}`);
+      throw e;
+    }
   } finally {
     S.busy = false;
     if (els.filesBtn) els.filesBtn.disabled = false;

@@ -831,9 +831,9 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
 
             let picker: UIDocumentPickerViewController
             if #available(iOS 14.0, *) {
-                picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .item], asCopy: false)
+                picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .mp3, .mpeg4Audio, .wav, .aiff], asCopy: false)
             } else {
-                picker = UIDocumentPickerViewController(documentTypes: ["public.audio", "public.item"], in: .open)
+                picker = UIDocumentPickerViewController(documentTypes: ["public.audio", "public.mp3", "public.mpeg-4-audio", "com.microsoft.waveform-audio", "public.aiff-audio"], in: .open)
             }
             picker.allowsMultipleSelection = true
             self.pickerKind = "files"
@@ -1674,12 +1674,22 @@ extension NativeAudioEnginePlugin: UIDocumentPickerDelegate {
             return
         }
 
-        // 1. Постоянный доступ: держим security scope и запоминаем bookmark между запусками.
-        //    Для pickFiles папка-родитель может быть одна на много файлов; folderAccess
-        //    хранит именно те URL, что вернул пикер (файлы тоже могут нуждаться в scope).
+        // КРИТИЧНО: захват security-scoped доступа ДО ухода в фоновый поток.
+        // В iOS разрешение действует только внутри текущего вызова делегата —
+        // после выхода из didPickDocumentsAt iOS автоматически отзывает доступ.
+        // Поэтому делаем startAccessingSecurityScopedResource() синхронно ЗДЕСЬ,
+        // а дальше уже в DispatchQueue.global работаем с уже «захваченными» URL.
+        var securedURLs: [URL] = []
         for url in urls {
+            let ok = url.startAccessingSecurityScopedResource()
+            if ok {
+                securedURLs.append(url)
+            } else {
+                print("[NativeAudioEngine] Не удалось захватить security scope для: \(url.path)")
+                // Всё равно сохраняем URL — возможно, доступ не нужен (asCopy=true для папок)
+                securedURLs.append(url)
+            }
             if folderAccess[url.path] == nil {
-                _ = url.startAccessingSecurityScopedResource()
                 folderAccess[url.path] = url
             }
             saveBookmark(for: url)
@@ -1690,12 +1700,16 @@ extension NativeAudioEnginePlugin: UIDocumentPickerDelegate {
         //    папку разворачиваем сканнером, аудио/текст добавляем как есть.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { call.reject("Плагин недоступен"); return }
+            defer {
+                // Отпускаем security scope после завершения обработки
+                for u in securedURLs { u.stopAccessingSecurityScopedResource() }
+            }
 
             var allTracks: [[String: Any]] = []
             var allLyrics: [[String: Any]] = []
             var lrcCount = 0
 
-            if urls.count == 1, let first = urls.first, self.isDirectory(first) {
+            if securedURLs.count == 1, let first = securedURLs.first, self.isDirectory(first) {
                 let outcome = self.scanFolder(at: first)
                 allTracks = outcome.tracks
                 allLyrics = outcome.lyrics
@@ -1719,7 +1733,7 @@ extension NativeAudioEnginePlugin: UIDocumentPickerDelegate {
             }
 
             // Файлы (pickFiles): папки среди выбранного тоже разворачиваем.
-            for url in urls {
+            for url in securedURLs {
                 if self.isDirectory(url) {
                     let outcome = self.scanFolder(at: url)
                     allTracks.append(contentsOf: outcome.tracks)
@@ -1774,7 +1788,7 @@ extension NativeAudioEnginePlugin: UIDocumentPickerDelegate {
                 }
             }
 
-            let firstParent = urls.first?.deletingLastPathComponent()
+            let firstParent = securedURLs.first?.deletingLastPathComponent()
             let rootName = firstParent?.lastPathComponent ?? "Файлы"
             let payload: [String: Any] = [
                 "canceled": false,
