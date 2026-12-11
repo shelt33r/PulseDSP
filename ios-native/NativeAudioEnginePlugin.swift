@@ -40,6 +40,33 @@ import Capacitor
 import CoreAudioKit
 
 
+// MARK: - Document Picker Proxy (исправляет зависание кнопки "Открыть" на iOS)
+
+// Отдельный NSObject-потомок гарантирует, что Objective-C runtime найдёт
+// селекторы documentPicker(_:didPickDocumentsAt:) и documentPickerWasCancelled(_:)
+// даже если основной плагин — Swift-класс. Сильная ссылка в pickerProxy держит
+// прокси живым до dismiss().
+private final class DocumentPickerProxy: NSObject, UIDocumentPickerDelegate {
+    weak var plugin: NativeAudioEnginePlugin?
+    
+    init(plugin: NativeAudioEnginePlugin) {
+        self.plugin = plugin
+        super.init()
+    }
+    
+    @objc func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        // Принудительно закрываем пикер — иначе на iOS 16+ кнопка "Открыть" может зависнуть
+        controller.dismiss(animated: true)
+        plugin?.documentPicker(controller, didPickDocumentsAt: urls)
+    }
+    
+    @objc func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        controller.dismiss(animated: true)
+        plugin?.documentPickerWasCancelled(controller)
+    }
+}
+
+
 // MARK: - Bridge view controller (регистрация локального плагина)
 
 @objc(PulseBridgeViewController)
@@ -167,6 +194,7 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
     private var folderAccess: [String: URL] = [:]
     private var pickerCall: CAPPluginCall?
     private var pickerKind = "folder"
+    private var pickerProxy: DocumentPickerProxy?   // удерживаем прокси до dismiss()
 
     // MARK: Lifecycle
 
@@ -788,8 +816,12 @@ public class NativeAudioEnginePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("Контроллер экрана не находится в окне приложения")
             return false
         }
-        picker.delegate = self
-        picker.modalPresentationStyle = .formSheet
+        
+        // Создаём прокси для делегата — удерживаем сильную ссылку до dismiss()
+        let proxy = DocumentPickerProxy(plugin: self)
+        self.pickerProxy = proxy
+        picker.delegate = proxy
+        picker.modalPresentationStyle = .fullScreen
         self.pickerCall = call
         presenter.present(picker, animated: true)
         return true
@@ -1665,6 +1697,8 @@ private final class AUHostViewController: UIViewController {
 extension NativeAudioEnginePlugin: UIDocumentPickerDelegate {
 
     public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        // pickerProxy уже сделал dismiss(animated: true) перед вызовом сюда
+        pickerProxy = nil
         guard let call = pickerCall else { return }   // не наш picker
         pickerCall = nil
         let kind = pickerKind
@@ -1816,6 +1850,7 @@ extension NativeAudioEnginePlugin: UIDocumentPickerDelegate {
     }
 
     public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        pickerProxy = nil
         pickerCall?.resolve(["canceled": true])
         pickerCall = nil
     }
