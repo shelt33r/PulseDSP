@@ -1,0 +1,217 @@
+name: Build PulseDSP.ipa
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Xcode (latest stable)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install packages
+        run: npm install --no-audit --no-fund
+
+      - name: Convert assets/icon.svg -> assets/icon.png (1024x1024)
+        run: |
+          node -e "
+            const sharp = require('sharp');
+            sharp('assets/icon.svg', { density: 288 })
+              .resize(1024, 1024)
+              .flatten({ background: '#07070b' })
+              .removeAlpha()
+              .png()
+              .toFile('assets/icon.png')
+              .then(() => console.log('icon.png OK'))
+              .catch((e) => { console.error(e); process.exit(1); });
+          " || {
+            echo "sharp failed, fallback to rsvg-convert"
+            brew install librsvg
+            rsvg-convert -w 1024 -h 1024 -b '#07070b' assets/icon.svg -o assets/icon.png
+          }
+          sips -g pixelWidth -g pixelHeight assets/icon.png
+
+      - name: Add iOS platform
+        run: npx cap add ios
+
+      - name: Generate iOS icons
+        run: |
+          mkdir -p .icon-src
+          cp assets/icon.png .icon-src/icon-only.png
+          npx capacitor-assets generate --ios --assetPath .icon-src --iconBackgroundColor '#07070b' --iconBackgroundColorDark '#07070b'
+
+      - name: Info.plist — background audio + Files app access
+        run: |
+          PLIST=ios/App/App/Info.plist
+          PB=/usr/libexec/PlistBuddy
+          $PB -c "Delete :UIBackgroundModes" "$PLIST" 2>/dev/null || true
+          $PB -c "Add :UIBackgroundModes array" "$PLIST"
+          $PB -c "Add :UIBackgroundModes:0 string audio" "$PLIST"
+          $PB -c "Delete :UIFileSharingEnabled" "$PLIST" 2>/dev/null || true
+          $PB -c "Add :UIFileSharingEnabled bool true" "$PLIST"
+          $PB -c "Delete :LSSupportsOpeningDocumentsInPlace" "$PLIST" 2>/dev/null || true
+          $PB -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$PLIST"
+          plutil -lint "$PLIST"
+          $PB -c "Print :UIBackgroundModes" "$PLIST"
+
+      - name: AppDelegate.swift — AVAudioSession (.playback)
+        run: |
+          python3 - <<'PY'
+          import re, pathlib, sys
+          p = pathlib.Path('ios/App/App/AppDelegate.swift')
+          s = p.read_text()
+          if 'import AVFoundation' not in s:
+              s = s.replace('import UIKit', 'import UIKit\nimport AVFoundation', 1)
+          if 'AVAudioSession' not in s:
+              block = (
+                  '\n        do {\n'
+                  '            let session = AVAudioSession.sharedInstance()\n'
+                  '            try session.setCategory(.playback, mode: .default, options: [])\n'
+                  '            try session.setActive(true)\n'
+                  '        } catch {\n'
+                  '            print("AVAudioSession error: \\(error)")\n'
+                  '        }\n'
+              )
+              s, n = re.subn(r'(didFinishLaunchingWithOptions[^{]*\{)', lambda m: m.group(1) + block, s, count=1)
+              if n != 1:
+                  sys.exit('didFinishLaunchingWithOptions not found')
+          p.write_text(s)
+          print(s)
+          PY
+
+      - name: Sync web assets and plugins
+        run: npx cap sync ios
+
+      - name: Native engine — PulseBridgeViewController в storyboard + SceneDelegate
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          # 1. Main.storyboard: CAPBridgeViewController -> PulseBridgeViewController (+ moduly)
+          sb = pathlib.Path('ios/App/App/Base.lproj/Main.storyboard')
+          if sb.exists():
+              s = sb.read_text(encoding='utf-8')
+              pat = r'customClass="CAPBridgeViewController"\s+customModule="Capacitor"'
+              repl = 'customClass="PulseBridgeViewController" customModule="App" customModuleProvider="target"'
+              s2, n = re.subn(pat, repl, s)
+              if n != 1:
+                  sys.exit(f'CAPBridgeViewController не найден/не уникален в Main.storyboard (n={n})')
+              sb.write_text(s2, encoding='utf-8')
+              print(f'Main.storyboard: заменено на PulseBridgeViewController')
+          else:
+              print(f'ВНИМАНИЕ: Main.storyboard не найден по {sb}')
+
+          # 2. SceneDelegate.swift: сделать корневой контроллер PulseBridgeViewController
+          sd = pathlib.Path('ios/App/App/SceneDelegate.swift')
+          if sd.exists():
+              s = sd.read_text(encoding='utf-8')
+              # Заменяем создание CAPBridgeViewController на PulseBridgeViewController
+              s2 = s.replace('CAPBridgeViewController()', 'PulseBridgeViewController()')
+              # Если CAPBridgeViewController вообще не встречается — ищем any window root view controller
+              if 'PulseBridgeViewController' not in s2:
+                  sys.exit('PulseBridgeViewController не появился в SceneDelegate.swift')
+              sd.write_text(s2, encoding='utf-8')
+              print(f'SceneDelegate.swift: установлен PulseBridgeViewController()')
+          else:
+              print(f'ВНИМАНИЕ: SceneDelegate.swift не найден по {sd}')
+          PY
+
+      # ------------------------------------------------------------------
+      # Нативный аудио-движок: копирование Swift-файла + регистрация в Xcode
+      # (после cap sync, чтобы pod install / SPM-синхронизация ничего не перезаписали)
+      # ------------------------------------------------------------------
+      - name: Native audio engine — copy NativeAudioEnginePlugin.swift
+        run: |
+          test -f ios-native/NativeAudioEnginePlugin.swift || { echo "ios-native/NativeAudioEnginePlugin.swift not found"; exit 1; }
+          cp ios-native/NativeAudioEnginePlugin.swift ios/App/App/NativeAudioEnginePlugin.swift
+          ls -l ios/App/App/
+
+      - name: Native audio engine — register Swift file in App.xcodeproj
+        run: |
+          gem list -i xcodeproj >/dev/null 2>&1 || sudo gem install xcodeproj --no-document
+          ruby - <<'RUBY'
+          require 'xcodeproj'
+          proj_path = 'ios/App/App.xcodeproj'
+          name = 'NativeAudioEnginePlugin.swift'
+          project = Xcodeproj::Project.open(proj_path)
+          target = project.targets.find { |t| t.name == 'App' } or abort('Target "App" not found')
+
+          group = project.main_group.children.find { |g| g.respond_to?(:path) && (g.path == 'App' || g.display_name == 'App') }
+          abort('Group "App" not found') unless group
+
+          if group.isa == 'PBXFileSystemSynchronizedRootGroup'
+            puts "App is a synchronized folder group — #{name} is compiled automatically"
+          else
+            ref = group.files.find { |f| f.path == name || f.display_name == name }
+            ref ||= group.new_reference(name)
+            unless target.source_build_phase.files_references.include?(ref)
+              target.source_build_phase.add_file_reference(ref, true)
+            end
+            project.save
+            puts "Registered #{name} in target App"
+          end
+          RUBY
+          grep -q "NativeAudioEnginePlugin.swift" ios/App/App.xcodeproj/project.pbxproj \
+            || grep -q "PBXFileSystemSynchronizedRootGroup" ios/App/App.xcodeproj/project.pbxproj \
+            || { echo "NativeAudioEnginePlugin.swift is NOT in project.pbxproj"; exit 1; }
+
+      - name: Native audio engine — Main.storyboard -> PulseBridgeViewController
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path('ios/App/App/Base.lproj/Main.storyboard')
+          s = p.read_text()
+          if 'PulseBridgeViewController' not in s:
+              s, n = re.subn(
+                  r'customClass="CAPBridgeViewController"\s+customModule="Capacitor"',
+                  'customClass="PulseBridgeViewController" customModule="App" customModuleProvider="target"',
+                  s)
+              if n != 1:
+                  sys.exit('CAPBridgeViewController not found in Main.storyboard:\n' + s)
+              p.write_text(s)
+          print(s)
+          PY
+
+      - name: Build (unsigned)
+        run: |
+          cd ios/App
+          if [ -d App.xcworkspace ]; then TARGET="-workspace App.xcworkspace"; else TARGET="-project App.xcodeproj"; fi
+          xcodebuild $TARGET \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package PulseDSP.ipa
+        run: |
+          APP=$(find ios/App/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          test -n "$APP" || { echo "App bundle not found"; exit 1; }
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry PulseDSP.ipa Payload
+          ls -lh PulseDSP.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseDSP-ipa
+          path: PulseDSP.ipa
+          retention-days: 14

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <!-- PulseDSP · обложка репозитория 1280×640 · русская версия -->
+  <defs>
+    
+    <linearGradient id="surf" x1="0" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#15132B"/>
+      <stop offset="0.5" stop-color="#0C0A16"/>
+      <stop offset="1" stop-color="#07070B"/>
+    </linearGradient>
+    
+    <linearGradient id="barGrad" gradientUnits="userSpaceOnUse" x1="123" y1="0" x2="901" y2="0">
+      <stop offset="0" stop-color="#C6A9FF"/>
+      <stop offset="0.42" stop-color="#7C5CFF"/>
+      <stop offset="1" stop-color="#23D9FF"/>
+    </linearGradient>
+    <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="0" y1="238.1" x2="0" y2="785.9">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.26"/>
+      <stop offset="0.30" stop-color="#fff" stop-opacity="0.06"/>
+      <stop offset="0.62" stop-color="#000" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0.24"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#6C57FF" stop-opacity="0.28"/>
+      <stop offset="0.55" stop-color="#6C57FF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#6C57FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="haloCyan" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#23D9FF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#23D9FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0.4">
+      <stop offset="0" stop-color="#C6A9FF"/>
+      <stop offset="0.55" stop-color="#7C5CFF"/>
+      <stop offset="1" stop-color="#23D9FF"/>
+    </linearGradient>
+    <clipPath id="tileClip"><rect x="96" y="176" width="288" height="288" rx="66"/></clipPath>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#surf)"/>
+  <ellipse cx="215" cy="306" rx="350" ry="280" fill="url(#halo)"/>
+  <ellipse cx="1170" cy="600" rx="360" ry="200" fill="url(#haloCyan)"/>
+
+  <rect x="96" y="184" width="288" height="288" rx="66" fill="#000" opacity="0.28"/>
+      <rect x="92" y="180" width="296" height="296" rx="70" fill="#000" opacity="0.15"/>
+      <rect x="87" y="175" width="306" height="306" rx="75" fill="#000" opacity="0.09"/>
+      <rect x="81" y="169" width="318" height="318" rx="81" fill="#000" opacity="0.055"/>
+      <rect x="74" y="162" width="332" height="332" rx="88" fill="#000" opacity="0.032"/>
+      <rect x="66" y="154" width="348" height="348" rx="96" fill="#000" opacity="0.018"/>
+  <g clip-path="url(#tileClip)">
+    <rect x="96" y="176" width="288" height="288" fill="#07070B"/>
+    <circle cx="240" cy="320" r="180" fill="url(#halo)"/>
+    <g transform="translate(96 176) scale(0.28125)">
+        <rect x="123" y="495.5" width="64" height="171.6" rx="32" fill="url(#barGrad)"/>
+        <rect x="225" y="416.3" width="64" height="323.4" rx="32" fill="url(#barGrad)"/>
+        <rect x="327" y="455.9" width="64" height="250.8" rx="32" fill="url(#barGrad)"/>
+        <rect x="429" y="238.1" width="64" height="547.8" rx="32" fill="url(#barGrad)"/>
+        <rect x="531" y="363.5" width="64" height="402.6" rx="32" fill="url(#barGrad)"/>
+        <rect x="633" y="304.1" width="64" height="415.8" rx="32" fill="url(#barGrad)"/>
+        <rect x="735" y="449.3" width="64" height="264" rx="32" fill="url(#barGrad)"/>
+        <rect x="837" y="502.1" width="64" height="151.8" rx="32" fill="url(#barGrad)"/>
+        <rect x="123" y="495.5" width="64" height="171.6" rx="32" fill="url(#sheen)"/>
+        <rect x="225" y="416.3" width="64" height="323.4" rx="32" fill="url(#sheen)"/>
+        <rect x="327" y="455.9" width="64" height="250.8" rx="32" fill="url(#sheen)"/>
+        <rect x="429" y="238.1" width="64" height="547.8" rx="32" fill="url(#sheen)"/>
+        <rect x="531" y="363.5" width="64" height="402.6" rx="32" fill="url(#sheen)"/>
+        <rect x="633" y="304.1" width="64" height="415.8" rx="32" fill="url(#sheen)"/>
+        <rect x="735" y="449.3" width="64" height="264" rx="32" fill="url(#sheen)"/>
+        <rect x="837" y="502.1" width="64" height="151.8" rx="32" fill="url(#sheen)"/>
+      </g>
+  </g>
+  <rect x="96.5" y="176.5" width="287" height="287" rx="65.5" fill="none" stroke="#fff" stroke-opacity="0.10"/>
+
+  <g font-family="Segoe UI, SF Pro Display, Helvetica Neue, Arial, sans-serif">
+    <text x="470" y="282" font-size="104" font-weight="700" letter-spacing="-2.4" fill="#FFFFFF">Pulse<tspan fill="url(#word)">DSP</tspan></text>
+    <text x="472" y="362" font-size="36" fill="#B9BCC8" letter-spacing="-0.2">Дизайн Apple Music, мощь foobar2000</text>
+    <text x="472" y="408" font-size="36" fill="#B9BCC8" letter-spacing="-0.2">и батарея, которая этого не замечает</text>
+    <text x="473" y="482" font-size="16" font-weight="700" fill="#23D9FF" letter-spacing="2.8">iOS · НАТИВНЫЙ ДВИЖОК · ЭКВАЛАЙЗЕР · AUv3 · ТЕКСТЫ</text>
+  </g>
+</svg>

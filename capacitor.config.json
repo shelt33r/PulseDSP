@@ -1,0 +1,7 @@
+{
+  "appId": "com.pulsedsp.app",
+  "appName": "PulseDSP",
+  "webDir": "www",
+  "backgroundColor": "#07070b",
+  "packageClassList": ["NativeAudioEnginePlugin"]
+}
