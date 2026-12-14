@@ -62,6 +62,7 @@ struct SettingsSheetView: View {
         case .notInstalled: return "Не установлен (Активен C++)"
         case .loadFailed:   return "Ошибка загрузки (Активен C++)"
         case .notChecked:   return "Проверка..."
+        @unknown default: return "Неизвестно"
         }
     }
 

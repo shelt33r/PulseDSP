@@ -32,24 +32,26 @@ struct PulseDSPApp: App {
     }
 
     var body: some Scene {
-        RootView()
-            .environmentObject(library)
-            .environmentObject(playback)
-            .environmentObject(lyricsManager)
-            .preferredColorScheme(.dark)
-            .onChange(of: scenePhase) { newPhase in
-                switch newPhase {
-                case .active:
-                    playback.handleScenePhaseChange(isActive: true)
-                    library.rescan()
-                case .background:
-                    playback.handleScenePhaseChange(isActive: false)
-                default:
-                    break
+        WindowGroup {
+            RootView()
+                .environmentObject(library)
+                .environmentObject(playback)
+                .environmentObject(lyricsManager)
+                .preferredColorScheme(.dark)
+                .onChange(of: scenePhase) { newPhase in
+                    switch newPhase {
+                    case .active:
+                        playback.handleScenePhaseChange(isActive: true)
+                        library.rescan()
+                    case .background:
+                        playback.handleScenePhaseChange(isActive: false)
+                    default:
+                        break
+                    }
                 }
-            }
-            .onOpenURL { url in
-                library.importFile(from: url)
-            }
+                .onOpenURL { url in
+                    library.importFile(from: url)
+                }
+        }
     }
 }

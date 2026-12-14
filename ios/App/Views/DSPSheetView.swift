@@ -383,6 +383,8 @@ struct DSPSheetView: View {
             }
         case .notChecked:
             ProgressView().tint(.white)
+        @unknown default:
+            EmptyView()
         }
     }
 

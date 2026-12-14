@@ -1,22 +1,43 @@
-# Xcode / iOS
-*.xcodeproj
-DerivedData/
-build/
+# macOS & Windows
 .DS_Store
+Thumbs.db
+
+# Xcode & iOS
+*.xcodeproj
+build/
+DerivedData/
 *.ipa
 *.xcarchive
-xcuserdata/
+*.dSYM.zip
+*.dSYM
 *.xcuserstate
+xcuserdata/
 *.moved-aside
+*.mobileprovision
+*.p12
+*.cer
 
-# C++ / Tests
+# Android & Gradle
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# C++ / CMake / NDK / Tests
+.cxx/
+cmake-build-*/
 *.o
 *.obj
+*.a
+*.so
+*.dylib
 *.exe
 *.out
 test_coredsp
-CoreDSP/build/
 
-# IDE / Misc
-.vscode/
+# IDE
 .idea/
+.vscode/

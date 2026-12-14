@@ -240,7 +240,7 @@ final class LibraryManager: ObservableObject {
 
     // MARK: - Sorting
 
-    static func sorted(_ list: [Track], by order: TrackSortOrder) -> [Track] {
+    nonisolated static func sorted(_ list: [Track], by order: TrackSortOrder) -> [Track] {
         switch order {
         case .trackNumber:
             return list.sorted { lhs, rhs in
@@ -271,7 +271,7 @@ final class LibraryManager: ObservableObject {
 
     // MARK: - Metadata Extraction
 
-    private static func extractTrackMetadata(
+    private nonisolated static func extractTrackMetadata(
         url: URL,
         relId: String,
         fileSize: Int64,
@@ -371,7 +371,7 @@ final class LibraryManager: ObservableObject {
         )
     }
 
-    private static func parseTrackOrDiscNumber(from item: AVMetadataItem) async -> Int? {
+    private nonisolated static func parseTrackOrDiscNumber(from item: AVMetadataItem) async -> Int? {
         if let num = try? await item.load(.numberValue) {
             return num.intValue
         }
@@ -387,7 +387,7 @@ final class LibraryManager: ObservableObject {
         return nil
     }
 
-    private static func parseFlacVorbisTags(url: URL) -> (track: Int, disc: Int) {
+    private nonisolated static func parseFlacVorbisTags(url: URL) -> (track: Int, disc: Int) {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return (0, 0) }
         defer { try? handle.close() }
         guard let header = try? handle.read(upToCount: 65536), header.count > 8 else { return (0, 0) }
@@ -426,7 +426,7 @@ final class LibraryManager: ObservableObject {
         return (track, disc)
     }
 
-    private static func saveCompressedArtwork(data: Data, relId: String, artworkDir: URL) -> String? {
+    private nonisolated static func saveCompressedArtwork(data: Data, relId: String, artworkDir: URL) -> String? {
         guard let image = UIImage(data: data) else { return nil }
         let maxSide: CGFloat = 600
         let scale = min(1.0, maxSide / max(image.size.width, image.size.height))
