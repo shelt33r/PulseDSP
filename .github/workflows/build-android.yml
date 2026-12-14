@@ -51,6 +51,26 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Generate temporary debug.keystore for APK signing
+        run: |
+          KEYSTORE_PATH="$HOME/.config/.android/debug.keystore"
+          mkdir -p "$(dirname "$KEYSTORE_PATH")"
+          if [ ! -f "$KEYSTORE_PATH" ]; then
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          echo "PULSEDSP_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "PULSEDSP_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
+          echo "PULSEDSP_KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
+          echo "PULSEDSP_KEY_PASSWORD=android" >> "$GITHUB_ENV"
+
       - name: Build PulseDSP.apk (arm64-v8a + armeabi-v7a)
         run: |
           gradle -p android assembleRelease --stacktrace
