@@ -241,6 +241,7 @@ fun RootScreen(
                 library = library,
                 playback = playback,
                 lyricsManager = lyricsManager,
+                hasOpenModal = isDspOpen || isSettingsOpen || lrcEditorTrack != null,
                 onDismiss = { isPlayerOpen = false },
                 onOpenDSP = { isDspOpen = true },
                 onOpenLrcEditor = { lrcEditorTrack = it },

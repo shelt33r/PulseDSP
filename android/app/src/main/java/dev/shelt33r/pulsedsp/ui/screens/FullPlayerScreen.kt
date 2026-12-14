@@ -100,6 +100,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -107,6 +111,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -142,6 +147,7 @@ fun FullPlayerScreen(
     library: LibraryManager,
     playback: PlaybackController,
     lyricsManager: LyricsManager,
+    hasOpenModal: Boolean = false,
     onDismiss: () -> Unit,
     onOpenDSP: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
@@ -160,15 +166,25 @@ fun FullPlayerScreen(
     var showOutputPicker by remember { mutableStateOf(false) }
     var lyricsMenuExpanded by remember { mutableStateOf(false) }
 
+    val anyModalOpen = hasOpenModal || showOutputPicker
     val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 150.dp.toPx() }
-    val dragOffsetY = remember { Animatable(0f) }
+    val playerDismissThresholdPx = with(density) { 150.dp.toPx() }
+    val lyricsDismissThresholdPx = with(density) { 95.dp.toPx() }
+    val playerDragOffsetY = remember { Animatable(0f) }
+    val lyricsDragOffsetY = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(displayMode) {
+        lyricsDragOffsetY.snapTo(0f)
+        if (displayMode != PlayerDisplayMode.ARTWORK) {
+            playerDragOffsetY.snapTo(0f)
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
+            .offset { IntOffset(0, playerDragOffsetY.value.roundToInt()) }
     ) {
         StaticBlurredBackdrop(
             library = library,
@@ -182,28 +198,54 @@ fun FullPlayerScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Top bar with vertical swipe-down gesture & 40dp close button
+            // Top bar with mode-aware vertical swipe-down gesture & 40dp close button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pointerInput(Unit) {
+                    .pointerInput(displayMode, anyModalOpen) {
+                        if (anyModalOpen) return@pointerInput
                         detectVerticalDragGestures(
                             onVerticalDrag = { _, dragAmount ->
-                                val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
-                                scope.launch { dragOffsetY.snapTo(next) }
+                                when (displayMode) {
+                                    PlayerDisplayMode.LYRICS -> {
+                                        val next = (lyricsDragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                                        scope.launch { lyricsDragOffsetY.snapTo(next) }
+                                    }
+                                    PlayerDisplayMode.QUEUE -> {
+                                        val next = (lyricsDragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                                        scope.launch { lyricsDragOffsetY.snapTo(next) }
+                                    }
+                                    PlayerDisplayMode.ARTWORK -> {
+                                        val next = (playerDragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                                        scope.launch { playerDragOffsetY.snapTo(next) }
+                                    }
+                                }
                             },
                             onDragEnd = {
                                 scope.launch {
-                                    if (dragOffsetY.value > dismissThresholdPx) {
-                                        onDismiss()
-                                    } else {
-                                        dragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                    when (displayMode) {
+                                        PlayerDisplayMode.LYRICS, PlayerDisplayMode.QUEUE -> {
+                                            if (lyricsDragOffsetY.value > lyricsDismissThresholdPx) {
+                                                lyricsDragOffsetY.snapTo(0f)
+                                                displayMode = PlayerDisplayMode.ARTWORK
+                                            } else {
+                                                lyricsDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                            }
+                                        }
+                                        PlayerDisplayMode.ARTWORK -> {
+                                            if (playerDragOffsetY.value > playerDismissThresholdPx) {
+                                                onDismiss()
+                                            } else {
+                                                playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                            }
+                                        }
                                     }
                                 }
                             },
                             onDragCancel = {
                                 scope.launch {
-                                    dragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                    lyricsDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                    playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
                                 }
                             }
                         )
@@ -308,16 +350,17 @@ fun FullPlayerScreen(
                         library = library,
                         track = track,
                         isPlaying = isPlaying,
+                        swipeEnabled = !anyModalOpen,
                         onSwipeDownDrag = { delta ->
-                            val next = (dragOffsetY.value + delta).coerceAtLeast(0f)
-                            scope.launch { dragOffsetY.snapTo(next) }
+                            val next = (playerDragOffsetY.value + delta).coerceAtLeast(0f)
+                            scope.launch { playerDragOffsetY.snapTo(next) }
                         },
                         onSwipeDownEnd = {
                             scope.launch {
-                                if (dragOffsetY.value > dismissThresholdPx) {
+                                if (playerDragOffsetY.value > playerDismissThresholdPx) {
                                     onDismiss()
                                 } else {
-                                    dragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                    playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
                                 }
                             }
                         },
@@ -329,6 +372,14 @@ fun FullPlayerScreen(
                     PlayerDisplayMode.LYRICS -> LyricsModeContent(
                         playback = playback,
                         lyricsManager = lyricsManager,
+                        lyricsDragOffsetY = lyricsDragOffsetY,
+                        lyricsDismissThresholdPx = lyricsDismissThresholdPx,
+                        onCloseLyrics = {
+                            scope.launch {
+                                lyricsDragOffsetY.snapTo(0f)
+                                displayMode = PlayerDisplayMode.ARTWORK
+                            }
+                        },
                         onOpenEditor = { track?.let(onOpenLrcEditor) },
                         onRetrySearch = { lyricsManager.loadLyrics(track, forceNetworkRetry = true) }
                     )
@@ -366,6 +417,7 @@ private fun ArtworkModeContent(
     library: LibraryManager,
     track: Track?,
     isPlaying: Boolean,
+    swipeEnabled: Boolean,
     onSwipeDownDrag: (Float) -> Unit,
     onSwipeDownEnd: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -386,7 +438,8 @@ private fun ArtworkModeContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
+            .pointerInput(swipeEnabled) {
+                if (!swipeEnabled) return@pointerInput
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, dragAmount -> onSwipeDownDrag(dragAmount) },
                     onDragEnd = onSwipeDownEnd,
@@ -512,49 +565,125 @@ private fun ArtworkModeContent(
 private fun LyricsModeContent(
     playback: PlaybackController,
     lyricsManager: LyricsManager,
+    lyricsDragOffsetY: Animatable<Float, *>,
+    lyricsDismissThresholdPx: Float,
+    onCloseLyrics: () -> Unit,
     onOpenEditor: () -> Unit,
     onRetrySearch: () -> Unit
 ) {
     val state by lyricsManager.state.collectAsState()
     val currentTrack by playback.currentTrack.collectAsState()
+    val scope = rememberCoroutineScope()
 
-    when (val s = state) {
-        is LyricsState.Idle -> EmptyLyricsView("Нет активного трека", onRetrySearch, onOpenEditor)
-        is LyricsState.Loading -> {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("Поиск текста песни...", fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
+    val dragAlpha = (1f - (lyricsDragOffsetY.value / (lyricsDismissThresholdPx * 2.5f))).coerceIn(0.25f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .offset { IntOffset(0, lyricsDragOffsetY.value.roundToInt()) }
+            .graphicsLayer { alpha = dragAlpha }
+    ) {
+        when (val s = state) {
+            is LyricsState.Idle -> EmptyLyricsView("Нет активного трека", onRetrySearch, onOpenEditor)
+            is LyricsState.Loading -> {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Поиск текста песни...", fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
+                }
+            }
+            is LyricsState.Synced -> SyncedLyricsList(
+                trackId = currentTrack?.id ?: "",
+                lines = s.lines,
+                playback = playback,
+                lyricsDragOffsetY = lyricsDragOffsetY,
+                lyricsDismissThresholdPx = lyricsDismissThresholdPx,
+                onCloseLyrics = onCloseLyrics
+            )
+            is LyricsState.Plain -> {
+                val plainScroll = rememberScrollState()
+                val nestedConn = remember(plainScroll, lyricsDismissThresholdPx) {
+                    createLyricsNestedScrollConnection(
+                        isAtTop = { plainScroll.value == 0 },
+                        dragOffsetY = lyricsDragOffsetY,
+                        dismissThresholdPx = lyricsDismissThresholdPx,
+                        scope = scope,
+                        onDismissLyrics = onCloseLyrics
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(nestedConn)
+                        .verticalScroll(plainScroll)
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = s.text,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.9f),
+                        textAlign = TextAlign.Center,
+                        lineHeight = 29.sp
+                    )
+                }
+            }
+            is LyricsState.NotFound -> EmptyLyricsView("Текст песни не найден", onRetrySearch, onOpenEditor)
+        }
+    }
+}
+
+private fun createLyricsNestedScrollConnection(
+    isAtTop: () -> Boolean,
+    dragOffsetY: Animatable<Float, *>,
+    dismissThresholdPx: Float,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onDismissLyrics: () -> Unit
+): NestedScrollConnection = object : NestedScrollConnection {
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput && dragOffsetY.value > 0f && available.y < 0f) {
+            val consumedY = available.y.coerceAtLeast(-dragOffsetY.value)
+            scope.launch { dragOffsetY.snapTo((dragOffsetY.value + consumedY).coerceAtLeast(0f)) }
+            return Offset(0f, consumedY)
+        }
+        return Offset.Zero
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput && available.y > 0f && isAtTop()) {
+            val next = (dragOffsetY.value + available.y).coerceAtLeast(0f)
+            scope.launch { dragOffsetY.snapTo(next) }
+            return Offset(0f, available.y)
+        }
+        return Offset.Zero
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (dragOffsetY.value > 0f) {
+            if (dragOffsetY.value > dismissThresholdPx) {
+                onDismissLyrics()
+            } else {
+                dragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+            }
+            return available
+        }
+        return Velocity.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        if (dragOffsetY.value > 0f) {
+            if (dragOffsetY.value > dismissThresholdPx) {
+                onDismissLyrics()
+            } else {
+                dragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
             }
         }
-        is LyricsState.Synced -> SyncedLyricsList(
-            trackId = currentTrack?.id ?: "",
-            lines = s.lines,
-            playback = playback
-        )
-        is LyricsState.Plain -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = s.text,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.9f),
-                    textAlign = TextAlign.Center,
-                    lineHeight = 29.sp
-                )
-            }
-        }
-        is LyricsState.NotFound -> EmptyLyricsView("Текст песни не найден", onRetrySearch, onOpenEditor)
+        return Velocity.Zero
     }
 }
 
@@ -564,16 +693,29 @@ private fun LyricsModeContent(
  * - No Modifier.blur() on list items; uses Offscreen vertical gradient fade mask
  * - Binary search polling at 100 ms strictly while RESUMED & visible, updating only when index changes
  * - Pauses auto-scroll for 2.5 s when the user manually scrolls
+ * - NestedScrollConnection closes ONLY lyrics (back to artwork) when swiped down from the top
  */
 @Composable
 private fun SyncedLyricsList(
     trackId: String,
     lines: List<LyricLine>,
-    playback: PlaybackController
+    playback: PlaybackController,
+    lyricsDragOffsetY: Animatable<Float, *>,
+    lyricsDismissThresholdPx: Float,
+    onCloseLyrics: () -> Unit
 ) {
     val listState = rememberLazyListState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val nestedConn = remember(listState, lyricsDismissThresholdPx) {
+        createLyricsNestedScrollConnection(
+            isAtTop = { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 },
+            dragOffsetY = lyricsDragOffsetY,
+            dismissThresholdPx = lyricsDismissThresholdPx,
+            scope = scope,
+            onDismissLyrics = onCloseLyrics
+        )
+    }
 
     var activeLineIndex by remember(trackId, lines) { mutableIntStateOf(-1) }
     var userScrollPauseUntilMs by remember { mutableLongStateOf(0L) }
@@ -629,6 +771,7 @@ private fun SyncedLyricsList(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .nestedScroll(nestedConn)
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             .drawWithContent {
                 drawContent()
