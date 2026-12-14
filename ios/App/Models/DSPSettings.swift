@@ -1,17 +1,25 @@
 import Foundation
 
 enum CompressorModeOption: Int, Codable, CaseIterable, Identifiable, Sendable {
-    case builtIn = 0
     case auv3 = 1
+    case builtIn = 0
 
     var id: Int { rawValue }
 
     var title: String {
         switch self {
-        case .builtIn: return "Встроенный C++"
         case .auv3:    return "AUv3 RoughRider3"
+        case .builtIn: return "C++ (Fallback)"
         }
     }
+}
+
+struct CompressorPresetParams: Sendable, Equatable {
+    let thresholdDb: Float
+    let ratio: Float
+    let attackMs: Float
+    let releaseMs: Float
+    let mix: Float
 }
 
 enum BuiltInCompressorPreset: Int, Codable, CaseIterable, Identifiable, Sendable {
@@ -30,6 +38,15 @@ enum BuiltInCompressorPreset: Int, Codable, CaseIterable, Identifiable, Sendable
         case .heavySmash:      return "Heavy Smash"
         }
     }
+
+    func defaultParams() -> CompressorPresetParams {
+        switch self {
+        case .roughRiderPunch: return CompressorPresetParams(thresholdDb: -16.0, ratio: 4.0, attackMs: 10.0, releaseMs: 85.0, mix: 0.85)
+        case .warmGlue:        return CompressorPresetParams(thresholdDb: -14.0, ratio: 2.5, attackMs: 20.0, releaseMs: 140.0, mix: 0.80)
+        case .vocalPress:      return CompressorPresetParams(thresholdDb: -18.0, ratio: 3.5, attackMs: 8.0, releaseMs: 100.0, mix: 0.90)
+        case .heavySmash:      return CompressorPresetParams(thresholdDb: -22.0, ratio: 7.0, attackMs: 3.0, releaseMs: 60.0, mix: 0.90)
+        }
+    }
 }
 
 struct DSPSettings: Codable, Equatable, Sendable {
@@ -37,6 +54,11 @@ struct DSPSettings: Codable, Equatable, Sendable {
     var compressorMode: CompressorModeOption = .auv3
     var compressorPreset: BuiltInCompressorPreset = .roughRiderPunch
     var compressorBypass: Bool = false
+    var compressorThresholdDb: Float = -16.0
+    var compressorRatio: Float = 4.0
+    var compressorAttackMs: Float = 10.0
+    var compressorReleaseMs: Float = 85.0
+    var compressorMix: Float = 0.85
     var compressorOutputDb: Float = 0.0
     var eqBypass: Bool = false
     var eqBands: [Float] = Array(repeating: 0.0, count: 10)
@@ -48,6 +70,27 @@ struct DSPSettings: Codable, Equatable, Sendable {
 
     var isEQFlat: Bool {
         eqBands.allSatisfy { abs($0) < 0.05 }
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        speed = try c.decodeIfPresent(Float.self, forKey: .speed) ?? 1.00
+        compressorMode = try c.decodeIfPresent(CompressorModeOption.self, forKey: .compressorMode) ?? .auv3
+        compressorPreset = try c.decodeIfPresent(BuiltInCompressorPreset.self, forKey: .compressorPreset) ?? .roughRiderPunch
+        let defaults = compressorPreset.defaultParams()
+        compressorBypass = try c.decodeIfPresent(Bool.self, forKey: .compressorBypass) ?? false
+        compressorThresholdDb = try c.decodeIfPresent(Float.self, forKey: .compressorThresholdDb) ?? defaults.thresholdDb
+        compressorRatio = try c.decodeIfPresent(Float.self, forKey: .compressorRatio) ?? defaults.ratio
+        compressorAttackMs = try c.decodeIfPresent(Float.self, forKey: .compressorAttackMs) ?? defaults.attackMs
+        compressorReleaseMs = try c.decodeIfPresent(Float.self, forKey: .compressorReleaseMs) ?? defaults.releaseMs
+        compressorMix = try c.decodeIfPresent(Float.self, forKey: .compressorMix) ?? defaults.mix
+        compressorOutputDb = try c.decodeIfPresent(Float.self, forKey: .compressorOutputDb) ?? 0.0
+        eqBypass = try c.decodeIfPresent(Bool.self, forKey: .eqBypass) ?? false
+        let decodedBands = try c.decodeIfPresent([Float].self, forKey: .eqBands) ?? Array(repeating: 0.0, count: 10)
+        eqBands = decodedBands.count == 10 ? decodedBands : Array(repeating: 0.0, count: 10)
+        limiterEnabled = try c.decodeIfPresent(Bool.self, forKey: .limiterEnabled) ?? true
     }
 
     private static let defaultsKey = "PulseDSP.DSPSettings.v1"

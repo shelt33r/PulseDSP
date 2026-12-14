@@ -128,7 +128,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         _trackFinishedDispatched.store(false);
 
         _auv3Ready.store(false);
-        _requestedCompMode.store(PulseCompressorModeBuiltIn);
+        _requestedCompMode.store(PulseCompressorModeAUv3);
         _hasPendingCmd = false;
         _extFile = nullptr;
         _decoderFileFramePos = 0;
@@ -738,6 +738,14 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
 - (void)setCompressorPreset:(NSInteger)presetIndex {
     _pipeline.setCompressorPreset(static_cast<pulsedsp::CompressorPreset>(presetIndex));
+}
+
+- (void)setCompressorThresholdDb:(float)thresholdDb
+                           ratio:(float)ratio
+                        attackMs:(float)attackMs
+                       releaseMs:(float)releaseMs
+                             mix:(float)mix {
+    _pipeline.setCompressorParams(thresholdDb, ratio, attackMs, releaseMs, mix);
 }
 
 - (void)setCompressorBypass:(BOOL)bypass {

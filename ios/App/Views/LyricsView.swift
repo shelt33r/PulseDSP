@@ -81,54 +81,116 @@ private struct SyncedLyricsScrollView: View {
     @EnvironmentObject private var playback: PlaybackController
     let lines: [LyricLine]
 
-    private var activeIndex: Int? {
-        let currentMs = Int(playback.currentTime * 1000.0)
-        var best: Int? = nil
-        for (idx, line) in lines.enumerated() {
-            if let ms = line.timeMs, ms <= currentMs {
-                best = idx
-            }
-        }
-        return best
-    }
+    @State private var activeLineIndex: Int? = nil
+    @State private var userScrollPauseUntil: Date = .distantPast
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 20) {
-                    Spacer(minLength: 40)
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    Spacer(minLength: 44)
 
                     ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                        let isActive = (index == activeIndex)
-                        let distance = activeIndex.map { abs(index - $0) } ?? 3
-                        let opacity: Double = isActive ? 1.0 : (distance == 1 ? 0.55 : (distance == 2 ? 0.34 : 0.18))
+                        let isActive = (index == activeLineIndex)
+                        let distance = activeLineIndex.map { abs(index - $0) } ?? 2
+                        let targetOpacity: Double = isActive ? 1.0 : (distance == 1 ? 0.45 : 0.25)
+                        let targetScale: CGFloat = isActive ? 1.0 : 0.93
 
                         Text(line.text.isEmpty ? "•••" : line.text)
-                            .font(.system(size: isActive ? 25 : 21, weight: isActive ? .bold : .semibold))
-                            .foregroundColor(.white.opacity(opacity))
-                            .multilineTextAlignment(.center)
-                            .shadow(color: isActive ? .white.opacity(0.25) : .clear, radius: 8)
+                            .font(.system(size: 25, weight: .bold))
+                            .foregroundColor(.white.opacity(targetOpacity))
+                            .multilineTextAlignment(.leading)
+                            .lineSpacing(4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .scaleEffect(targetScale, anchor: .leading)
                             .padding(.horizontal, 24)
                             .id(line.id)
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 if let sec = line.timeSeconds {
+                                    userScrollPauseUntil = .distantPast
                                     playback.seek(to: sec)
+                                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                                        activeLineIndex = index
+                                    }
                                 }
                             }
-                            .animation(.easeInOut(duration: 0.22), value: activeIndex)
                     }
 
-                    Spacer(minLength: 60)
+                    Spacer(minLength: 100)
                 }
             }
-            .onChange(of: activeIndex) { newIdx in
-                if let idx = newIdx, lines.indices.contains(idx) {
-                    withAnimation(.easeInOut(duration: 0.35)) {
-                        proxy.scrollTo(lines[idx].id, anchor: .center)
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black, location: 0.09),
+                        .init(color: .black, location: 0.88),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { _ in
+                        userScrollPauseUntil = Date().addingTimeInterval(2.5)
                     }
+            )
+            .onAppear {
+                updateActiveLine(animated: false)
+            }
+            .onChange(of: playback.currentTime) { _ in
+                updateActiveLine(animated: true)
+            }
+            .onChange(of: lines) { _ in
+                activeLineIndex = nil
+                updateActiveLine(animated: false)
+            }
+            .onChange(of: activeLineIndex) { newIdx in
+                guard Date() >= userScrollPauseUntil,
+                      let idx = newIdx,
+                      lines.indices.contains(idx) else { return }
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                    proxy.scrollTo(lines[idx].id, anchor: UnitPoint(x: 0.5, y: 0.30))
                 }
             }
         }
+    }
+
+    private func updateActiveLine(animated: Bool) {
+        let currentMs = Int(playback.currentTime * 1000.0)
+        let next = Self.findActiveLyricIndex(lines: lines, currentMs: currentMs)
+        guard next != activeLineIndex else { return }
+        if animated {
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                activeLineIndex = next
+            }
+        } else {
+            activeLineIndex = next
+        }
+    }
+
+    private static func findActiveLyricIndex(lines: [LyricLine], currentMs: Int) -> Int? {
+        guard !lines.isEmpty else { return nil }
+        var low = 0
+        var high = lines.count - 1
+        var best: Int? = nil
+
+        while low <= high {
+            let mid = (low + high) >> 1
+            if let t = lines[mid].timeMs {
+                if t <= currentMs {
+                    best = mid
+                    low = mid + 1
+                } else {
+                    high = mid - 1
+                }
+            } else {
+                low = mid + 1
+            }
+        }
+        return best
     }
 }

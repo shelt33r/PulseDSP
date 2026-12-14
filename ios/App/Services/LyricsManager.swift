@@ -9,6 +9,18 @@ final class LyricsManager: ObservableObject {
     private var notFoundTrackIDs: Set<String> = []
     private var activeTask: Task<Void, Never>?
 
+    private nonisolated static var lyricsCacheDir: URL {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let dir = caches.appendingPathComponent("PulseDSP/lyrics_cache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private nonisolated static func cachedLyricsURL(for track: Track, ext: String) -> URL {
+        let hash = String(track.id.hashValue, radix: 16).replacingOccurrences(of: "-", with: "n")
+        return lyricsCacheDir.appendingPathComponent("lyr_\(hash).\(ext)")
+    }
+
     func loadLyrics(for track: Track?, forceNetworkRetry: Bool = false) {
         activeTask?.cancel()
 
@@ -19,67 +31,15 @@ final class LyricsManager: ObservableObject {
         }
 
         currentTrackID = track.id
-
-        // Step 1: Strict local priority ([AudioFile].lrc -> [AudioFile].txt -> embedded metadata)
-        if let localLrc = try? String(contentsOf: track.lrcURL, encoding: .utf8), !localLrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let parsed = parseLrcWithCoreDSP(localLrc)
-            if !parsed.isEmpty {
-                state = parsed.contains(where: { $0.timeMs != nil }) ? .synced(parsed) : .plain(localLrc)
-                return
-            }
-        }
-
-        if let localTxt = try? String(contentsOf: track.txtLyricsURL, encoding: .utf8), !localTxt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            state = .plain(localTxt)
-            return
-        }
-
-        if !forceNetworkRetry && notFoundTrackIDs.contains(track.id) {
-            state = .notFound
-            return
-        }
-
-        state = .loading
+        let skipNetwork = !forceNetworkRetry && notFoundTrackIDs.contains(track.id)
 
         activeTask = Task {
-            // Check embedded lyrics in audio asset
-            if let embedded = await Self.extractEmbeddedLyrics(from: track.fileURL), !embedded.isEmpty {
-                guard !Task.isCancelled, self.currentTrackID == track.id else { return }
-                let parsed = parseLrcWithCoreDSP(embedded)
-                if parsed.contains(where: { $0.timeMs != nil }) {
-                    self.state = .synced(parsed)
-                } else {
-                    self.state = .plain(embedded)
-                }
-                return
-            }
-
-            // Step 2: LRCLIB
-            if let lrclibResult = await Self.fetchFromLRCLIB(track: track) {
-                guard !Task.isCancelled, self.currentTrackID == track.id else { return }
-                if let synced = lrclibResult.synced, !synced.isEmpty {
-                    try? synced.write(to: track.lrcURL, atomically: true, encoding: .utf8)
-                    let parsed = parseLrcWithCoreDSP(synced)
-                    self.state = .synced(parsed)
-                    return
-                } else if let plain = lrclibResult.plain, !plain.isEmpty {
-                    try? plain.write(to: track.txtLyricsURL, atomically: true, encoding: .utf8)
-                    self.state = .plain(plain)
-                    return
-                }
-            }
-
-            // Step 3: Genius fallback (only after LRCLIB miss/404)
-            if let geniusPlain = await Self.fetchFromGenius(track: track), !geniusPlain.isEmpty {
-                guard !Task.isCancelled, self.currentTrackID == track.id else { return }
-                try? geniusPlain.write(to: track.txtLyricsURL, atomically: true, encoding: .utf8)
-                self.state = .plain(geniusPlain)
-                return
-            }
-
+            let resolved = await Self.resolveLyrics(for: track, skipNetwork: skipNetwork)
             guard !Task.isCancelled, self.currentTrackID == track.id else { return }
-            self.notFoundTrackIDs.insert(track.id)
-            self.state = .notFound
+            if case .notFound = resolved {
+                self.notFoundTrackIDs.insert(track.id)
+            }
+            self.state = resolved
         }
     }
 
@@ -91,10 +51,10 @@ final class LyricsManager: ObservableObject {
             return line.text
         }.joined(separator: "\n")
 
-        try? serialized.write(to: track.lrcURL, atomically: true, encoding: .utf8)
+        Self.saveLyricsText(serialized, for: track, ext: "lrc")
         notFoundTrackIDs.remove(track.id)
 
-        let parsed = parseLrcWithCoreDSP(serialized)
+        let parsed = Self.parseLrcWithCoreDSP(serialized)
         if parsed.contains(where: { $0.timeMs != nil }) {
             state = .synced(parsed)
         } else if !serialized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -116,6 +76,10 @@ final class LyricsManager: ObservableObject {
     }
 
     func parseLrcWithCoreDSP(_ content: String) -> [LyricLine] {
+        Self.parseLrcWithCoreDSP(content)
+    }
+
+    nonisolated static func parseLrcWithCoreDSP(_ content: String) -> [LyricLine] {
         let doc = content.withCString { cStr in
             pulse_lrc_parse(cStr)
         }
@@ -134,21 +98,137 @@ final class LyricsManager: ObservableObject {
         return result
     }
 
+    // MARK: - Background Resolution (Local -> Embedded -> LRCLIB -> Genius)
+
+    private nonisolated static func resolveLyrics(for track: Track, skipNetwork: Bool) async -> LyricsState {
+        // Step 1: Local sibling .lrc -> .txt -> cache -> embedded tags
+        if let localLrc = try? String(contentsOf: track.lrcURL, encoding: .utf8),
+           !localLrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let parsed = parseLrcWithCoreDSP(localLrc)
+            if !parsed.isEmpty {
+                return parsed.contains(where: { $0.timeMs != nil }) ? .synced(parsed) : .plain(localLrc)
+            }
+        }
+
+        if let localTxt = try? String(contentsOf: track.txtLyricsURL, encoding: .utf8),
+           !localTxt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .plain(localTxt)
+        }
+
+        if let cachedLrc = try? String(contentsOf: cachedLyricsURL(for: track, ext: "lrc"), encoding: .utf8),
+           !cachedLrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let parsed = parseLrcWithCoreDSP(cachedLrc)
+            if !parsed.isEmpty {
+                return parsed.contains(where: { $0.timeMs != nil }) ? .synced(parsed) : .plain(cachedLrc)
+            }
+        }
+
+        if let cachedTxt = try? String(contentsOf: cachedLyricsURL(for: track, ext: "txt"), encoding: .utf8),
+           !cachedTxt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .plain(cachedTxt)
+        }
+
+        if let embedded = await extractEmbeddedLyrics(from: track.fileURL), !embedded.isEmpty {
+            let parsed = parseLrcWithCoreDSP(embedded)
+            if parsed.contains(where: { $0.timeMs != nil }) {
+                return .synced(parsed)
+            }
+            return .plain(embedded)
+        }
+
+        if skipNetwork {
+            return .notFound
+        }
+
+        // Step 2: LRCLIB
+        if let lrclibResult = await fetchFromLRCLIB(track: track) {
+            if let synced = lrclibResult.synced, !synced.isEmpty {
+                saveLyricsText(synced, for: track, ext: "lrc")
+                let parsed = parseLrcWithCoreDSP(synced)
+                return parsed.contains(where: { $0.timeMs != nil }) ? .synced(parsed) : .plain(synced)
+            } else if let plain = lrclibResult.plain, !plain.isEmpty {
+                saveLyricsText(plain, for: track, ext: "txt")
+                return .plain(plain)
+            }
+        }
+
+        // Step 3: Genius fallback
+        if let geniusPlain = await fetchFromGenius(track: track), !geniusPlain.isEmpty {
+            saveLyricsText(geniusPlain, for: track, ext: "txt")
+            return .plain(geniusPlain)
+        }
+
+        return .notFound
+    }
+
+    private nonisolated static func saveLyricsText(_ content: String, for track: Track, ext: String) {
+        let primaryURL = (ext == "lrc") ? track.lrcURL : track.txtLyricsURL
+        do {
+            try content.write(to: primaryURL, atomically: true, encoding: .utf8)
+        } catch {
+            try? content.write(to: cachedLyricsURL(for: track, ext: ext), atomically: true, encoding: .utf8)
+        }
+    }
+
     // MARK: - Embedded Metadata Lyrics
 
     private nonisolated static func extractEmbeddedLyrics(from url: URL) async -> String? {
         let asset = AVURLAsset(url: url)
-        guard let formats = try? await asset.load(.availableMetadataFormats) else { return nil }
-        for fmt in formats {
-            guard let items = try? await asset.loadMetadata(for: fmt) else { continue }
-            for item in items {
-                let keyStr = (item.key as? String)?.lowercased() ?? ""
-                if keyStr.contains("lyr") || keyStr == "uslt" || keyStr == "ult" {
-                    if let val = try? await item.load(.stringValue), !val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        return val
+        if let formats = try? await asset.load(.availableMetadataFormats) {
+            for fmt in formats {
+                guard let items = try? await asset.loadMetadata(for: fmt) else { continue }
+                for item in items {
+                    let keyStr = (item.key as? String)?.lowercased() ?? ""
+                    if keyStr.contains("lyr") || keyStr == "uslt" || keyStr == "ult" {
+                        if let val = try? await item.load(.stringValue),
+                           !val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            return val
+                        }
                     }
                 }
             }
+        }
+
+        if url.pathExtension.lowercased() == "flac",
+           let flacLyrics = extractFlacVorbisLyrics(url: url) {
+            return flacLyrics
+        }
+        return nil
+    }
+
+    private nonisolated static func extractFlacVorbisLyrics(url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let magic = try? handle.read(upToCount: 4),
+              String(data: magic, encoding: .ascii) == "fLaC" else { return nil }
+
+        while true {
+            guard let hdr = try? handle.read(upToCount: 4), hdr.count == 4 else { break }
+            let isLast = (hdr[0] & 0x80) != 0
+            let blockType = hdr[0] & 0x7F
+            let blockLen = (Int(hdr[1]) << 16) | (Int(hdr[2]) << 8) | Int(hdr[3])
+            if blockLen <= 0 || blockLen > 2_000_000 { break }
+
+            if blockType == 4 {
+                guard let blockData = try? handle.read(upToCount: blockLen), blockData.count == blockLen else { break }
+                if let text = String(data: blockData, encoding: .utf8) ?? String(data: blockData, encoding: .isoLatin1) {
+                    for line in text.components(separatedBy: "\0") {
+                        let upper = line.uppercased()
+                        if upper.hasPrefix("LYRICS="), line.count > 7 {
+                            let val = String(line.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !val.isEmpty { return val }
+                        } else if upper.hasPrefix("UNSYNCEDLYRICS="), line.count > 15 {
+                            let val = String(line.dropFirst(15)).trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !val.isEmpty { return val }
+                        }
+                    }
+                }
+                break
+            } else {
+                let pos = handle.offsetInFile
+                try? handle.seek(toOffset: pos + UInt64(blockLen))
+            }
+            if isLast { break }
         }
         return nil
     }

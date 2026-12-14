@@ -4,71 +4,111 @@ struct LibraryView: View {
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
 
+    let onOpenFolderPicker: () -> Void
     let onOpenLrcEditor: (Track) -> Void
     let onOpenDSP: () -> Void
+
+    @State private var searchQuery: String = ""
+
+    private var trimmedQuery: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var displayedTracks: [Track] {
+        guard !trimmedQuery.isEmpty else { return library.tracks }
+        return library.tracks.filter {
+            $0.title.localizedCaseInsensitiveContains(trimmedQuery) ||
+            $0.artist.localizedCaseInsensitiveContains(trimmedQuery) ||
+            $0.album.localizedCaseInsensitiveContains(trimmedQuery) ||
+            $0.fileName.localizedCaseInsensitiveContains(trimmedQuery)
+        }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     Text("Медиатека")
                         .font(.system(size: 32, weight: .bold))
                         .foregroundColor(.white)
                         .padding(.top, 8)
 
-                    VStack(spacing: 0) {
-                        NavigationLink {
-                            OnThisDeviceView(
-                                title: "На этом устройстве",
-                                tracks: library.tracks,
-                                showSortPicker: true,
-                                onOpenLrcEditor: onOpenLrcEditor,
-                                onOpenDSP: onOpenDSP
-                            )
-                        } label: {
-                            LibraryCategoryRow(
-                                icon: "iphone",
-                                title: "На этом устройстве",
-                                countText: "\(library.tracks.count)"
-                            )
-                        }
-
-                        Divider().background(Color.white.opacity(0.08)).padding(.leading, 48)
-
-                        NavigationLink {
-                            OnThisDeviceView(
-                                title: "Избранное",
-                                tracks: library.favoriteTracks,
-                                showSortPicker: false,
-                                onOpenLrcEditor: onOpenLrcEditor,
-                                onOpenDSP: onOpenDSP
-                            )
-                        } label: {
-                            LibraryCategoryRow(
-                                icon: "heart.fill",
-                                title: "Избранное",
-                                countText: "\(library.favoriteTracks.count)"
-                            )
-                        }
-
-                        Divider().background(Color.white.opacity(0.08)).padding(.leading, 48)
-
-                        Button {
-                            library.openInFilesApp()
-                        } label: {
-                            LibraryCategoryRow(
-                                icon: "folder",
-                                title: "Открыть папку в «Файлах»",
-                                countText: nil
-                            )
+                    // Embedded Search Bar
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundColor(PulseTheme.secondaryText)
+                        TextField("Поиск по трекам, артистам, альбомам", text: $searchQuery)
+                            .foregroundColor(.white)
+                            .autocorrectionDisabled()
+                        if !searchQuery.isEmpty {
+                            Button {
+                                searchQuery = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(PulseTheme.secondaryText)
+                            }
                         }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
                     .background(PulseTheme.cardSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                    if !library.tracks.isEmpty {
+                    if trimmedQuery.isEmpty {
+                        VStack(spacing: 0) {
+                            NavigationLink {
+                                OnThisDeviceView(
+                                    title: "На этом устройстве",
+                                    tracks: library.tracks,
+                                    showSortPicker: true,
+                                    onOpenLrcEditor: onOpenLrcEditor,
+                                    onOpenDSP: onOpenDSP
+                                )
+                            } label: {
+                                LibraryCategoryRow(
+                                    icon: "iphone",
+                                    title: "На этом устройстве",
+                                    countText: "\(library.tracks.count)"
+                                )
+                            }
+
+                            Divider().background(Color.white.opacity(0.08)).padding(.leading, 48)
+
+                            NavigationLink {
+                                OnThisDeviceView(
+                                    title: "Избранное",
+                                    tracks: library.favoriteTracks,
+                                    showSortPicker: false,
+                                    onOpenLrcEditor: onOpenLrcEditor,
+                                    onOpenDSP: onOpenDSP
+                                )
+                            } label: {
+                                LibraryCategoryRow(
+                                    icon: "heart.fill",
+                                    title: "Избранное",
+                                    countText: "\(library.favoriteTracks.count)"
+                                )
+                            }
+
+                            Divider().background(Color.white.opacity(0.08)).padding(.leading, 48)
+
+                            Button {
+                                onOpenFolderPicker()
+                            } label: {
+                                LibraryCategoryRow(
+                                    icon: "folder.badge.plus",
+                                    title: "Выбрать папку с музыкой",
+                                    countText: nil
+                                )
+                            }
+                        }
+                        .background(PulseTheme.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
+                    if !displayedTracks.isEmpty {
                         HStack {
-                            Text("Треки")
+                            Text(trimmedQuery.isEmpty ? "Треки" : "Найдено: \(displayedTracks.count)")
                                 .font(.system(size: 20, weight: .bold))
                                 .foregroundColor(.white)
                             Spacer()
@@ -97,10 +137,10 @@ struct LibraryView: View {
                         .padding(.top, 4)
 
                         LazyVStack(spacing: 0) {
-                            ForEach(library.tracks) { track in
+                            ForEach(displayedTracks) { track in
                                 TrackRowView(
                                     track: track,
-                                    onTap: { playback.playTrack(track, in: library.tracks) },
+                                    onTap: { playback.playTrack(track, in: displayedTracks) },
                                     onEditLyrics: { onOpenLrcEditor(track) },
                                     onOpenDSP: onOpenDSP
                                 )

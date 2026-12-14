@@ -5,10 +5,36 @@ struct SettingsSheetView: View {
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
 
+    var onOpenFolderPicker: (() -> Void)? = nil
+
     var body: some View {
         NavigationStack {
             List {
-                Section("Медиатека и файлы") {
+                Section("Медиатека и папки") {
+                    if let onOpenFolderPicker = onOpenFolderPicker {
+                        Button {
+                            onOpenFolderPicker()
+                        } label: {
+                            Label("Добавить папку с музыкой", systemImage: "folder.badge.plus")
+                                .foregroundColor(PulseTheme.accent)
+                        }
+                    }
+
+                    ForEach(library.linkedFolders) { folder in
+                        HStack {
+                            Label(folder.displayName, systemImage: "folder.fill")
+                                .foregroundColor(.white)
+                            Spacer()
+                            Button(role: .destructive) {
+                                library.removeMusicFolder(id: folder.id)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .foregroundColor(.red.opacity(0.85))
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+
                     Button {
                         library.openInFilesApp()
                     } label: {
@@ -58,11 +84,11 @@ struct SettingsSheetView: View {
 
     private var auv3Label: String {
         switch playback.auv3Status {
-        case .available:    return "Установлен (In-Process)"
-        case .notInstalled: return "Не установлен (Активен C++)"
-        case .loadFailed:   return "Ошибка загрузки (Активен C++)"
+        case .available:    return "Установлен (AUv3)"
+        case .notInstalled: return "Не установлен (Fallback C++)"
+        case .loadFailed:   return "Ошибка загрузки (Fallback C++)"
         case .notChecked:   return "Проверка..."
-        @unknown default: return "Неизвестно"
+        @unknown default:   return "Неизвестно"
         }
     }
 

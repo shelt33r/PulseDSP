@@ -27,9 +27,14 @@ struct PulseDSPApp: App {
 
     init() {
         let lib = LibraryManager()
+        let pb = PlaybackController(library: lib)
+        let lyr = LyricsManager()
+        pb.onTrackChangedForLyrics = { [weak lyr] track in
+            lyr?.loadLyrics(for: track)
+        }
         _library = StateObject(wrappedValue: lib)
-        _playback = StateObject(wrappedValue: PlaybackController(library: lib))
-        _lyricsManager = StateObject(wrappedValue: LyricsManager())
+        _playback = StateObject(wrappedValue: pb)
+        _lyricsManager = StateObject(wrappedValue: lyr)
     }
 
     var body: some Scene {

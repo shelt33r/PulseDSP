@@ -5,6 +5,7 @@ struct DSPSheetView: View {
     @EnvironmentObject private var playback: PlaybackController
 
     @State private var showAUv3Window = false
+    @State private var showCompDetails = false
     @State private var showEQDetails = false
 
     var body: some View {
@@ -25,7 +26,7 @@ struct DSPSheetView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        // Section 1: Скорость воспроизведения (Screenshot 2)
+                        // Section 1: Скорость воспроизведения
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Скорость воспроизведения")
                                 .font(.system(size: 15, weight: .semibold))
@@ -105,13 +106,13 @@ struct DSPSheetView: View {
                             .background(Color(red: 30/255, green: 30/255, blue: 34/255))
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                            Text("Чистый ресемплинг (Speed + Pitch)")
+                            Text("Чистый ресемплинг (Speed + Pitch). Zero-CPU Bypass на 1.00x.")
                                 .font(.system(size: 12.5))
                                 .foregroundColor(PulseTheme.tertiaryText)
                                 .padding(.horizontal, 6)
                         }
 
-                        // Section 2: Audio Damage RoughRider3 / Built-in C++ Compressor
+                        // Section 2: Audio Damage RoughRider3 (AUv3 primary) / Built-in C++ (Fallback)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Audio Damage RoughRider3 (AUv3)")
                                 .font(.system(size: 15, weight: .semibold))
@@ -119,7 +120,6 @@ struct DSPSheetView: View {
                                 .padding(.horizontal, 4)
 
                             VStack(spacing: 0) {
-                                // Mode selector (Mode A: Built-in C++ vs Mode B: AUv3)
                                 Picker("Режим компрессора", selection: $playback.dspSettings.compressorMode) {
                                     ForEach(CompressorModeOption.allCases) { mode in
                                         Text(mode.title).tag(mode)
@@ -130,7 +130,6 @@ struct DSPSheetView: View {
 
                                 Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
 
-                                // Plugin status row
                                 HStack {
                                     Text("Статус плагина")
                                         .font(.system(size: 16, weight: .medium))
@@ -140,25 +139,6 @@ struct DSPSheetView: View {
                                 }
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 13)
-
-                                if playback.dspSettings.compressorMode == .builtIn || playback.auv3Status != .available {
-                                    Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
-
-                                    HStack {
-                                        Text("Профиль C++")
-                                            .font(.system(size: 16, weight: .medium))
-                                            .foregroundColor(.white)
-                                        Spacer()
-                                        Picker("", selection: $playback.dspSettings.compressorPreset) {
-                                            ForEach(BuiltInCompressorPreset.allCases) { preset in
-                                                Text(preset.title).tag(preset)
-                                            }
-                                        }
-                                        .tint(PulseTheme.accent)
-                                    }
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
-                                }
 
                                 Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
 
@@ -213,6 +193,121 @@ struct DSPSheetView: View {
                                         .foregroundColor(PulseTheme.accent)
                                         .padding(.horizontal, 16)
                                         .padding(.vertical, 13)
+                                    }
+                                }
+
+                                if playback.dspSettings.compressorMode == .builtIn || playback.auv3Status != .available {
+                                    Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                    HStack {
+                                        Text("Профиль C++ (Fallback)")
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundColor(.white)
+                                        Spacer()
+                                        Picker("", selection: Binding(
+                                            get: { playback.dspSettings.compressorPreset },
+                                            set: { preset in
+                                                let defaults = preset.defaultParams()
+                                                var next = playback.dspSettings
+                                                next.compressorPreset = preset
+                                                next.compressorThresholdDb = defaults.thresholdDb
+                                                next.compressorRatio = defaults.ratio
+                                                next.compressorAttackMs = defaults.attackMs
+                                                next.compressorReleaseMs = defaults.releaseMs
+                                                next.compressorMix = defaults.mix
+                                                playback.dspSettings = next
+                                            }
+                                        )) {
+                                            ForEach(BuiltInCompressorPreset.allCases) { preset in
+                                                Text(preset.title).tag(preset)
+                                            }
+                                        }
+                                        .tint(PulseTheme.accent)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+
+                                    Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                            showCompDetails.toggle()
+                                        }
+                                    } label: {
+                                        HStack {
+                                            Text(showCompDetails ? "Скрыть параметры C++" : "Параметры C++ компрессора")
+                                                .font(.system(size: 15.5, weight: .medium))
+                                                .foregroundColor(PulseTheme.accent)
+                                            Spacer()
+                                            Image(systemName: showCompDetails ? "chevron.up" : "chevron.down")
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundColor(PulseTheme.accent)
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 13)
+                                    }
+
+                                    if showCompDetails {
+                                        Divider().background(Color.white.opacity(0.08))
+
+                                        VStack(spacing: 12) {
+                                            compParamSlider(
+                                                label: "Threshold",
+                                                valueText: String(format: "%.1f dB", playback.dspSettings.compressorThresholdDb),
+                                                value: Binding(
+                                                    get: { Double(playback.dspSettings.compressorThresholdDb) },
+                                                    set: { playback.dspSettings.compressorThresholdDb = Float(($0 * 2).rounded() / 2) }
+                                                ),
+                                                range: -40.0...0.0,
+                                                step: 0.5
+                                            )
+
+                                            compParamSlider(
+                                                label: "Ratio",
+                                                valueText: String(format: "%.1f:1", playback.dspSettings.compressorRatio),
+                                                value: Binding(
+                                                    get: { Double(playback.dspSettings.compressorRatio) },
+                                                    set: { playback.dspSettings.compressorRatio = Float(($0 * 2).rounded() / 2) }
+                                                ),
+                                                range: 1.0...20.0,
+                                                step: 0.5
+                                            )
+
+                                            compParamSlider(
+                                                label: "Attack",
+                                                valueText: "\(Int(playback.dspSettings.compressorAttackMs.rounded())) мс",
+                                                value: Binding(
+                                                    get: { Double(playback.dspSettings.compressorAttackMs) },
+                                                    set: { playback.dspSettings.compressorAttackMs = Float($0.rounded()) }
+                                                ),
+                                                range: 1.0...100.0,
+                                                step: 1.0
+                                            )
+
+                                            compParamSlider(
+                                                label: "Release",
+                                                valueText: "\(Int(playback.dspSettings.compressorReleaseMs.rounded())) мс",
+                                                value: Binding(
+                                                    get: { Double(playback.dspSettings.compressorReleaseMs) },
+                                                    set: { playback.dspSettings.compressorReleaseMs = Float(($0 / 5.0).rounded() * 5.0) }
+                                                ),
+                                                range: 10.0...500.0,
+                                                step: 5.0
+                                            )
+
+                                            compParamSlider(
+                                                label: "Mix",
+                                                valueText: "\(Int((playback.dspSettings.compressorMix * 100).rounded()))%",
+                                                value: Binding(
+                                                    get: { Double(playback.dspSettings.compressorMix * 100) },
+                                                    set: { playback.dspSettings.compressorMix = Float($0.rounded() / 100.0) }
+                                                ),
+                                                range: 0.0...100.0,
+                                                step: 1.0
+                                            )
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 12)
                                     }
                                 }
                             }
@@ -312,7 +407,7 @@ struct DSPSheetView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
 
-                        // Section 4: Защита от клиппинга (Screenshot 2)
+                        // Section 4: Защита от клиппинга
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Защита от клиппинга")
                                 .font(.system(size: 15, weight: .semibold))
@@ -369,7 +464,7 @@ struct DSPSheetView: View {
             HStack(spacing: 6) {
                 Image(systemName: "info.circle.fill")
                     .foregroundColor(.orange)
-                Text("Не установлен (C++)")
+                Text("Не установлен (Fallback C++)")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.orange)
             }
@@ -377,7 +472,7 @@ struct DSPSheetView: View {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundColor(.orange)
-                Text("Ошибка AUv3 (C++)")
+                Text("Ошибка AUv3 (Fallback C++)")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.orange)
             }
@@ -385,6 +480,28 @@ struct DSPSheetView: View {
             ProgressView().tint(.white)
         @unknown default:
             EmptyView()
+        }
+    }
+
+    private func compParamSlider(
+        label: String,
+        valueText: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double
+    ) -> some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(label)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.white)
+                Spacer()
+                Text(valueText)
+                    .font(.system(size: 13.5, weight: .medium).monospacedDigit())
+                    .foregroundColor(PulseTheme.secondaryText)
+            }
+            Slider(value: value, in: range, step: step)
+                .tint(PulseTheme.accent)
         }
     }
 

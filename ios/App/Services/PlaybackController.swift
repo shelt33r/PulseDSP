@@ -35,6 +35,8 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var hardwareSampleRate: Double = 48000.0
     @Published private(set) var activeFormatLabel: String = "PCM"
 
+    var onTrackChangedForLyrics: ((Track?) -> Void)?
+
     private let engine = PulseAudioEngine()
     private weak var library: LibraryManager?
     private var uiTimer: Timer?
@@ -257,6 +259,7 @@ final class PlaybackController: ObservableObject {
         currentTime = 0
         duration = track.duration
         activeFormatLabel = track.formatLabel
+        onTrackChangedForLyrics?(track)
 
         do {
             try engine.load(track.fileURL, startPlaying: true)
@@ -284,8 +287,15 @@ final class PlaybackController: ObservableObject {
 
     func applyDSPSettings() {
         engine.setSpeed(dspSettings.speed)
-        engine.setCompressorMode(PulseCompressorMode(rawValue: dspSettings.compressorMode.rawValue) ?? .builtIn)
+        engine.setCompressorMode(PulseCompressorMode(rawValue: dspSettings.compressorMode.rawValue) ?? .auv3)
         engine.setCompressorPreset(dspSettings.compressorPreset.rawValue)
+        engine.setCompressorThresholdDb(
+            dspSettings.compressorThresholdDb,
+            ratio: dspSettings.compressorRatio,
+            attackMs: dspSettings.compressorAttackMs,
+            releaseMs: dspSettings.compressorReleaseMs,
+            mix: dspSettings.compressorMix
+        )
         engine.setCompressorBypass(dspSettings.compressorBypass)
         engine.setCompressorOutputGainDb(dspSettings.compressorOutputDb)
         engine.setEQBypass(dspSettings.eqBypass)

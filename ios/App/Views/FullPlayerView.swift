@@ -11,15 +11,18 @@ struct FullPlayerView: View {
     @State private var isDSPSheetPresented = false
     @State private var isLrcEditorPresented = false
     @State private var isLrcImporterPresented = false
+    @State private var playerDragOffset: CGFloat = 0
+    @State private var lyricsDragOffset: CGFloat = 0
 
     private var track: Track? { playback.currentTrack }
+    private var isLyricsVisible: Bool { displayMode == .lyrics }
 
     var body: some View {
         ZStack {
             StaticBlurredBackdropView(track: track)
 
             VStack(spacing: 0) {
-                // Top Header Bar (Close button + Grabber + optional Lyrics Menu)
+                // Top Header Bar (mode-aware swipe-down: closes only lyrics when lyrics visible)
                 HStack {
                     Button {
                         dismiss()
@@ -42,7 +45,7 @@ struct FullPlayerView: View {
 
                     Spacer()
 
-                    if displayMode == .lyrics {
+                    if isLyricsVisible {
                         lyricsMenuButton
                     } else {
                         Color.clear.frame(width: 36, height: 36)
@@ -51,21 +54,34 @@ struct FullPlayerView: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
                 .padding(.bottom, 8)
+                .contentShape(Rectangle())
+                .gesture(headerSwipeGesture)
 
                 // Main Content Area
                 Group {
                     switch displayMode {
                     case .artwork:
                         artworkModeContent
+                            .gesture(artworkDismissGesture)
                     case .lyrics:
-                        LyricsView(
-                            onOpenEditor: { isLrcEditorPresented = true },
-                            onRetrySearch: {
-                                lyricsManager.loadLyrics(for: track, forceNetworkRetry: true)
-                            }
-                        )
+                        ZStack(alignment: .top) {
+                            LyricsView(
+                                onOpenEditor: { isLrcEditorPresented = true },
+                                onRetrySearch: {
+                                    lyricsManager.loadLyrics(for: track, forceNetworkRetry: true)
+                                }
+                            )
+                            // Upper swipe-down strip to close ONLY lyrics smoothly without dismissing player
+                            Color.clear
+                                .frame(height: 56)
+                                .contentShape(Rectangle())
+                                .gesture(lyricsOnlyDismissGesture)
+                        }
+                        .offset(y: lyricsDragOffset)
+                        .opacity(max(0.25, 1.0 - Double(lyricsDragOffset / 240.0)))
                     case .queue:
                         QueueView()
+                            .offset(y: lyricsDragOffset)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -78,6 +94,13 @@ struct FullPlayerView: View {
                 .padding(.horizontal, 22)
                 .padding(.bottom, 18)
                 .padding(.top, 8)
+            }
+        }
+        .offset(y: playerDragOffset)
+        .onChange(of: displayMode) { _ in
+            lyricsDragOffset = 0
+            if displayMode != .artwork {
+                playerDragOffset = 0
             }
         }
         .sheet(isPresented: $isDSPSheetPresented) {
@@ -109,6 +132,77 @@ struct FullPlayerView: View {
         }
     }
 
+    private var headerSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                guard value.translation.height > 0 else { return }
+                if isLyricsVisible || displayMode == .queue {
+                    lyricsDragOffset = value.translation.height
+                } else {
+                    playerDragOffset = value.translation.height
+                }
+            }
+            .onEnded { value in
+                if isLyricsVisible || displayMode == .queue {
+                    if value.translation.height > 80 || value.predictedEndTranslation.height > 140 {
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                            displayMode = .artwork
+                            lyricsDragOffset = 0
+                        }
+                    } else {
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                            lyricsDragOffset = 0
+                        }
+                    }
+                } else {
+                    if value.translation.height > 120 || value.predictedEndTranslation.height > 200 {
+                        dismiss()
+                    } else {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                            playerDragOffset = 0
+                        }
+                    }
+                }
+            }
+    }
+
+    private var lyricsOnlyDismissGesture: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                guard value.translation.height > 0 else { return }
+                lyricsDragOffset = value.translation.height
+            }
+            .onEnded { value in
+                if value.translation.height > 80 || value.predictedEndTranslation.height > 140 {
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                        displayMode = .artwork
+                        lyricsDragOffset = 0
+                    }
+                } else {
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                        lyricsDragOffset = 0
+                    }
+                }
+            }
+    }
+
+    private var artworkDismissGesture: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard value.translation.height > 0 else { return }
+                playerDragOffset = value.translation.height
+            }
+            .onEnded { value in
+                if value.translation.height > 120 || value.predictedEndTranslation.height > 200 {
+                    dismiss()
+                } else {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                        playerDragOffset = 0
+                    }
+                }
+            }
+    }
+
     private var artworkModeContent: some View {
         VStack(spacing: 24) {
             Spacer(minLength: 8)
@@ -123,7 +217,7 @@ struct FullPlayerView: View {
 
             Spacer(minLength: 8)
 
-            // Title, Artist + Heart & ••• buttons (Screenshot 6)
+            // Title, Artist + Heart & ••• buttons
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(track?.title ?? "Нет трека")

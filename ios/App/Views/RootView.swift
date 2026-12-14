@@ -1,24 +1,24 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum AppTab: Int, CaseIterable {
+enum AppTab: Int, CaseIterable, Sendable {
     case home = 0
     case library = 1
-    case search = 2
+    case settings = 2
 
     var title: String {
         switch self {
-        case .home:    return "Главная"
-        case .library: return "Медиатека"
-        case .search:  return "Поиск"
+        case .home:     return "Главная"
+        case .library:  return "Медиатека"
+        case .settings: return "Настройки"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .home:    return "house.fill"
-        case .library: return "square.stack.fill"
-        case .search:  return "magnifyingglass"
+        case .home:     return "house.fill"
+        case .library:  return "square.stack.fill"
+        case .settings: return "gearshape.fill"
         }
     }
 }
@@ -33,6 +33,7 @@ struct RootView: View {
     @State private var isSettingsPresented: Bool = false
     @State private var isDSPPresented: Bool = false
     @State private var isImporterPresented: Bool = false
+    @State private var isFolderImporterPresented: Bool = false
     @State private var lrcEditorTrack: Track? = nil
 
     var body: some View {
@@ -41,21 +42,18 @@ struct RootView: View {
 
             Group {
                 switch selectedTab {
-                case .home:
+                case .home, .settings:
                     HomeView(
                         onOpenSettings: { isSettingsPresented = true },
                         onOpenImport: { isImporterPresented = true },
+                        onOpenFolderPicker: { isFolderImporterPresented = true },
                         onOpenOnThisDevice: { selectedTab = .library },
                         onOpenLrcEditor: { track in lrcEditorTrack = track },
                         onOpenDSP: { isDSPPresented = true }
                     )
                 case .library:
                     LibraryView(
-                        onOpenLrcEditor: { track in lrcEditorTrack = track },
-                        onOpenDSP: { isDSPPresented = true }
-                    )
-                case .search:
-                    SearchView(
+                        onOpenFolderPicker: { isFolderImporterPresented = true },
                         onOpenLrcEditor: { track in lrcEditorTrack = track },
                         onOpenDSP: { isDSPPresented = true }
                     )
@@ -73,8 +71,19 @@ struct RootView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
-                CapsuleTabBar(selectedTab: $selectedTab)
-                    .padding(.horizontal, 12)
+                CapsuleTabBar(
+                    activeTab: isSettingsPresented ? .settings : selectedTab,
+                    onSelectTab: { tab in
+                        if tab == .settings {
+                            isSettingsPresented = true
+                        } else {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                selectedTab = tab
+                            }
+                        }
+                    }
+                )
+                .padding(.horizontal, 12)
             }
             .padding(.bottom, 6)
         }
@@ -85,9 +94,14 @@ struct RootView: View {
                 .environmentObject(lyricsManager)
         }
         .sheet(isPresented: $isSettingsPresented) {
-            SettingsSheetView()
-                .environmentObject(library)
-                .environmentObject(playback)
+            SettingsSheetView(onOpenFolderPicker: {
+                isSettingsPresented = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    isFolderImporterPresented = true
+                }
+            })
+            .environmentObject(library)
+            .environmentObject(playback)
         }
         .sheet(isPresented: $isDSPPresented) {
             DSPSheetView()
@@ -107,6 +121,15 @@ struct RootView: View {
                 for url in urls {
                     library.importFile(from: url)
                 }
+            }
+        }
+        .fileImporter(
+            isPresented: $isFolderImporterPresented,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let folderURL = urls.first {
+                library.addMusicFolder(from: folderURL)
             }
         }
         .onChange(of: playback.currentTrack?.id) { _ in
@@ -190,16 +213,15 @@ struct MiniPlayerView: View {
 }
 
 struct CapsuleTabBar: View {
-    @Binding var selectedTab: AppTab
+    let activeTab: AppTab
+    let onSelectTab: (AppTab) -> Void
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(AppTab.allCases, id: \.rawValue) { tab in
-                let isSelected = selectedTab == tab
+                let isSelected = activeTab == tab
                 Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        selectedTab = tab
-                    }
+                    onSelectTab(tab)
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: tab.systemImage)

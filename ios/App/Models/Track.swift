@@ -1,5 +1,11 @@
 import Foundation
 
+struct LinkedMusicFolder: Identifiable, Codable, Equatable, Sendable {
+    let id: String
+    let displayName: String
+    var bookmarkData: Data
+}
+
 enum TrackSortOrder: String, CaseIterable, Identifiable, Codable, Sendable {
     case trackNumber = "trackNumber"
     case dateAdded = "dateAdded"
@@ -21,7 +27,7 @@ enum TrackSortOrder: String, CaseIterable, Identifiable, Codable, Sendable {
 }
 
 struct Track: Identifiable, Codable, Equatable, Hashable, Sendable {
-    let id: String              // Relative path inside Documents/
+    let id: String              // Unique key ("relPath" for Documents or "<folderId>/<relPath>")
     let fileName: String
     let title: String
     let artist: String
@@ -35,10 +41,75 @@ struct Track: Identifiable, Codable, Equatable, Hashable, Sendable {
     let dateAdded: Date
     let modifiedDate: Date
     let artworkFileName: String?
+    let folderId: String?
+    let relativePath: String?
+    var resolvedFilePath: String?
+
+    init(
+        id: String,
+        fileName: String,
+        title: String,
+        artist: String,
+        album: String,
+        discNumber: Int,
+        trackNumber: Int,
+        duration: TimeInterval,
+        formatLabel: String,
+        sampleRateHz: Int,
+        fileSize: Int64,
+        dateAdded: Date,
+        modifiedDate: Date,
+        artworkFileName: String?,
+        folderId: String? = nil,
+        relativePath: String? = nil,
+        resolvedFilePath: String? = nil
+    ) {
+        self.id = id
+        self.fileName = fileName
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.discNumber = discNumber
+        self.trackNumber = trackNumber
+        self.duration = duration
+        self.formatLabel = formatLabel
+        self.sampleRateHz = sampleRateHz
+        self.fileSize = fileSize
+        self.dateAdded = dateAdded
+        self.modifiedDate = modifiedDate
+        self.artworkFileName = artworkFileName
+        self.folderId = folderId
+        self.relativePath = relativePath
+        self.resolvedFilePath = resolvedFilePath
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        fileName = try c.decode(String.self, forKey: .fileName)
+        title = try c.decode(String.self, forKey: .title)
+        artist = try c.decode(String.self, forKey: .artist)
+        album = try c.decode(String.self, forKey: .album)
+        discNumber = try c.decode(Int.self, forKey: .discNumber)
+        trackNumber = try c.decode(Int.self, forKey: .trackNumber)
+        duration = try c.decode(TimeInterval.self, forKey: .duration)
+        formatLabel = try c.decode(String.self, forKey: .formatLabel)
+        sampleRateHz = try c.decode(Int.self, forKey: .sampleRateHz)
+        fileSize = try c.decode(Int64.self, forKey: .fileSize)
+        dateAdded = try c.decode(Date.self, forKey: .dateAdded)
+        modifiedDate = try c.decode(Date.self, forKey: .modifiedDate)
+        artworkFileName = try c.decodeIfPresent(String.self, forKey: .artworkFileName)
+        folderId = try c.decodeIfPresent(String.self, forKey: .folderId)
+        relativePath = try c.decodeIfPresent(String.self, forKey: .relativePath)
+        resolvedFilePath = try c.decodeIfPresent(String.self, forKey: .resolvedFilePath)
+    }
 
     var fileURL: URL {
+        if let folderId = folderId, !folderId.isEmpty, let resolved = resolvedFilePath {
+            return URL(fileURLWithPath: resolved)
+        }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return docs.appendingPathComponent(id)
+        return docs.appendingPathComponent(relativePath ?? id)
     }
 
     var baseFileNameWithoutExtension: String {

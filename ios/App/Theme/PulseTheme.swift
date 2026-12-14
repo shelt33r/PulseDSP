@@ -2,6 +2,7 @@ import SwiftUI
 
 enum PulseTheme {
     static let accent = Color(red: 233.0 / 255.0, green: 30.0 / 255.0, blue: 90.0 / 255.0)
+    static let pulseAccent = Color(red: 1.0, green: 45.0 / 255.0, blue: 85.0 / 255.0) // #FF2D55
     static let background = Color(red: 13.0 / 255.0, green: 13.0 / 255.0, blue: 15.0 / 255.0)
     static let cardSurface = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 32.0 / 255.0)
     static let elevatedSurface = Color(red: 36.0 / 255.0, green: 36.0 / 255.0, blue: 41.0 / 255.0)
@@ -52,6 +53,45 @@ struct DSPKnobIcon: View {
             }
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// Vector PulseDSP logo: crisp waveform pulse inside a #FF2D55 rounded square.
+struct PulseDSPLogoIcon: View {
+    var size: CGFloat = 32
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                .fill(PulseTheme.pulseAccent)
+
+            Canvas { context, canvasSize in
+                let w = canvasSize.width
+                let h = canvasSize.height
+                let midY = h * 0.52
+
+                var pulse = Path()
+                pulse.move(to: CGPoint(x: w * 0.14, y: midY))
+                pulse.addLine(to: CGPoint(x: w * 0.30, y: midY))
+                pulse.addLine(to: CGPoint(x: w * 0.40, y: h * 0.24))
+                pulse.addLine(to: CGPoint(x: w * 0.52, y: h * 0.78))
+                pulse.addLine(to: CGPoint(x: w * 0.64, y: h * 0.32))
+                pulse.addLine(to: CGPoint(x: w * 0.73, y: midY))
+                pulse.addLine(to: CGPoint(x: w * 0.86, y: midY))
+
+                context.stroke(
+                    pulse,
+                    with: .color(.white),
+                    style: StrokeStyle(
+                        lineWidth: max(1.8, size * 0.08),
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
+                )
+            }
+        }
+        .frame(width: size, height: size)
+        .shadow(color: PulseTheme.pulseAccent.opacity(0.35), radius: 6, y: 2)
     }
 }
 

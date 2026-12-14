@@ -49,6 +49,11 @@ typedef NS_ENUM(NSInteger, PulseAUv3Status) {
 - (void)setSpeed:(float)speed;
 - (void)setCompressorMode:(PulseCompressorMode)mode;
 - (void)setCompressorPreset:(NSInteger)presetIndex;
+- (void)setCompressorThresholdDb:(float)thresholdDb
+                           ratio:(float)ratio
+                        attackMs:(float)attackMs
+                       releaseMs:(float)releaseMs
+                             mix:(float)mix;
 - (void)setCompressorBypass:(BOOL)bypass;
 - (void)setCompressorOutputGainDb:(float)gainDb;
 - (void)setEQBypass:(BOOL)bypass;

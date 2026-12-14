@@ -2,9 +2,15 @@ import Foundation
 import AVFoundation
 import UIKit
 
+private struct ScanRootDescriptor: Sendable {
+    let folderId: String?
+    let url: URL
+}
+
 @MainActor
 final class LibraryManager: ObservableObject {
     @Published private(set) var tracks: [Track] = []
+    @Published private(set) var linkedFolders: [LinkedMusicFolder] = []
     @Published private(set) var isScanning: Bool = false
     @Published var sortOrder: TrackSortOrder = .trackNumber {
         didSet {
@@ -18,6 +24,7 @@ final class LibraryManager: ObservableObject {
     private static let sortOrderKey = "PulseDSP.SortOrder.v1"
     private let supportedExtensions: Set<String> = ["mp3", "flac", "m4a", "aac", "wav", "aiff", "aif", "alac"]
     private let artworkMemCache = NSCache<NSString, UIImage>()
+    private var activeFolderURLs: [String: URL] = [:]
 
     private var cacheDir: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -27,6 +34,7 @@ final class LibraryManager: ObservableObject {
     private var indexURL: URL { cacheDir.appendingPathComponent("library_index.json") }
     private var favoritesURL: URL { cacheDir.appendingPathComponent("favorites.json") }
     private var playStatsURL: URL { cacheDir.appendingPathComponent("play_stats.json") }
+    private var linkedFoldersURL: URL { cacheDir.appendingPathComponent("linked_folders.json") }
     private var artworkDir: URL { cacheDir.appendingPathComponent("artwork", isDirectory: true) }
 
     init() {
@@ -46,9 +54,51 @@ final class LibraryManager: ObservableObject {
     }
 
     private func loadPersistedState() {
+        if let data = try? Data(contentsOf: linkedFoldersURL),
+           let folders = try? JSONDecoder().decode([LinkedMusicFolder].self, from: data) {
+            var updatedFolders: [LinkedMusicFolder] = []
+            var didRefreshBookmark = false
+            for var folder in folders {
+                var isStale = false
+                if let resolved = try? URL(
+                    resolvingBookmarkData: folder.bookmarkData,
+                    options: [],
+                    relativeTo: nil,
+                    bookmarkDataIsStale: &isStale
+                ) {
+                    if resolved.startAccessingSecurityScopedResource() {
+                        activeFolderURLs[folder.id] = resolved
+                    }
+                    if isStale, let fresh = try? resolved.bookmarkData(
+                        options: .minimalBookmark,
+                        includingResourceValuesForKeys: nil,
+                        relativeTo: nil
+                    ) {
+                        folder.bookmarkData = fresh
+                        didRefreshBookmark = true
+                    }
+                    updatedFolders.append(folder)
+                }
+            }
+            self.linkedFolders = updatedFolders
+            if didRefreshBookmark {
+                saveLinkedFolders()
+            }
+        }
+
         if let data = try? Data(contentsOf: indexURL),
            let cached = try? JSONDecoder().decode([Track].self, from: data) {
-            self.tracks = Self.sorted(cached, by: sortOrder)
+            let resolvedTracks = cached.map { track -> Track in
+                guard let fid = track.folderId,
+                      let rootURL = activeFolderURLs[fid],
+                      let rel = track.relativePath else {
+                    return track
+                }
+                var copy = track
+                copy.resolvedFilePath = rootURL.appendingPathComponent(rel).path
+                return copy
+            }
+            self.tracks = Self.sorted(resolvedTracks, by: sortOrder)
         }
         if let data = try? Data(contentsOf: favoritesURL),
            let favs = try? JSONDecoder().decode(Set<String>.self, from: data) {
@@ -60,6 +110,59 @@ final class LibraryManager: ObservableObject {
         }
     }
 
+    private func saveLinkedFolders() {
+        if let data = try? JSONEncoder().encode(linkedFolders) {
+            try? data.write(to: linkedFoldersURL, options: .atomic)
+        }
+    }
+
+    func addMusicFolder(from url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        let standardized = url.standardizedFileURL
+
+        if let existing = linkedFolders.first(where: { activeFolderURLs[$0.id]?.standardizedFileURL == standardized }) {
+            if let fresh = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil),
+               let idx = linkedFolders.firstIndex(where: { $0.id == existing.id }) {
+                linkedFolders[idx].bookmarkData = fresh
+                saveLinkedFolders()
+            }
+            if accessed {
+                activeFolderURLs[existing.id]?.stopAccessingSecurityScopedResource()
+                activeFolderURLs[existing.id] = url
+            }
+            rescan()
+            return
+        }
+
+        guard let bookmark = try? url.bookmarkData(
+            options: .minimalBookmark,
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) else {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+            return
+        }
+
+        let folderId = UUID().uuidString
+        let displayName = url.lastPathComponent.isEmpty ? "Папка с музыкой" : url.lastPathComponent
+        let folder = LinkedMusicFolder(id: folderId, displayName: displayName, bookmarkData: bookmark)
+        linkedFolders.append(folder)
+        if accessed {
+            activeFolderURLs[folderId] = url
+        }
+        saveLinkedFolders()
+        rescan()
+    }
+
+    func removeMusicFolder(id: String) {
+        if let active = activeFolderURLs.removeValue(forKey: id) {
+            active.stopAccessingSecurityScopedResource()
+        }
+        linkedFolders.removeAll { $0.id == id }
+        saveLinkedFolders()
+        rescan()
+    }
+
     func rescan() {
         guard !isScanning else { return }
         isScanning = true
@@ -69,17 +172,27 @@ final class LibraryManager: ObservableObject {
         let artDir = artworkDir
         let idxURL = indexURL
 
+        let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        var scanRoots: [ScanRootDescriptor] = [ScanRootDescriptor(folderId: nil, url: docsURL)]
+        for folder in linkedFolders {
+            if let resolved = activeFolderURLs[folder.id] {
+                scanRoots.append(ScanRootDescriptor(folderId: folder.id, url: resolved))
+            }
+        }
+
         Task.detached(priority: .utility) {
-            let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             let fm = FileManager.default
             var discovered: [Track] = []
+            var seenIds = Set<String>()
 
-            if let enumerator = fm.enumerator(
-                at: docsURL,
-                includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey],
-                options: [.skipsHiddenFiles]
-            ) {
-                let docsPath = docsURL.standardizedFileURL.path
+            for root in scanRoots {
+                guard let enumerator = fm.enumerator(
+                    at: root.url,
+                    includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey],
+                    options: [.skipsHiddenFiles]
+                ) else { continue }
+
+                let rootPath = root.url.standardizedFileURL.path
                 while let obj = enumerator.nextObject() as? URL {
                     let ext = obj.pathExtension.lowercased()
                     guard exts.contains(ext) else { continue }
@@ -87,23 +200,31 @@ final class LibraryManager: ObservableObject {
                           res.isRegularFile == true else { continue }
 
                     let fullPath = obj.standardizedFileURL.path
-                    let relId = fullPath.hasPrefix(docsPath + "/")
-                        ? String(fullPath.dropFirst(docsPath.count + 1))
+                    let relPath = fullPath.hasPrefix(rootPath + "/")
+                        ? String(fullPath.dropFirst(rootPath.count + 1))
                         : obj.lastPathComponent
+                    let trackId = root.folderId.map { "\($0)/\(relPath)" } ?? relPath
+                    guard !seenIds.contains(trackId) else { continue }
+                    seenIds.insert(trackId)
+
                     let modDate = res.contentModificationDate ?? Date.distantPast
                     let addDate = res.creationDate ?? modDate
                     let fileSize = Int64(res.fileSize ?? 0)
 
-                    if let cached = existingById[relId],
+                    if var cached = existingById[trackId],
                        abs(cached.modifiedDate.timeIntervalSince(modDate)) < 1.0,
                        cached.fileSize == fileSize {
+                        cached.resolvedFilePath = root.folderId != nil ? fullPath : nil
                         discovered.append(cached)
                         continue
                     }
 
                     let parsed = await Self.extractTrackMetadata(
                         url: obj,
-                        relId: relId,
+                        trackId: trackId,
+                        folderId: root.folderId,
+                        relativePath: relPath,
+                        resolvedFilePath: root.folderId != nil ? fullPath : nil,
                         fileSize: fileSize,
                         dateAdded: addDate,
                         modifiedDate: modDate,
@@ -126,15 +247,22 @@ final class LibraryManager: ObservableObject {
     }
 
     func importFile(from url: URL) {
-        let ext = url.pathExtension.lowercased()
-        guard supportedExtensions.contains(ext) || ext == "lrc" else { return }
-
-        let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let accessed = url.startAccessingSecurityScopedResource()
+        let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        if isDir {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+            addMusicFolder(from: url)
+            return
+        }
+
         defer {
             if accessed { url.stopAccessingSecurityScopedResource() }
         }
 
+        let ext = url.pathExtension.lowercased()
+        guard supportedExtensions.contains(ext) || ext == "lrc" else { return }
+
+        let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let destURL = docsURL.appendingPathComponent(url.lastPathComponent)
         let fm = FileManager.default
         do {
@@ -273,7 +401,10 @@ final class LibraryManager: ObservableObject {
 
     private nonisolated static func extractTrackMetadata(
         url: URL,
-        relId: String,
+        trackId: String,
+        folderId: String?,
+        relativePath: String,
+        resolvedFilePath: String?,
         fileSize: Int64,
         dateAdded: Date,
         modifiedDate: Date,
@@ -316,7 +447,7 @@ final class LibraryManager: ObservableObject {
                     if let val = try? await item.load(.stringValue), !val.isEmpty { album = val }
                 case .commonKeyArtwork:
                     if artworkFileName == nil, let data = try? await item.load(.dataValue) {
-                        artworkFileName = saveCompressedArtwork(data: data, relId: relId, artworkDir: artworkDir)
+                        artworkFileName = saveCompressedArtwork(data: data, relId: trackId, artworkDir: artworkDir)
                     }
                 default:
                     break
@@ -343,18 +474,21 @@ final class LibraryManager: ObservableObject {
             }
         }
 
-        // FLAC Vorbis comment fallback for trackNumber / discNumber if still 0
-        if url.pathExtension.lowercased() == "flac" && trackNumber == 0 {
-            let flacInfo = parseFlacVorbisTags(url: url)
-            if flacInfo.track > 0 { trackNumber = flacInfo.track }
+        // FLAC Vorbis comment & METADATA_BLOCK_PICTURE fallback
+        if url.pathExtension.lowercased() == "flac" && (trackNumber == 0 || artworkFileName == nil) {
+            let flacInfo = parseFlacMetadataBlocks(url: url, needArtwork: artworkFileName == nil)
+            if trackNumber == 0 && flacInfo.track > 0 { trackNumber = flacInfo.track }
             if flacInfo.disc > 0 { discNumber = flacInfo.disc }
+            if artworkFileName == nil, let picData = flacInfo.artworkData {
+                artworkFileName = saveCompressedArtwork(data: picData, relId: trackId, artworkDir: artworkDir)
+            }
         }
 
         let ext = url.pathExtension.uppercased()
         let fmtLabel = ext.isEmpty ? "PCM" : ext
 
         return Track(
-            id: relId,
+            id: trackId,
             fileName: url.lastPathComponent,
             title: title,
             artist: artist,
@@ -367,7 +501,10 @@ final class LibraryManager: ObservableObject {
             fileSize: fileSize,
             dateAdded: dateAdded,
             modifiedDate: modifiedDate,
-            artworkFileName: artworkFileName
+            artworkFileName: artworkFileName,
+            folderId: folderId,
+            relativePath: relativePath,
+            resolvedFilePath: resolvedFilePath
         )
     }
 
@@ -387,57 +524,100 @@ final class LibraryManager: ObservableObject {
         return nil
     }
 
-    private nonisolated static func parseFlacVorbisTags(url: URL) -> (track: Int, disc: Int) {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return (0, 0) }
+    private nonisolated static func parseFlacMetadataBlocks(url: URL, needArtwork: Bool) -> (track: Int, disc: Int, artworkData: Data?) {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return (0, 0, nil) }
         defer { try? handle.close() }
-        guard let header = try? handle.read(upToCount: 65536), header.count > 8 else { return (0, 0) }
-        guard String(data: header.prefix(4), encoding: .ascii) == "fLaC" else { return (0, 0) }
+        guard let magic = try? handle.read(upToCount: 4),
+              String(data: magic, encoding: .ascii) == "fLaC" else { return (0, 0, nil) }
 
         var track = 0
         var disc = 0
-        var offset = 4
-        while offset + 4 <= header.count {
-            let b0 = header[offset]
+        var artworkData: Data? = nil
+
+        while true {
+            guard let hdr = try? handle.read(upToCount: 4), hdr.count == 4 else { break }
+            let b0 = hdr[0]
             let isLast = (b0 & 0x80) != 0
             let blockType = b0 & 0x7F
-            let blockLen = (Int(header[offset + 1]) << 16) | (Int(header[offset + 2]) << 8) | Int(header[offset + 3])
-            offset += 4
-            if offset + blockLen > header.count { break }
+            let blockLen = (Int(hdr[1]) << 16) | (Int(hdr[2]) << 8) | Int(hdr[3])
 
-            if blockType == 4 { // VORBIS_COMMENT
-                let blockData = header.subdata(in: offset..<(offset + blockLen))
-                if let text = String(data: blockData, encoding: .utf8) ?? String(data: blockData, encoding: .isoLatin1) {
-                    for line in text.components(separatedBy: "\0") {
-                        let upper = line.uppercased()
-                        if upper.contains("TRACKNUMBER="), let eq = upper.range(of: "TRACKNUMBER=") {
-                            let val = String(upper[eq.upperBound...]).split(separator: "/").first.map(String.init) ?? ""
-                            if let n = Int(val.filter(\.isNumber)) { track = n }
-                        } else if upper.contains("DISCNUMBER="), let eq = upper.range(of: "DISCNUMBER=") {
-                            let val = String(upper[eq.upperBound...]).split(separator: "/").first.map(String.init) ?? ""
-                            if let n = Int(val.filter(\.isNumber)) { disc = n }
-                        }
-                    }
-                }
+            if blockLen <= 0 || blockLen > 16_000_000 {
                 break
             }
-            offset += blockLen
+
+            if blockType == 4 || (blockType == 6 && needArtwork && artworkData == nil) {
+                guard let blockData = try? handle.read(upToCount: blockLen), blockData.count == blockLen else { break }
+                if blockType == 4 {
+                    if let text = String(data: blockData, encoding: .utf8) ?? String(data: blockData, encoding: .isoLatin1) {
+                        for line in text.components(separatedBy: "\0") {
+                            let upper = line.uppercased()
+                            if upper.contains("TRACKNUMBER="), let eq = upper.range(of: "TRACKNUMBER=") {
+                                let val = String(upper[eq.upperBound...]).split(separator: "/").first.map(String.init) ?? ""
+                                if let n = Int(val.filter(\.isNumber)) { track = n }
+                            } else if upper.contains("DISCNUMBER="), let eq = upper.range(of: "DISCNUMBER=") {
+                                let val = String(upper[eq.upperBound...]).split(separator: "/").first.map(String.init) ?? ""
+                                if let n = Int(val.filter(\.isNumber)) { disc = n }
+                            }
+                        }
+                    }
+                } else if blockType == 6 {
+                    artworkData = extractFlacPictureData(from: blockData)
+                }
+            } else {
+                let currentOffset = handle.offsetInFile
+                try? handle.seek(toOffset: currentOffset + UInt64(blockLen))
+            }
+
             if isLast { break }
         }
-        return (track, disc)
+        return (track, disc, artworkData)
+    }
+
+    private nonisolated static func extractFlacPictureData(from data: Data) -> Data? {
+        func readBE32(_ offset: Int) -> Int? {
+            guard offset + 4 <= data.count else { return nil }
+            return (Int(data[offset]) << 24)
+                | (Int(data[offset + 1]) << 16)
+                | (Int(data[offset + 2]) << 8)
+                | Int(data[offset + 3])
+        }
+        var cursor = 4 // skip picture type
+        guard let mimeLen = readBE32(cursor), mimeLen >= 0 else { return nil }
+        cursor += 4 + mimeLen
+        guard let descLen = readBE32(cursor), descLen >= 0 else { return nil }
+        cursor += 4 + descLen + 16 // skip width, height, depth, indexed colors
+        guard let picLen = readBE32(cursor), picLen > 0 else { return nil }
+        cursor += 4
+        guard cursor + picLen <= data.count else { return nil }
+        return data.subdata(in: cursor..<(cursor + picLen))
     }
 
     private nonisolated static func saveCompressedArtwork(data: Data, relId: String, artworkDir: URL) -> String? {
         guard let image = UIImage(data: data) else { return nil }
         let maxSide: CGFloat = 600
-        let scale = min(1.0, maxSide / max(image.size.width, image.size.height))
-        let targetSize = CGSize(width: floor(image.size.width * scale), height: floor(image.size.height * scale))
+        let longest = max(image.size.width, image.size.height)
+        guard longest > 0 else { return nil }
 
-        UIGraphicsBeginImageContextWithOptions(targetSize, true, 1.0)
-        image.draw(in: CGRect(origin: .zero, size: targetSize))
-        let resized = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
+        let rendered: UIImage
+        if longest > maxSide {
+            let scale = maxSide / longest
+            let targetSize = CGSize(
+                width: max(1, floor(image.size.width * scale)),
+                height: max(1, floor(image.size.height * scale))
+            )
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1.0
+            format.opaque = true
+            let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+            rendered = renderer.image { ctx in
+                ctx.cgContext.interpolationQuality = .high
+                image.draw(in: CGRect(origin: .zero, size: targetSize))
+            }
+        } else {
+            rendered = image
+        }
 
-        guard let jpeg = (resized ?? image).jpegData(compressionQuality: 0.78) else { return nil }
+        guard let jpeg = rendered.jpegData(compressionQuality: 0.88) else { return nil }
         let hash = String(relId.hashValue, radix: 16).replacingOccurrences(of: "-", with: "n")
         let fileName = "art_\(hash).jpg"
         let outURL = artworkDir.appendingPathComponent(fileName)
