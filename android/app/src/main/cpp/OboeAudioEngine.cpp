@@ -1,0 +1,454 @@
+#include "OboeAudioEngine.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <unistd.h>
+
+namespace pulsedsp_android {
+
+namespace {
+constexpr size_t kDecodeChunkFrames = 8192;
+constexpr size_t kLowWatermarkFrames = 72000;   // ~1.5 s @ 48 kHz
+constexpr size_t kHighWatermarkFrames = 168000; // ~3.5 s @ 48 kHz
+} // namespace
+
+OboeAudioEngine::OboeAudioEngine(int32_t audioSessionId, bool useOpenSLES)
+    : sessionId_(audioSessionId), useOpenSLES_(useOpenSLES) {
+    pipeline_.setSampleRate(48000.0);
+    openAndStartStreamIfNeeded();
+    decoderThread_ = std::thread(&OboeAudioEngine::decoderThreadMain, this);
+}
+
+OboeAudioEngine::~OboeAudioEngine() {
+    isPlaying_.store(false, std::memory_order_release);
+    audioReady_.store(false, std::memory_order_release);
+
+    {
+        std::lock_guard<std::mutex> lock(cmdMutex_);
+        if (pendingCmd_.type == DecoderCommand::Type::LoadFd && pendingCmd_.fd >= 0) {
+            ::close(pendingCmd_.fd);
+            pendingCmd_.fd = -1;
+        }
+        pendingCmd_ = DecoderCommand{};
+        pendingCmd_.type = DecoderCommand::Type::Quit;
+        hasPendingCmd_ = true;
+    }
+    cmdCV_.notify_all();
+
+    if (decoderThread_.joinable()) {
+        decoderThread_.join();
+    }
+
+    closeStream();
+}
+
+void OboeAudioEngine::setTrackFinishedCallback(TrackFinishedCallback cb) {
+    std::lock_guard<std::mutex> lock(cbMutex_);
+    onTrackFinished_ = std::move(cb);
+}
+
+void OboeAudioEngine::setErrorCallback(ErrorCallback cb) {
+    std::lock_guard<std::mutex> lock(cbMutex_);
+    onError_ = std::move(cb);
+}
+
+bool OboeAudioEngine::openAndStartStreamIfNeeded() {
+    std::lock_guard<std::mutex> lock(streamMutex_);
+    if (stream_) {
+        if (stream_->getState() == oboe::StreamState::Paused ||
+            stream_->getState() == oboe::StreamState::Open) {
+            stream_->requestStart();
+        }
+        return true;
+    }
+
+    oboe::AudioStreamBuilder builder;
+    builder.setDirection(oboe::Direction::Output)
+           ->setFormat(oboe::AudioFormat::Float)
+           ->setChannelCount(oboe::ChannelCount::Stereo)
+           ->setSharingMode(oboe::SharingMode::Shared) // Critical for AudioFlinger / JamesDSP / ViPER / Dolby
+           ->setUsage(oboe::Usage::Media)
+           ->setContentType(oboe::ContentType::Music)
+           ->setDataCallback(this)
+           ->setErrorCallback(this);
+
+    if (sessionId_ > 0) {
+        builder.setSessionId(static_cast<oboe::SessionId>(sessionId_));
+    }
+
+    builder.setAudioApi(useOpenSLES_.load(std::memory_order_relaxed)
+                            ? oboe::AudioApi::OpenSLES
+                            : oboe::AudioApi::Unspecified);
+
+    const bool bg = isBackground_.load(std::memory_order_relaxed);
+    builder.setPerformanceMode(bg ? oboe::PerformanceMode::PowerSaving
+                                  : oboe::PerformanceMode::LowLatency);
+
+    oboe::Result result = builder.openStream(stream_);
+    if (result != oboe::Result::OK || !stream_) {
+        // Fallback to Unspecified if OpenSL ES failed on a specific device
+        builder.setAudioApi(oboe::AudioApi::Unspecified);
+        result = builder.openStream(stream_);
+        if (result != oboe::Result::OK || !stream_) {
+            stream_.reset();
+            return false;
+        }
+    }
+
+    const int32_t capacity = stream_->getBufferCapacityInFrames();
+    const int32_t burst = std::max(128, stream_->getFramesPerBurst());
+    const int32_t targetFrames = bg ? capacity : std::min(capacity, burst * 2);
+    stream_->setBufferSizeInFrames(targetFrames);
+
+    const double hwSr = stream_->getSampleRate() > 8000 ? static_cast<double>(stream_->getSampleRate()) : 48000.0;
+    hardwareSampleRate_.store(hwSr, std::memory_order_relaxed);
+    pipeline_.setSampleRate(hwSr);
+
+    const int32_t bufFrames = stream_->getBufferSizeInFrames();
+    actualBufferMs_.store((static_cast<double>(bufFrames) / hwSr) * 1000.0, std::memory_order_relaxed);
+    activeAudioApi_.store(stream_->getAudioApi() == oboe::AudioApi::OpenSLES ? 1 : 0, std::memory_order_relaxed);
+
+    stream_->requestStart();
+    return true;
+}
+
+void OboeAudioEngine::closeStream() {
+    std::lock_guard<std::mutex> lock(streamMutex_);
+    if (stream_) {
+        stream_->requestStop();
+        stream_->close();
+        stream_.reset();
+    }
+}
+
+void OboeAudioEngine::reopenStream() {
+    closeStream();
+    openAndStartStreamIfNeeded();
+}
+
+void OboeAudioEngine::onErrorAfterClose(oboe::AudioStream* /*oboeStream*/, oboe::Result error) {
+    if (error == oboe::Result::ErrorDisconnected) {
+        std::thread([this]() {
+            reopenStream();
+        }).detach();
+    }
+}
+
+// STRICTLY REAL-TIME SAFE: no new/malloc, no mutex, no JNI, no logging, no disk I/O.
+oboe::DataCallbackResult OboeAudioEngine::onAudioReady(oboe::AudioStream* /*oboeStream*/,
+                                                       void* audioData,
+                                                       int32_t numFrames) {
+    float* out = static_cast<float*>(audioData);
+    if (!out || numFrames <= 0) {
+        return oboe::DataCallbackResult::Continue;
+    }
+
+    const size_t frames = static_cast<size_t>(numFrames);
+
+    if (!isPlaying_.load(std::memory_order_relaxed) ||
+        !audioReady_.load(std::memory_order_acquire)) {
+        std::memset(out, 0, frames * 2 * sizeof(float));
+        return oboe::DataCallbackResult::Continue;
+    }
+
+    double consumedSourceFrames = 0.0;
+    const size_t produced = pipeline_.processFull(out, frames, consumedSourceFrames);
+
+    if (consumedSourceFrames > 0.0) {
+        const double prev = consumedFramesAccum_.load(std::memory_order_relaxed);
+        consumedFramesAccum_.store(prev + consumedSourceFrames, std::memory_order_relaxed);
+    }
+
+    if (produced < frames) {
+        std::memset(out + produced * 2, 0, (frames - produced) * 2 * sizeof(float));
+    }
+
+    return oboe::DataCallbackResult::Continue;
+}
+
+void OboeAudioEngine::decoderThreadMain() {
+    std::vector<float> decodeScratch(kDecodeChunkFrames * 2, 0.0f);
+
+    while (true) {
+        DecoderCommand cmd;
+        bool gotCmd = false;
+
+        {
+            std::unique_lock<std::mutex> lock(cmdMutex_);
+            if (hasPendingCmd_) {
+                cmd = pendingCmd_;
+                pendingCmd_ = DecoderCommand{};
+                hasPendingCmd_ = false;
+                gotCmd = true;
+            } else {
+                const bool needMore = decoder_.isOpen() &&
+                                      !eofReached_.load(std::memory_order_relaxed) &&
+                                      (pipeline_.ringBuffer().availableRead() < kLowWatermarkFrames);
+                if (!needMore) {
+                    cmdCV_.wait_for(lock, std::chrono::milliseconds(200), [this]() {
+                        return hasPendingCmd_;
+                    });
+                    if (hasPendingCmd_) {
+                        cmd = pendingCmd_;
+                        pendingCmd_ = DecoderCommand{};
+                        hasPendingCmd_ = false;
+                        gotCmd = true;
+                    }
+                }
+            }
+        }
+
+        if (gotCmd) {
+            if (cmd.type == DecoderCommand::Type::Quit) {
+                decoder_.close();
+                break;
+            } else if (cmd.type == DecoderCommand::Type::Stop) {
+                audioReady_.store(false, std::memory_order_release);
+                isPlaying_.store(false, std::memory_order_release);
+                decoder_.close();
+                pipeline_.ringBuffer().clear();
+                pipeline_.resetDSPState();
+                consumedFramesAccum_.store(0.0, std::memory_order_relaxed);
+                seekBaseSeconds_.store(0.0, std::memory_order_relaxed);
+                eofReached_.store(false, std::memory_order_relaxed);
+                continue;
+            } else if (cmd.type == DecoderCommand::Type::LoadFd) {
+                audioReady_.store(false, std::memory_order_release);
+                decoder_.close();
+                pipeline_.ringBuffer().clear();
+                pipeline_.resetDSPState();
+                consumedFramesAccum_.store(0.0, std::memory_order_relaxed);
+                seekBaseSeconds_.store(0.0, std::memory_order_relaxed);
+                eofReached_.store(false, std::memory_order_relaxed);
+                trackFinishedDispatched_.store(false, std::memory_order_relaxed);
+
+                const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
+                if (decoder_.openFd(cmd.fd, cmd.offset, cmd.length, hwSr)) {
+                    sourceSampleRate_.store(decoder_.sourceSampleRate(), std::memory_order_relaxed);
+                    durationSeconds_.store(decoder_.durationSeconds(), std::memory_order_relaxed);
+
+                    refillRingBuffer(decodeScratch, kHighWatermarkFrames);
+                    audioReady_.store(true, std::memory_order_release);
+                    if (cmd.autoPlay) {
+                        isPlaying_.store(true, std::memory_order_release);
+                    }
+                } else {
+                    std::lock_guard<std::mutex> lock(cbMutex_);
+                    if (onError_) {
+                        onError_("AMediaCodec failed to open audio stream");
+                    }
+                }
+                continue;
+            } else if (cmd.type == DecoderCommand::Type::Seek) {
+                if (decoder_.isOpen()) {
+                    audioReady_.store(false, std::memory_order_release);
+                    const double dur = durationSeconds_.load(std::memory_order_relaxed);
+                    const double clamped = std::max(0.0, dur > 0.0 ? std::min(cmd.seekSeconds, dur) : cmd.seekSeconds);
+                    decoder_.seekToSeconds(clamped);
+                    pipeline_.ringBuffer().clear();
+                    pipeline_.resetDSPState();
+                    consumedFramesAccum_.store(0.0, std::memory_order_relaxed);
+                    seekBaseSeconds_.store(clamped, std::memory_order_relaxed);
+                    eofReached_.store(false, std::memory_order_relaxed);
+                    trackFinishedDispatched_.store(false, std::memory_order_relaxed);
+
+                    refillRingBuffer(decodeScratch, kHighWatermarkFrames);
+                    audioReady_.store(true, std::memory_order_release);
+                }
+                continue;
+            }
+        }
+
+        if (decoder_.isOpen() && !eofReached_.load(std::memory_order_relaxed)) {
+            if (pipeline_.ringBuffer().availableRead() < kLowWatermarkFrames) {
+                decoder_.setTargetSampleRate(hardwareSampleRate_.load(std::memory_order_relaxed));
+                refillRingBuffer(decodeScratch, kHighWatermarkFrames);
+            }
+        }
+
+        if (decoder_.isOpen() &&
+            eofReached_.load(std::memory_order_acquire) &&
+            isPlaying_.load(std::memory_order_relaxed) &&
+            pipeline_.ringBuffer().availableRead() < 256 &&
+            !trackFinishedDispatched_.exchange(true)) {
+            TrackFinishedCallback cb;
+            {
+                std::lock_guard<std::mutex> lock(cbMutex_);
+                cb = onTrackFinished_;
+            }
+            if (cb) {
+                cb();
+            }
+        }
+    }
+}
+
+void OboeAudioEngine::refillRingBuffer(std::vector<float>& scratch, size_t targetFrames) {
+    while (pipeline_.ringBuffer().availableRead() < targetFrames &&
+           !eofReached_.load(std::memory_order_relaxed)) {
+        const size_t space = pipeline_.ringBuffer().availableWrite();
+        if (space < 1024) {
+            break;
+        }
+        const size_t toDecode = std::min(kDecodeChunkFrames, space);
+        bool reachedEof = false;
+        const size_t decoded = decoder_.decodeChunk(scratch.data(), toDecode, reachedEof);
+        if (decoded > 0) {
+            pipeline_.ringBuffer().write(scratch.data(), decoded);
+        }
+        if (reachedEof) {
+            eofReached_.store(true, std::memory_order_release);
+            break;
+        }
+        if (decoded == 0) {
+            break;
+        }
+    }
+}
+
+bool OboeAudioEngine::loadFd(int fd, int64_t offset, int64_t length, bool autoPlay) {
+    if (fd < 0) return false;
+    openAndStartStreamIfNeeded();
+
+    {
+        std::lock_guard<std::mutex> lock(cmdMutex_);
+        if (pendingCmd_.type == DecoderCommand::Type::LoadFd && pendingCmd_.fd >= 0) {
+            ::close(pendingCmd_.fd);
+        }
+        pendingCmd_ = DecoderCommand{};
+        pendingCmd_.type = DecoderCommand::Type::LoadFd;
+        pendingCmd_.fd = fd;
+        pendingCmd_.offset = offset;
+        pendingCmd_.length = length;
+        pendingCmd_.autoPlay = autoPlay;
+        hasPendingCmd_ = true;
+    }
+    cmdCV_.notify_one();
+    return true;
+}
+
+void OboeAudioEngine::play() {
+    openAndStartStreamIfNeeded();
+    isPlaying_.store(true, std::memory_order_release);
+    cmdCV_.notify_one();
+}
+
+void OboeAudioEngine::pause() {
+    isPlaying_.store(false, std::memory_order_release);
+}
+
+void OboeAudioEngine::stop() {
+    isPlaying_.store(false, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(cmdMutex_);
+        if (pendingCmd_.type == DecoderCommand::Type::LoadFd && pendingCmd_.fd >= 0) {
+            ::close(pendingCmd_.fd);
+        }
+        pendingCmd_ = DecoderCommand{};
+        pendingCmd_.type = DecoderCommand::Type::Stop;
+        hasPendingCmd_ = true;
+    }
+    cmdCV_.notify_one();
+}
+
+void OboeAudioEngine::seekToSeconds(double seconds) {
+    {
+        std::lock_guard<std::mutex> lock(cmdMutex_);
+        if (pendingCmd_.type == DecoderCommand::Type::LoadFd && pendingCmd_.fd >= 0) {
+            ::close(pendingCmd_.fd);
+        }
+        pendingCmd_ = DecoderCommand{};
+        pendingCmd_.type = DecoderCommand::Type::Seek;
+        pendingCmd_.seekSeconds = seconds;
+        hasPendingCmd_ = true;
+    }
+    cmdCV_.notify_one();
+}
+
+void OboeAudioEngine::setBackgroundMode(bool isBackground) {
+    const bool prev = isBackground_.exchange(isBackground, std::memory_order_relaxed);
+    if (prev == isBackground) return;
+
+    std::lock_guard<std::mutex> lock(streamMutex_);
+    if (!stream_) return;
+
+    const int32_t capacity = stream_->getBufferCapacityInFrames();
+    const int32_t burst = std::max(128, stream_->getFramesPerBurst());
+    const int32_t targetFrames = isBackground ? capacity : std::min(capacity, burst * 2);
+    stream_->setBufferSizeInFrames(targetFrames);
+
+    const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
+    const int32_t actualFrames = stream_->getBufferSizeInFrames();
+    actualBufferMs_.store((static_cast<double>(actualFrames) / hwSr) * 1000.0, std::memory_order_relaxed);
+}
+
+void OboeAudioEngine::setAudioBackend(bool useOpenSLES) {
+    const bool prev = useOpenSLES_.exchange(useOpenSLES, std::memory_order_relaxed);
+    if (prev != useOpenSLES) {
+        reopenStream();
+    }
+}
+
+void OboeAudioEngine::setSpeed(float speed) {
+    pipeline_.setSpeed(speed);
+}
+
+void OboeAudioEngine::setCompressorBypass(bool bypass) {
+    pipeline_.setCompressorBypass(bypass);
+}
+
+void OboeAudioEngine::setCompressorPreset(int presetIndex) {
+    pipeline_.setCompressorPreset(static_cast<pulsedsp::CompressorPreset>(presetIndex));
+}
+
+void OboeAudioEngine::setCompressorOutputGainDb(float gainDb) {
+    pipeline_.setCompressorOutputGainDb(gainDb);
+}
+
+void OboeAudioEngine::setEQBypass(bool bypass) {
+    pipeline_.setEQBypass(bypass);
+}
+
+void OboeAudioEngine::setEQBandGain(size_t bandIndex, float gainDb) {
+    pipeline_.setEQBandGain(bandIndex, gainDb);
+}
+
+void OboeAudioEngine::setLimiterEnabled(bool enabled) {
+    pipeline_.setLimiterEnabled(enabled);
+}
+
+bool OboeAudioEngine::isPlaying() const {
+    return isPlaying_.load(std::memory_order_relaxed);
+}
+
+double OboeAudioEngine::currentPositionSeconds() const {
+    const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
+    const double base = seekBaseSeconds_.load(std::memory_order_relaxed);
+    const double consumed = consumedFramesAccum_.load(std::memory_order_relaxed);
+    const double pos = base + (hwSr > 0.0 ? (consumed / hwSr) : 0.0);
+    const double dur = durationSeconds_.load(std::memory_order_relaxed);
+    return dur > 0.0 ? std::min(pos, dur) : pos;
+}
+
+double OboeAudioEngine::durationSeconds() const {
+    return durationSeconds_.load(std::memory_order_relaxed);
+}
+
+double OboeAudioEngine::hardwareSampleRate() const {
+    return hardwareSampleRate_.load(std::memory_order_relaxed);
+}
+
+double OboeAudioEngine::sourceSampleRate() const {
+    return sourceSampleRate_.load(std::memory_order_relaxed);
+}
+
+double OboeAudioEngine::actualBufferMs() const {
+    return actualBufferMs_.load(std::memory_order_relaxed);
+}
+
+int OboeAudioEngine::activeAudioApi() const {
+    return activeAudioApi_.load(std::memory_order_relaxed);
+}
+
+} // namespace pulsedsp_android

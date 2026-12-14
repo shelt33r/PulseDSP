@@ -1,0 +1,42 @@
+package dev.shelt33r.pulsedsp
+
+import android.app.Application
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import dev.shelt33r.pulsedsp.audio.AudioEffectSessionManager
+import dev.shelt33r.pulsedsp.audio.PlaybackController
+import dev.shelt33r.pulsedsp.library.LibraryManager
+import dev.shelt33r.pulsedsp.lyrics.LyricsManager
+
+class PulseDSPApplication : Application() {
+
+    lateinit var libraryManager: LibraryManager
+        private set
+    lateinit var audioEffectSessionManager: AudioEffectSessionManager
+        private set
+    lateinit var playbackController: PlaybackController
+        private set
+    lateinit var lyricsManager: LyricsManager
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+
+        libraryManager = LibraryManager(this)
+        audioEffectSessionManager = AudioEffectSessionManager(this)
+        playbackController = PlaybackController(this, libraryManager, audioEffectSessionManager)
+        lyricsManager = LyricsManager(this, playbackController)
+
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                playbackController.setAppInBackground(false)
+                libraryManager.rescan()
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                playbackController.setAppInBackground(true)
+            }
+        })
+    }
+}

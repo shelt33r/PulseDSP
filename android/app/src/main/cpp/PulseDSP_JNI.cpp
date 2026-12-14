@@ -1,0 +1,322 @@
+#include "OboeAudioEngine.h"
+#include "PulseDSP/LrcParser.hpp"
+#include <jni.h>
+#include <memory>
+#include <mutex>
+#include <string>
+
+using pulsedsp_android::OboeAudioEngine;
+
+namespace {
+JavaVM* gJavaVm = nullptr;
+
+struct JniCallbackHolder {
+    jobject globalRef{nullptr};
+    jmethodID onTrackFinishedMethod{nullptr};
+    jmethodID onErrorMethod{nullptr};
+
+    ~JniCallbackHolder() {
+        if (globalRef && gJavaVm) {
+            JNIEnv* env = nullptr;
+            bool attached = false;
+            if (gJavaVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_EDETACHED) {
+                if (gJavaVm->AttachCurrentThread(&env, nullptr) == JNI_OK) {
+                    attached = true;
+                }
+            }
+            if (env) {
+                env->DeleteGlobalRef(globalRef);
+            }
+            if (attached) {
+                gJavaVm->DetachCurrentThread();
+            }
+            globalRef = nullptr;
+        }
+    }
+};
+
+struct EngineWrapper {
+    std::unique_ptr<OboeAudioEngine> engine;
+    std::shared_ptr<JniCallbackHolder> callbackHolder;
+};
+
+EngineWrapper* fromHandle(jlong handle) {
+    return reinterpret_cast<EngineWrapper*>(handle);
+}
+
+JNIEnv* attachCurrentThreadIfNeeded(bool& outAttached) {
+    outAttached = false;
+    if (!gJavaVm) return nullptr;
+    JNIEnv* env = nullptr;
+    const jint res = gJavaVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+    if (res == JNI_EDETACHED) {
+        if (gJavaVm->AttachCurrentThread(&env, nullptr) == JNI_OK) {
+            outAttached = true;
+            return env;
+        }
+        return nullptr;
+    }
+    return res == JNI_OK ? env : nullptr;
+}
+} // namespace
+
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
+    gJavaVm = vm;
+    return JNI_VERSION_1_6;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeCreate(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint sessionId, jboolean useOpenSLES) {
+    auto* wrapper = new EngineWrapper();
+    wrapper->engine = std::make_unique<OboeAudioEngine>(
+        static_cast<int32_t>(sessionId),
+        useOpenSLES == JNI_TRUE
+    );
+    return reinterpret_cast<jlong>(wrapper);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeDestroy(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    if (!wrapper) return;
+    wrapper->engine.reset();
+    wrapper->callbackHolder.reset();
+    delete wrapper;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCallbackTarget(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jobject target) {
+    auto* wrapper = fromHandle(handle);
+    if (!wrapper || !wrapper->engine) return;
+
+    if (!target) {
+        wrapper->engine->setTrackFinishedCallback(nullptr);
+        wrapper->engine->setErrorCallback(nullptr);
+        wrapper->callbackHolder.reset();
+        return;
+    }
+
+    auto holder = std::make_shared<JniCallbackHolder>();
+    holder->globalRef = env->NewGlobalRef(target);
+    jclass cls = env->GetObjectClass(target);
+    holder->onTrackFinishedMethod = env->GetMethodID(cls, "onNativeTrackFinished", "()V");
+    holder->onErrorMethod = env->GetMethodID(cls, "onNativeError", "(Ljava/lang/String;)V");
+    env->DeleteLocalRef(cls);
+
+    wrapper->callbackHolder = holder;
+
+    wrapper->engine->setTrackFinishedCallback([holder]() {
+        bool attached = false;
+        JNIEnv* jEnv = attachCurrentThreadIfNeeded(attached);
+        if (jEnv && holder->globalRef && holder->onTrackFinishedMethod) {
+            jEnv->CallVoidMethod(holder->globalRef, holder->onTrackFinishedMethod);
+            if (jEnv->ExceptionCheck()) {
+                jEnv->ExceptionClear();
+            }
+        }
+        if (attached && gJavaVm) {
+            gJavaVm->DetachCurrentThread();
+        }
+    });
+
+    wrapper->engine->setErrorCallback([holder](const std::string& msg) {
+        bool attached = false;
+        JNIEnv* jEnv = attachCurrentThreadIfNeeded(attached);
+        if (jEnv && holder->globalRef && holder->onErrorMethod) {
+            jstring jMsg = jEnv->NewStringUTF(msg.c_str());
+            jEnv->CallVoidMethod(holder->globalRef, holder->onErrorMethod, jMsg);
+            jEnv->DeleteLocalRef(jMsg);
+            if (jEnv->ExceptionCheck()) {
+                jEnv->ExceptionClear();
+            }
+        }
+        if (attached && gJavaVm) {
+            gJavaVm->DetachCurrentThread();
+        }
+    });
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoadFd(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint fd, jlong offset, jlong length, jboolean autoPlay) {
+    auto* wrapper = fromHandle(handle);
+    if (!wrapper || !wrapper->engine) return JNI_FALSE;
+    return wrapper->engine->loadFd(fd, offset, length, autoPlay == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativePlay(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->play();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativePause(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->pause();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeStop(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->stop();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSeek(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jdouble seconds) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->seekToSeconds(seconds);
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetPositionSeconds(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine) ? wrapper->engine->currentPositionSeconds() : 0.0;
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetDurationSeconds(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine) ? wrapper->engine->durationSeconds() : 0.0;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeIsPlaying(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine && wrapper->engine->isPlaying()) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetHardwareSampleRate(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine) ? wrapper->engine->hardwareSampleRate() : 48000.0;
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetSourceSampleRate(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine) ? wrapper->engine->sourceSampleRate() : 44100.0;
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetActualBufferMs(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine) ? wrapper->engine->actualBufferMs() : 23.0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetActiveAudioApi(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine) ? wrapper->engine->activeAudioApi() : 0;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetBackgroundMode(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean isBackground) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setBackgroundMode(isBackground == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetAudioBackend(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean useOpenSLES) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setAudioBackend(useOpenSLES == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetSpeed(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat speed) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setSpeed(speed);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCompressorBypass(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean bypass) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setCompressorBypass(bypass == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCompressorPreset(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint presetIndex) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setCompressorPreset(presetIndex);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCompressorOutputDb(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat gainDb) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setCompressorOutputGainDb(gainDb);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetEqBypass(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean bypass) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setEQBypass(bypass == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetEqBand(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint bandIndex, jfloat gainDb) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine && bandIndex >= 0) {
+        wrapper->engine->setEQBandGain(static_cast<size_t>(bandIndex), gainDb);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetLimiterEnabled(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean enabled) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setLimiterEnabled(enabled == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeParseLrc(
+    JNIEnv* env, jobject /*thiz*/, jstring content) {
+    jclass lineClass = env->FindClass("dev/shelt33r/pulsedsp/audio/NativeLrcLine");
+    if (!lineClass) return nullptr;
+
+    if (!content) {
+        return env->NewObjectArray(0, lineClass, nullptr);
+    }
+
+    const char* utfChars = env->GetStringUTFChars(content, nullptr);
+    std::string str = utfChars ? utfChars : "";
+    if (utfChars) {
+        env->ReleaseStringUTFChars(content, utfChars);
+    }
+
+    const pulsedsp::LrcDocument doc = pulsedsp::LrcParser::parse(str);
+    jmethodID ctor = env->GetMethodID(lineClass, "<init>", "(JLjava/lang/String;)V");
+    jobjectArray result = env->NewObjectArray(static_cast<jsize>(doc.lines.size()), lineClass, nullptr);
+
+    for (size_t i = 0; i < doc.lines.size(); ++i) {
+        jstring jText = env->NewStringUTF(doc.lines[i].text.c_str());
+        jobject item = env->NewObject(lineClass, ctor, static_cast<jlong>(doc.lines[i].timeMs), jText);
+        env->SetObjectArrayElement(result, static_cast<jsize>(i), item);
+        env->DeleteLocalRef(jText);
+        env->DeleteLocalRef(item);
+    }
+
+    env->DeleteLocalRef(lineClass);
+    return result;
+}

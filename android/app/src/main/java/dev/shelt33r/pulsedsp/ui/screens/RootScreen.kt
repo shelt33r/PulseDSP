@@ -1,0 +1,392 @@
+package dev.shelt33r.pulsedsp.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.shelt33r.pulsedsp.audio.PlaybackController
+import dev.shelt33r.pulsedsp.library.LibraryManager
+import dev.shelt33r.pulsedsp.library.Track
+import dev.shelt33r.pulsedsp.lyrics.LyricsManager
+import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
+import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+
+enum class AppTab(val title: String, val icon: ImageVector) {
+    HOME("Главная", Icons.Rounded.Home),
+    LIBRARY("Медиатека", Icons.Rounded.LibraryMusic),
+    SEARCH("Поиск", Icons.Rounded.Search)
+}
+
+enum class LibraryCollection {
+    NONE,
+    ON_DEVICE,
+    FAVORITES
+}
+
+@Composable
+fun RootScreen(
+    library: LibraryManager,
+    playback: PlaybackController,
+    lyricsManager: LyricsManager
+) {
+    var selectedTab by remember { mutableStateOf(AppTab.HOME) }
+    var activeCollection by remember { mutableStateOf(LibraryCollection.NONE) }
+    var isPlayerOpen by remember { mutableStateOf(false) }
+    var isDspOpen by remember { mutableStateOf(false) }
+    var isSettingsOpen by remember { mutableStateOf(false) }
+    var lrcEditorTrack by remember { mutableStateOf<Track?>(null) }
+
+    val tracks by library.tracks.collectAsState()
+    val currentTrack by playback.currentTrack.collectAsState()
+    val isPlaying by playback.isPlaying.collectAsState()
+    val currentTime by playback.currentTimeSec.collectAsState()
+    val duration by playback.durationSec.collectAsState()
+
+    LaunchedEffect(currentTrack?.id) {
+        lyricsManager.loadLyrics(currentTrack)
+    }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            library.addMusicFolder(uri)
+        }
+    }
+
+    val fileImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            library.importFileToAppLibrary(uri)
+        }
+    }
+
+    val lrcImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val target = lrcEditorTrack ?: currentTrack
+        if (uri != null && target != null) {
+            lyricsManager.importLrcFromUri(uri, target)
+        }
+    }
+
+    BackHandler(enabled = isPlayerOpen || activeCollection != LibraryCollection.NONE) {
+        if (isPlayerOpen) {
+            isPlayerOpen = false
+        } else if (activeCollection != LibraryCollection.NONE) {
+            activeCollection = LibraryCollection.NONE
+        }
+    }
+
+    val bottomContentPadding = if (currentTrack != null) 168.dp else 104.dp
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PulseTheme.Background)
+            .statusBarsPadding()
+    ) {
+        // Main Tab / Collection Content
+        if (selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE) {
+            val collectionTitle = if (activeCollection == LibraryCollection.ON_DEVICE) "На этом устройстве" else "Избранное"
+            val collectionTracks = remember(tracks, activeCollection) {
+                if (activeCollection == LibraryCollection.ON_DEVICE) tracks else library.favoriteTracks(tracks)
+            }
+            TrackCollectionScreen(
+                title = collectionTitle,
+                tracks = collectionTracks,
+                showSortPicker = activeCollection == LibraryCollection.ON_DEVICE,
+                library = library,
+                playback = playback,
+                bottomContentPadding = bottomContentPadding,
+                onBack = { activeCollection = LibraryCollection.NONE },
+                onOpenLrcEditor = { lrcEditorTrack = it },
+                onOpenDSP = { isDspOpen = true }
+            )
+        } else {
+            when (selectedTab) {
+                AppTab.HOME -> HomeScreen(
+                    library = library,
+                    playback = playback,
+                    bottomContentPadding = bottomContentPadding,
+                    onOpenSettings = { isSettingsOpen = true },
+                    onOpenFolderPicker = { folderPickerLauncher.launch(null) },
+                    onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
+                    onOpenAllTracks = {
+                        selectedTab = AppTab.LIBRARY
+                        activeCollection = LibraryCollection.ON_DEVICE
+                    }
+                )
+                AppTab.LIBRARY -> LibraryScreen(
+                    library = library,
+                    playback = playback,
+                    bottomContentPadding = bottomContentPadding,
+                    onOpenOnDevice = { activeCollection = LibraryCollection.ON_DEVICE },
+                    onOpenFavorites = { activeCollection = LibraryCollection.FAVORITES },
+                    onOpenFolderPicker = { folderPickerLauncher.launch(null) },
+                    onOpenLrcEditor = { lrcEditorTrack = it },
+                    onOpenDSP = { isDspOpen = true }
+                )
+                AppTab.SEARCH -> SearchScreen(
+                    library = library,
+                    playback = playback,
+                    bottomContentPadding = bottomContentPadding,
+                    onOpenLrcEditor = { lrcEditorTrack = it },
+                    onOpenDSP = { isDspOpen = true }
+                )
+            }
+        }
+
+        // Floating MiniPlayer + Capsule Tab Bar (Screenshots 1 & 7)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            currentTrack?.let { track ->
+                val totalDur = maxOf(0.1, if (duration > 0.0) duration else track.durationSec)
+                val progress = (currentTime / totalDur).toFloat().coerceIn(0f, 1f)
+                MiniPlayerCapsule(
+                    library = library,
+                    track = track,
+                    isPlaying = isPlaying,
+                    progress = progress,
+                    onClick = { isPlayerOpen = true },
+                    onTogglePlayPause = { playback.togglePlayPause() },
+                    onNext = { playback.nextTrack() }
+                )
+            }
+
+            CapsuleTabBar(
+                selectedTab = selectedTab,
+                onSelectTab = { tab ->
+                    if (tab == AppTab.LIBRARY && selectedTab == AppTab.LIBRARY) {
+                        activeCollection = LibraryCollection.NONE
+                    } else if (tab != AppTab.LIBRARY) {
+                        activeCollection = LibraryCollection.NONE
+                    }
+                    selectedTab = tab
+                }
+            )
+        }
+
+        // Full-Screen Player Modal
+        AnimatedVisibility(
+            visible = isPlayerOpen,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+        ) {
+            FullPlayerScreen(
+                library = library,
+                playback = playback,
+                lyricsManager = lyricsManager,
+                onDismiss = { isPlayerOpen = false },
+                onOpenDSP = { isDspOpen = true },
+                onOpenLrcEditor = { lrcEditorTrack = it },
+                onImportLrc = { lrcImportLauncher.launch(arrayOf("text/plain", "*/*")) }
+            )
+        }
+    }
+
+    if (isDspOpen) {
+        DSPSheet(playback = playback, onDismiss = { isDspOpen = false })
+    }
+
+    if (isSettingsOpen) {
+        SettingsSheet(
+            library = library,
+            playback = playback,
+            onOpenFolderPicker = { folderPickerLauncher.launch(null) },
+            onDismiss = { isSettingsOpen = false }
+        )
+    }
+
+    lrcEditorTrack?.let { target ->
+        LrcEditorSheet(
+            track = target,
+            playback = playback,
+            lyricsManager = lyricsManager,
+            onImportLrc = { lrcImportLauncher.launch(arrayOf("text/plain", "*/*")) },
+            onDismiss = { lrcEditorTrack = null }
+        )
+    }
+}
+
+@Composable
+private fun MiniPlayerCapsule(
+    library: LibraryManager,
+    track: Track,
+    isPlaying: Boolean,
+    progress: Float,
+    onClick: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(14.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xE61B1B1F))
+            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ArtworkImage(
+                library = library,
+                track = track,
+                cornerRadius = 8.dp,
+                modifier = Modifier.size(42.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = track.artist,
+                    fontSize = 13.sp,
+                    color = PulseTheme.SecondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Пауза" else "Играть",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.FastForward,
+                    contentDescription = "Вперёд",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .background(Color.White.copy(alpha = 0.12f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress.coerceAtLeast(0.01f))
+                    .height(2.5.dp)
+                    .background(PulseTheme.Accent)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CapsuleTabBar(
+    selectedTab: AppTab,
+    onSelectTab: (AppTab) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(14.dp, CircleShape)
+            .clip(CircleShape)
+            .background(Color(0xEB1A1A1E))
+            .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+            .padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        AppTab.entries.forEach { tab ->
+            val selected = selectedTab == tab
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(if (selected) PulseTheme.Accent.copy(alpha = 0.18f) else Color.Transparent)
+                    .clickable { onSelectTab(tab) }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = tab.title,
+                    tint = if (selected) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = tab.title,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (selected) PulseTheme.Accent else Color.White.copy(alpha = 0.75f)
+                )
+            }
+        }
+    }
+}

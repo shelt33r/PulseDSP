@@ -1,0 +1,249 @@
+package dev.shelt33r.pulsedsp.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.shelt33r.pulsedsp.audio.PlaybackController
+import dev.shelt33r.pulsedsp.library.LibraryManager
+import dev.shelt33r.pulsedsp.library.Track
+import dev.shelt33r.pulsedsp.library.TrackSortOrder
+import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
+import dev.shelt33r.pulsedsp.ui.components.StaticBlurredBackdrop
+import dev.shelt33r.pulsedsp.ui.components.TrackRow
+import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+
+@Composable
+fun TrackCollectionScreen(
+    title: String,
+    tracks: List<Track>,
+    showSortPicker: Boolean,
+    library: LibraryManager,
+    playback: PlaybackController,
+    bottomContentPadding: Dp,
+    onBack: () -> Unit,
+    onOpenLrcEditor: (Track) -> Unit,
+    onOpenDSP: () -> Unit
+) {
+    val sortOrder by library.sortOrder.collectAsState()
+    val currentTrack by playback.currentTrack.collectAsState()
+    val isPlaying by playback.isPlaying.collectAsState()
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+
+    val totalSec = tracks.sumOf { it.durationSec }.toInt()
+    val hours = totalSec / 3600
+    val mins = (totalSec % 3600) / 60
+    val summary = if (hours > 0) "${tracks.size} песен · $hours ч $mins мин" else "${tracks.size} песен · $mins мин"
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PulseTheme.Background)
+    ) {
+        StaticBlurredBackdrop(library = library, track = tracks.firstOrNull())
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 60.dp,
+                bottom = bottomContentPadding
+            )
+        ) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ArtworkImage(
+                        library = library,
+                        track = tracks.firstOrNull(),
+                        cornerRadius = 14.dp,
+                        modifier = Modifier
+                            .size(190.dp)
+                            .shadow(18.dp, RoundedCornerShape(14.dp))
+                    )
+                    Text(
+                        text = title,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = summary,
+                        style = PulseTheme.TechMonoStyle.copy(fontSize = 13.sp),
+                        color = PulseTheme.SecondaryText
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(PulseTheme.CardSurface.copy(alpha = 0.9f))
+                                .clickable {
+                                    tracks.firstOrNull()?.let { playback.playTrack(it, tracks, startShuffled = false) }
+                                }
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Воспроизвести", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PulseTheme.Accent)
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(PulseTheme.CardSurface.copy(alpha = 0.9f))
+                                .clickable {
+                                    tracks.randomOrNull()?.let { playback.playTrack(it, tracks, startShuffled = true) }
+                                }
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Перемешать", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PulseTheme.Accent)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+            }
+
+            items(tracks, key = { it.id }) { track ->
+                TrackRow(
+                    library = library,
+                    track = track,
+                    isActive = currentTrack?.id == track.id,
+                    isPlaying = isPlaying,
+                    onTap = { playback.playTrack(track, tracks) },
+                    onToggleFavorite = { library.toggleFavorite(track) },
+                    onEditLyrics = { onOpenLrcEditor(track) },
+                    onOpenDSP = onOpenDSP
+                )
+                HorizontalDivider(
+                    color = PulseTheme.DividerColor,
+                    modifier = Modifier.padding(start = 62.dp)
+                )
+            }
+        }
+
+        // Top floating nav bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Назад", tint = Color.White)
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            Text(
+                text = title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            if (showSortPicker) {
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable { sortMenuExpanded = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.SwapVert, contentDescription = "Сортировка", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false },
+                        containerColor = PulseTheme.ElevatedSurface
+                    ) {
+                        TrackSortOrder.entries.forEach { order ->
+                            DropdownMenuItem(
+                                text = { Text(order.displayTitle, color = Color.White) },
+                                trailingIcon = {
+                                    if (order == sortOrder) {
+                                        Icon(Icons.Rounded.Check, null, tint = PulseTheme.Accent)
+                                    }
+                                },
+                                onClick = {
+                                    sortMenuExpanded = false
+                                    library.setSortOrder(order)
+                                }
+                            )
+                        }
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.size(36.dp))
+            }
+        }
+    }
+}

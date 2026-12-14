@@ -1,0 +1,274 @@
+package dev.shelt33r.pulsedsp.ui.components
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.shelt33r.pulsedsp.library.LibraryManager
+import dev.shelt33r.pulsedsp.library.Track
+import dev.shelt33r.pulsedsp.ui.theme.ArtworkBackdropCache
+import dev.shelt33r.pulsedsp.ui.theme.BackdropResult
+import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+
+@Composable
+fun ArtworkImage(
+    library: LibraryManager,
+    track: Track?,
+    cornerRadius: Dp = 8.dp,
+    modifier: Modifier = Modifier
+) {
+    val bmp: Bitmap? = remember(track?.id, track?.artworkFileName) {
+        library.artworkBitmap(track)
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF2E2E32), Color(0xFF1A1A1E))
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = track?.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.35f),
+                modifier = Modifier.fillMaxSize(0.42f)
+            )
+        }
+    }
+}
+
+@Composable
+fun StaticBlurredBackdrop(
+    library: LibraryManager,
+    track: Track?,
+    onAccentColor: (Color) -> Unit = {}
+) {
+    var backdrop by remember { mutableStateOf<BackdropResult?>(null) }
+
+    LaunchedEffect(track?.id, track?.artworkFileName) {
+        if (track == null) {
+            backdrop = null
+            onAccentColor(PulseTheme.Accent)
+            return@LaunchedEffect
+        }
+        val source = library.artworkBitmap(track)
+        val key = track.artworkFileName ?: track.id
+        val res = ArtworkBackdropCache.getOrCreate(key, source)
+        backdrop = res
+        onAccentColor(res?.accentColor ?: PulseTheme.Accent)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF101014))
+    ) {
+        backdrop?.let {
+            Image(
+                bitmap = it.bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Black.copy(alpha = 0.28f),
+                            Color.Black.copy(alpha = 0.45f),
+                            Color.Black.copy(alpha = 0.76f)
+                        )
+                    )
+                )
+        )
+    }
+}
+
+@Composable
+fun TrackRow(
+    library: LibraryManager,
+    track: Track,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    onTap: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onEditLyrics: () -> Unit,
+    onOpenDSP: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onTap)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ArtworkImage(
+            library = library,
+            track = track,
+            cornerRadius = 8.dp,
+            modifier = Modifier.size(50.dp)
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = track.title,
+                    style = PulseTheme.ListTitleStyle,
+                    color = if (isActive) PulseTheme.Accent else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isActive && isPlaying) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = null,
+                        tint = PulseTheme.Accent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+            Text(
+                text = track.artist,
+                style = PulseTheme.ListSubtitleStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Text(
+            text = Track.formatDuration(track.durationSec),
+            style = PulseTheme.TechMonoStyle.copy(fontSize = 13.sp),
+            color = PulseTheme.SecondaryText
+        )
+
+        Box {
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "Меню",
+                    tint = Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = PulseTheme.ElevatedSurface
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Воспроизвести", color = Color.White, fontWeight = FontWeight.Medium) },
+                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = Color.White) },
+                    onClick = {
+                        menuExpanded = false
+                        onTap()
+                    }
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (track.isFavorite) "Убрать из избранного" else "В избранное",
+                            color = Color.White,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            null,
+                            tint = if (track.isFavorite) PulseTheme.Accent else Color.White
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onToggleFavorite()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Редактор .lrc", color = Color.White, fontWeight = FontWeight.Medium) },
+                    leadingIcon = { Icon(Icons.Rounded.Lyrics, null, tint = Color.White) },
+                    onClick = {
+                        menuExpanded = false
+                        onEditLyrics()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Настройки DSP", color = Color.White, fontWeight = FontWeight.Medium) },
+                    leadingIcon = { Icon(Icons.Rounded.Tune, null, tint = Color.White) },
+                    onClick = {
+                        menuExpanded = false
+                        onOpenDSP()
+                    }
+                )
+            }
+        }
+    }
+}

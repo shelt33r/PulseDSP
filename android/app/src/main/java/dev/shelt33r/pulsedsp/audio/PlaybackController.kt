@@ -1,0 +1,438 @@
+package dev.shelt33r.pulsedsp.audio
+
+import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import dev.shelt33r.pulsedsp.library.LibraryManager
+import dev.shelt33r.pulsedsp.library.Track
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+enum class RepeatMode(val rawValue: Int) {
+    OFF(0),
+    ALL(1),
+    ONE(2);
+
+    fun next(): RepeatMode = when (this) {
+        OFF -> ALL
+        ALL -> ONE
+        ONE -> OFF
+    }
+}
+
+data class AudioDiagnostics(
+    val hardwareSampleRate: Double = 48000.0,
+    val sourceSampleRate: Double = 44100.0,
+    val actualBufferMs: Double = 23.0,
+    val activeAudioApi: Int = 0, // 0 = AAudio, 1 = OpenSL ES
+    val audioSessionId: Int = 0
+)
+
+class PlaybackController(
+    private val context: Context,
+    private val library: LibraryManager,
+    private val sessionManager: AudioEffectSessionManager
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _dspSettings = MutableStateFlow(DSPSettings.load(context))
+    val dspSettings: StateFlow<DSPSettings> = _dspSettings.asStateFlow()
+
+    private val engine = NativeAudioEngine(
+        sessionId = sessionManager.audioSessionId,
+        useOpenSLES = _dspSettings.value.audioBackend == AudioBackendOption.COMPAT_OPENSL_ES
+    )
+
+    private val focusAndNoisy = AudioFocusAndNoisyManager(
+        context = context,
+        onPauseRequested = { pause() },
+        onResumeRequested = { play() }
+    )
+
+    private val _queue = MutableStateFlow<List<Track>>(emptyList())
+    val queue: StateFlow<List<Track>> = _queue.asStateFlow()
+
+    private val _currentIndex = MutableStateFlow(-1)
+    val currentIndex: StateFlow<Int> = _currentIndex.asStateFlow()
+
+    private val _currentTrack = MutableStateFlow<Track?>(null)
+    val currentTrack: StateFlow<Track?> = _currentTrack.asStateFlow()
+
+    private val _isPlaying = MutableStateFlow(false)
+    val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+    private val _currentTimeSec = MutableStateFlow(0.0)
+    val currentTimeSec: StateFlow<Double> = _currentTimeSec.asStateFlow()
+
+    private val _durationSec = MutableStateFlow(0.0)
+    val durationSec: StateFlow<Double> = _durationSec.asStateFlow()
+
+    private val _isShuffleEnabled = MutableStateFlow(false)
+    val isShuffleEnabled: StateFlow<Boolean> = _isShuffleEnabled.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(RepeatMode.OFF)
+    val repeatMode: StateFlow<RepeatMode> = _repeatMode.asStateFlow()
+
+    private val _diagnostics = MutableStateFlow(
+        AudioDiagnostics(audioSessionId = sessionManager.audioSessionId)
+    )
+    val diagnostics: StateFlow<AudioDiagnostics> = _diagnostics.asStateFlow()
+
+    private var originalQueueBeforeShuffle: List<Track> = emptyList()
+    var onMediaSessionStateChanged: (() -> Unit)? = null
+
+    init {
+        engine.onTrackFinished = { handleTrackFinished() }
+        engine.onError = { _ ->
+            _isPlaying.value = false
+            notifyMediaSession()
+        }
+        applyDspToEngine(_dspSettings.value)
+        refreshDiagnostics()
+    }
+
+    fun openAudioEffectSession() {
+        sessionManager.openSession()
+    }
+
+    fun closeAudioEffectSession() {
+        sessionManager.closeSession()
+    }
+
+    fun setAppInBackground(isBackground: Boolean) {
+        engine.setBackgroundMode(isBackground)
+        refreshDiagnostics()
+    }
+
+    fun samplePositionNow() {
+        _currentTimeSec.value = engine.currentPositionSeconds
+        val dur = engine.durationSeconds
+        if (dur > 0.0) {
+            _durationSec.value = dur
+        }
+    }
+
+    fun currentPositionMs(): Long = (engine.currentPositionSeconds * 1000.0).toLong().coerceAtLeast(0L)
+
+    fun currentDurationMs(): Long {
+        val dur = _durationSec.value
+        return if (dur > 0.0) (dur * 1000.0).toLong() else 0L
+    }
+
+    fun parseLrc(content: String): Array<NativeLrcLine> = engine.parseLrc(content)
+
+    fun refreshDiagnostics() {
+        _diagnostics.value = AudioDiagnostics(
+            hardwareSampleRate = engine.hardwareSampleRate,
+            sourceSampleRate = engine.sourceSampleRate,
+            actualBufferMs = engine.actualBufferMs,
+            activeAudioApi = engine.activeAudioApi,
+            audioSessionId = sessionManager.audioSessionId
+        )
+    }
+
+    fun playTrack(track: Track, inList: List<Track>, startShuffled: Boolean = false) {
+        val baseList = if (inList.isEmpty()) listOf(track) else inList
+        originalQueueBeforeShuffle = baseList
+
+        if (startShuffled) {
+            _isShuffleEnabled.value = true
+            val rest = baseList.filter { it.id != track.id }.shuffled()
+            _queue.value = listOf(track) + rest
+            _currentIndex.value = 0
+        } else if (_isShuffleEnabled.value) {
+            val rest = baseList.filter { it.id != track.id }.shuffled()
+            _queue.value = listOf(track) + rest
+            _currentIndex.value = 0
+        } else {
+            _queue.value = baseList
+            _currentIndex.value = baseList.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        }
+        loadAndPlayCurrent()
+    }
+
+    fun playExternalUri(uri: Uri, displayName: String? = null) {
+        val track = Track(
+            id = uri.toString(),
+            uriString = uri.toString(),
+            parentTreeUri = null,
+            fileName = displayName ?: uri.lastPathSegment ?: "Audio",
+            title = (displayName ?: uri.lastPathSegment ?: "Audio").substringBeforeLast('.'),
+            artist = LibraryManager.UNKNOWN_ARTIST,
+            album = LibraryManager.UNKNOWN_ALBUM,
+            discNumber = 1,
+            trackNumber = 0,
+            durationSec = 0.0,
+            formatLabel = (displayName ?: "").substringAfterLast('.', "PCM").uppercase(),
+            sampleRateHz = 44100,
+            fileSize = 0L,
+            dateAddedMs = System.currentTimeMillis(),
+            modifiedMs = System.currentTimeMillis(),
+            artworkFileName = null
+        )
+        playTrack(track, listOf(track), startShuffled = false)
+    }
+
+    fun jumpToQueueIndex(index: Int) {
+        val q = _queue.value
+        if (index !in q.indices) return
+        _currentIndex.value = index
+        loadAndPlayCurrent()
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val q = _queue.value.toMutableList()
+        if (fromIndex !in q.indices || toIndex !in q.indices || fromIndex == toIndex) return
+        val activeId = _currentTrack.value?.id
+        val item = q.removeAt(fromIndex)
+        q.add(toIndex, item)
+        _queue.value = q
+        if (activeId != null) {
+            _currentIndex.value = q.indexOfFirst { it.id == activeId }.coerceAtLeast(0)
+        }
+        notifyMediaSession()
+    }
+
+    fun togglePlayPause() {
+        if (_currentTrack.value == null) {
+            val first = library.tracks.value.firstOrNull() ?: return
+            playTrack(first, library.tracks.value)
+            return
+        }
+        if (_isPlaying.value) {
+            pause()
+        } else {
+            play()
+        }
+    }
+
+    fun play() {
+        if (_currentTrack.value == null) return
+        sessionManager.openSession()
+        focusAndNoisy.requestFocus()
+        focusAndNoisy.registerNoisyReceiver()
+        engine.play()
+        _isPlaying.value = true
+        notifyMediaSession()
+    }
+
+    fun pause() {
+        engine.pause()
+        _isPlaying.value = false
+        focusAndNoisy.unregisterNoisyReceiver()
+        notifyMediaSession()
+    }
+
+    fun stop() {
+        engine.stop()
+        _isPlaying.value = false
+        _currentTimeSec.value = 0.0
+        focusAndNoisy.unregisterNoisyReceiver()
+        focusAndNoisy.abandonFocus()
+        notifyMediaSession()
+    }
+
+    fun nextTrack() {
+        val q = _queue.value
+        if (q.isEmpty()) return
+        if (_repeatMode.value == RepeatMode.ONE) {
+            seekToSeconds(0.0)
+            return
+        }
+        val idx = _currentIndex.value
+        if (idx + 1 < q.size) {
+            _currentIndex.value = idx + 1
+            loadAndPlayCurrent()
+        } else if (_repeatMode.value == RepeatMode.ALL) {
+            _currentIndex.value = 0
+            loadAndPlayCurrent()
+        } else {
+            pause()
+            seekToSeconds(0.0)
+        }
+    }
+
+    fun previousTrack() {
+        val q = _queue.value
+        if (q.isEmpty()) return
+        if (engine.currentPositionSeconds > 3.0) {
+            seekToSeconds(0.0)
+            return
+        }
+        val idx = _currentIndex.value
+        if (idx - 1 >= 0) {
+            _currentIndex.value = idx - 1
+            loadAndPlayCurrent()
+        } else if (_repeatMode.value == RepeatMode.ALL) {
+            _currentIndex.value = q.size - 1
+            loadAndPlayCurrent()
+        } else {
+            seekToSeconds(0.0)
+        }
+    }
+
+    fun seekToSeconds(seconds: Double) {
+        val dur = _durationSec.value
+        val clamped = if (dur > 0.0) seconds.coerceIn(0.0, dur) else seconds.coerceAtLeast(0.0)
+        engine.seekToSeconds(clamped)
+        _currentTimeSec.value = clamped
+        notifyMediaSession()
+    }
+
+    fun toggleShuffle() {
+        val nextShuffle = !_isShuffleEnabled.value
+        _isShuffleEnabled.value = nextShuffle
+        val active = _currentTrack.value ?: run {
+            notifyMediaSession()
+            return
+        }
+
+        if (nextShuffle) {
+            if (originalQueueBeforeShuffle.isEmpty()) {
+                originalQueueBeforeShuffle = _queue.value
+            }
+            val rest = originalQueueBeforeShuffle.filter { it.id != active.id }.shuffled()
+            _queue.value = listOf(active) + rest
+            _currentIndex.value = 0
+        } else if (originalQueueBeforeShuffle.isNotEmpty()) {
+            _queue.value = originalQueueBeforeShuffle
+            _currentIndex.value = originalQueueBeforeShuffle.indexOfFirst { it.id == active.id }.coerceAtLeast(0)
+        }
+        notifyMediaSession()
+    }
+
+    fun cycleRepeatMode() {
+        _repeatMode.value = _repeatMode.value.next()
+        notifyMediaSession()
+    }
+
+    fun setRepeatMode(mode: RepeatMode) {
+        _repeatMode.value = mode
+        notifyMediaSession()
+    }
+
+    fun setShuffleEnabled(enabled: Boolean) {
+        if (_isShuffleEnabled.value != enabled) {
+            toggleShuffle()
+        }
+    }
+
+    fun updateDspSettings(transform: (DSPSettings) -> DSPSettings) {
+        val prev = _dspSettings.value
+        val next = transform(prev)
+        if (prev == next) return
+        _dspSettings.value = next
+        next.save(context)
+
+        if (prev.audioBackend != next.audioBackend) {
+            engine.setAudioBackend(next.audioBackend == AudioBackendOption.COMPAT_OPENSL_ES)
+        }
+        applyDspToEngine(next)
+        refreshDiagnostics()
+        if (prev.speed != next.speed) {
+            notifyMediaSession()
+        }
+    }
+
+    private fun applyDspToEngine(s: DSPSettings) {
+        engine.setSpeed(s.speed)
+        engine.setCompressorPreset(s.compressorPreset.rawValue)
+        engine.setCompressorBypass(s.compressorBypass)
+        engine.setCompressorOutputDb(s.compressorOutputDb)
+        engine.setEqBypass(s.eqBypass)
+        s.eqBands.forEachIndexed { idx, gain ->
+            engine.setEqBand(idx, gain)
+        }
+        engine.setLimiterEnabled(s.limiterEnabled)
+    }
+
+    private fun handleTrackFinished() {
+        val q = _queue.value
+        if (q.isEmpty()) return
+        if (_repeatMode.value == RepeatMode.ONE) {
+            seekToSeconds(0.0)
+            play()
+            return
+        }
+        val idx = _currentIndex.value
+        if (idx + 1 < q.size) {
+            _currentIndex.value = idx + 1
+            loadAndPlayCurrent()
+        } else if (_repeatMode.value == RepeatMode.ALL) {
+            _currentIndex.value = 0
+            loadAndPlayCurrent()
+        } else {
+            _isPlaying.value = false
+            focusAndNoisy.unregisterNoisyReceiver()
+            notifyMediaSession()
+        }
+    }
+
+    private fun loadAndPlayCurrent() {
+        val q = _queue.value
+        val idx = _currentIndex.value
+        if (idx !in q.indices) return
+        val track = q[idx]
+
+        _currentTrack.value = track
+        _currentTimeSec.value = 0.0
+        _durationSec.value = track.durationSec
+
+        val uri = Uri.parse(track.uriString)
+        val pfd: ParcelFileDescriptor? = try {
+            context.contentResolver.openFileDescriptor(uri, "r")
+        } catch (_: Throwable) {
+            null
+        }
+
+        if (pfd == null) {
+            _isPlaying.value = false
+            notifyMediaSession()
+            return
+        }
+
+        sessionManager.openSession()
+        focusAndNoisy.requestFocus()
+        focusAndNoisy.registerNoisyReceiver()
+
+        val fd = pfd.detachFd()
+        val ok = engine.loadFd(fd, 0L, -1L, autoPlay = true)
+        if (ok) {
+            _isPlaying.value = true
+            library.recordPlay(track)
+            notifyMediaSession()
+
+            // One-shot metadata/duration sync after decoder opens headers (no recurring timer)
+            scope.launch {
+                delay(180)
+                val dur = engine.durationSeconds
+                if (dur > 0.0) {
+                    _durationSec.value = dur
+                }
+                refreshDiagnostics()
+                notifyMediaSession()
+            }
+        } else {
+            _isPlaying.value = false
+            notifyMediaSession()
+        }
+    }
+
+    private fun notifyMediaSession() {
+        onMediaSessionStateChanged?.invoke()
+    }
+
+    fun release() {
+        onMediaSessionStateChanged = null
+        focusAndNoisy.unregisterNoisyReceiver()
+        focusAndNoisy.abandonFocus()
+        sessionManager.closeSession()
+        engine.destroy()
+    }
+}
