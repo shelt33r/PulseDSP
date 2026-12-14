@@ -134,8 +134,8 @@ fun RootScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(PulseTheme.Background)
-            .statusBarsPadding()
     ) {
+      Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
         // Main Tab / Collection Content
         if (selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE) {
             val collectionTitle = if (activeCollection == LibraryCollection.ON_DEVICE) "На этом устройстве" else "Избранное"
@@ -192,6 +192,7 @@ fun RootScreen(
             }
         }
 
+      }
         // Floating MiniPlayer + Capsule Tab Bar (Screenshots 1 & 7)
         Column(
             modifier = Modifier

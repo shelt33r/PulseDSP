@@ -184,7 +184,11 @@ fun FullPlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
+            .padding(top = 8.dp)
             .offset { IntOffset(0, playerDragOffsetY.value.roundToInt()) }
+            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+            .background(Color(0xFF101014))
     ) {
         StaticBlurredBackdrop(
             library = library,
@@ -195,7 +199,6 @@ fun FullPlayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
             // Top bar with mode-aware vertical swipe-down gesture & 40dp close button
@@ -250,41 +253,29 @@ fun FullPlayerScreen(
                             }
                         )
                     }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Spacer(modifier = Modifier.size(48.dp))
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // iOS-style grabber pill: tap or swipe down to collapse the player
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(width = 72.dp, height = 28.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .width(38.dp)
+                            .height(5.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Свернуть",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
+                            .background(Color.White.copy(alpha = 0.3f))
+                    )
                 }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                Box(
-                    modifier = Modifier
-                        .width(42.dp)
-                        .height(5.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.35f))
-                )
 
                 Spacer(modifier = Modifier.weight(1f))
 
