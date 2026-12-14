@@ -1,8 +1,10 @@
 package dev.shelt33r.pulsedsp.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,12 +12,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Lyrics
@@ -23,10 +28,12 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.shelt33r.pulsedsp.library.LibraryManager
+import dev.shelt33r.pulsedsp.library.ScanProgress
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.ui.theme.ArtworkBackdropCache
 import dev.shelt33r.pulsedsp.ui.theme.BackdropResult
@@ -271,6 +279,105 @@ fun TrackRow(
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun ScanProgressCard(
+    progress: ScanProgress,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = Color(0xFFFF2D55)
+    val targetFraction = if (progress.totalCount > 0) {
+        (progress.processedCount.toFloat() / progress.totalCount.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        label = "scanProgressFraction"
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(PulseTheme.CardSurface.copy(alpha = 0.94f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (progress.isScanning) {
+                CircularProgressIndicator(
+                    color = accent,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = Color(0xFF4ADE80),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = progress.stageTitle,
+                    style = PulseTheme.TechMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (progress.currentFileName.isNotEmpty()) {
+                    Text(
+                        text = progress.currentFileName,
+                        fontSize = 12.sp,
+                        color = PulseTheme.SecondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (progress.isScanning) {
+                IconButton(onClick = onCancel, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Отменить сканирование",
+                        tint = PulseTheme.SecondaryText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        if (progress.totalCount > 0) {
+            LinearProgressIndicator(
+                progress = { animatedFraction },
+                color = accent,
+                trackColor = Color.White.copy(alpha = 0.10f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+            )
+        } else {
+            LinearProgressIndicator(
+                color = accent,
+                trackColor = Color.White.copy(alpha = 0.10f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+            )
         }
     }
 }

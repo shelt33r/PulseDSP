@@ -1,5 +1,10 @@
 package dev.shelt33r.pulsedsp.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -52,6 +57,7 @@ import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.library.TrackSortOrder
+import dev.shelt33r.pulsedsp.ui.components.ScanProgressCard
 import dev.shelt33r.pulsedsp.ui.components.TrackRow
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
@@ -67,6 +73,7 @@ fun LibraryScreen(
     onOpenDSP: () -> Unit
 ) {
     val tracks by library.tracks.collectAsState()
+    val scanProgress by library.scanProgress.collectAsState()
     val sortOrder by library.sortOrder.collectAsState()
     val currentTrack by playback.currentTrack.collectAsState()
     val isPlaying by playback.isPlaying.collectAsState()
@@ -145,6 +152,22 @@ fun LibraryScreen(
                         modifier = Modifier
                             .size(18.dp)
                             .clickable { searchQuery = "" }
+                    )
+                }
+            }
+        }
+
+        item {
+            AnimatedVisibility(
+                visible = scanProgress != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                scanProgress?.let { progress ->
+                    ScanProgressCard(
+                        progress = progress,
+                        onCancel = { library.cancelScan() },
+                        modifier = Modifier.padding(bottom = 14.dp)
                     )
                 }
             }

@@ -1,5 +1,10 @@
 package dev.shelt33r.pulsedsp.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +62,7 @@ import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
+import dev.shelt33r.pulsedsp.ui.components.ScanProgressCard
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
 @Composable
@@ -70,6 +76,7 @@ fun HomeScreen(
     onOpenAllTracks: () -> Unit
 ) {
     val tracks by library.tracks.collectAsState()
+    val scanProgress by library.scanProgress.collectAsState()
     val dailyMix = library.dailyMixTracks(tracks)
     val topArtist = library.topArtistMix(tracks)
     val recent = library.recentlyAddedTracks(tracks).take(6)
@@ -184,7 +191,22 @@ fun HomeScreen(
                 }
             }
 
-        if (tracks.isEmpty()) {
+            item {
+                AnimatedVisibility(
+                    visible = scanProgress != null,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    scanProgress?.let { progress ->
+                        ScanProgressCard(
+                            progress = progress,
+                            onCancel = { library.cancelScan() }
+                        )
+                    }
+                }
+            }
+
+            if (tracks.isEmpty()) {
             item {
                 EmptyLibraryCard(
                     onPickFolder = onOpenFolderPicker,
