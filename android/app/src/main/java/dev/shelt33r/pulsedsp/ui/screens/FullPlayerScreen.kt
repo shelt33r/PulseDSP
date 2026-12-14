@@ -1275,7 +1275,7 @@ private fun AudioOutputRouteDialog(onDismiss: () -> Unit) {
                 val isBluetooth = route.deviceType == MediaRouter.RouteInfo.DEVICE_TYPE_BLUETOOTH
                 val icon = when {
                     isBluetooth -> Icons.Rounded.BluetoothAudio
-                    route.isDefault -> Icons.Rounded.PhoneAndroid
+                    route == mediaRouter.defaultRoute -> Icons.Rounded.PhoneAndroid
                     else -> Icons.Rounded.Speaker
                 }
 
