@@ -20,20 +20,11 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 24) {
                 // Header
                 HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color(red: 40/255, green: 20/255, blue: 60/255), PulseTheme.accent.opacity(0.75)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                        Image(systemName: "waveform")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(.white)
-                    }
-                    .frame(width: 30, height: 30)
+                    Image("AppLogo")
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 30, height: 30)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                     Text("Главная")
                         .font(.system(size: 30, weight: .bold))

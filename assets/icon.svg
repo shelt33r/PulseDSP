@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="halo" cx="50%" cy="49%" r="50%">
+      <stop offset="0" stop-color="#6C57FF" stop-opacity="0.32"/>
+      <stop offset="0.35" stop-color="#6C57FF" stop-opacity="0.18"/>
+      <stop offset="0.62" stop-color="#6C57FF" stop-opacity="0.075"/>
+      <stop offset="0.82" stop-color="#6C57FF" stop-opacity="0.022"/>
+      <stop offset="1" stop-color="#6C57FF" stop-opacity="0"/>
+    </radialGradient>
+    
+    <linearGradient id="barGrad" gradientUnits="userSpaceOnUse" x1="123" y1="0" x2="901" y2="0">
+      <stop offset="0" stop-color="#C6A9FF"/>
+      <stop offset="0.42" stop-color="#7C5CFF"/>
+      <stop offset="1" stop-color="#23D9FF"/>
+    </linearGradient>
+    <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="0" y1="238.1" x2="0" y2="785.9">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.26"/>
+      <stop offset="0.30" stop-color="#fff" stop-opacity="0.06"/>
+      <stop offset="0.62" stop-color="#000" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0.24"/>
+    </linearGradient>
+  </defs>
+
+  <!-- фон: края ровно #07070B, чтобы совпасть с фоном иконки в CI -->
+  <rect width="1024" height="1024" fill="#07070B"/>
+  <circle cx="512" cy="500" r="600" fill="url(#halo)"/>
+
+  <g>
+        <rect x="123" y="495.5" width="64" height="171.6" rx="32" fill="url(#barGrad)"/>
+        <rect x="225" y="416.3" width="64" height="323.4" rx="32" fill="url(#barGrad)"/>
+        <rect x="327" y="455.9" width="64" height="250.8" rx="32" fill="url(#barGrad)"/>
+        <rect x="429" y="238.1" width="64" height="547.8" rx="32" fill="url(#barGrad)"/>
+        <rect x="531" y="363.5" width="64" height="402.6" rx="32" fill="url(#barGrad)"/>
+        <rect x="633" y="304.1" width="64" height="415.8" rx="32" fill="url(#barGrad)"/>
+        <rect x="735" y="449.3" width="64" height="264" rx="32" fill="url(#barGrad)"/>
+        <rect x="837" y="502.1" width="64" height="151.8" rx="32" fill="url(#barGrad)"/>
+        <rect x="123" y="495.5" width="64" height="171.6" rx="32" fill="url(#sheen)"/>
+        <rect x="225" y="416.3" width="64" height="323.4" rx="32" fill="url(#sheen)"/>
+        <rect x="327" y="455.9" width="64" height="250.8" rx="32" fill="url(#sheen)"/>
+        <rect x="429" y="238.1" width="64" height="547.8" rx="32" fill="url(#sheen)"/>
+        <rect x="531" y="363.5" width="64" height="402.6" rx="32" fill="url(#sheen)"/>
+        <rect x="633" y="304.1" width="64" height="415.8" rx="32" fill="url(#sheen)"/>
+        <rect x="735" y="449.3" width="64" height="264" rx="32" fill="url(#sheen)"/>
+        <rect x="837" y="502.1" width="64" height="151.8" rx="32" fill="url(#sheen)"/>
+      </g>
+</svg>
