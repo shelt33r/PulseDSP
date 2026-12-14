@@ -457,9 +457,9 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                                               !_eofReached.load(std::memory_order_relaxed) &&
                                               (_pipeline.ringBuffer().availableRead() < kLowWatermarkFrames);
                     if (!needMoreData) {
-                        __unsafe_unretained PulseAudioEngine *engine = self;
-                        _cmdCV.wait_for(lock, std::chrono::milliseconds(250), [engine]() {
-                            return engine->_hasPendingCmd;
+                        bool *hasPendingPtr = &_hasPendingCmd;
+                        _cmdCV.wait_for(lock, std::chrono::milliseconds(250), [hasPendingPtr]() {
+                            return *hasPendingPtr;
                         });
                         if (_hasPendingCmd) {
                             cmd = _pendingCmd;
