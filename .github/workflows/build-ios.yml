@@ -2,6 +2,15 @@ name: Build iOS IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Optional release CFBundleShortVersionString (e.g. 1.0.0). Leave empty for auto CI version.'
+        required: false
+        default: ''
+      build_number:
+        description: 'Optional release CFBundleVersion (integer). Leave empty for GITHUB_RUN_NUMBER.'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -29,7 +38,13 @@ jobs:
           xcodegen generate
 
       - name: Build unsigned iOS .app
+        env:
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_BUILD_NUMBER: ${{ github.event.inputs.build_number }}
         run: |
+          BUILD_NUMBER="${INPUT_BUILD_NUMBER:-$GITHUB_RUN_NUMBER}"
+          VERSION_NAME="${INPUT_VERSION_NAME:-1.0.$GITHUB_RUN_NUMBER}"
+          echo "Building PulseDSP iOS version $VERSION_NAME ($BUILD_NUMBER)"
           xcodebuild \
             -project ios/PulseDSP.xcodeproj \
             -scheme PulseDSP \
@@ -37,6 +52,8 @@ jobs:
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
             -derivedDataPath build/DerivedData \
+            MARKETING_VERSION="$VERSION_NAME" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \

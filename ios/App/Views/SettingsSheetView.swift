@@ -65,7 +65,7 @@ struct SettingsSheetView: View {
                 }
 
                 Section("О приложении") {
-                    infoRow("Версия", "PulseDSP 1.0")
+                    infoRow("Версия", appVersionLabel)
                     infoRow("Bundle ID", "dev.shelt33r.PulseDSP")
                 }
             }
@@ -80,6 +80,12 @@ struct SettingsSheetView: View {
                 }
             }
         }
+    }
+
+    private var appVersionLabel: String {
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "PulseDSP \(short) (\(build))"
     }
 
     private var auv3Label: String {

@@ -33,6 +33,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.shelt33r.PulseDSP
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/PulseDSP.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: PlatformAudio/PulseDSP-Bridging-Header.h
