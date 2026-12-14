@@ -13,8 +13,18 @@ android {
         applicationId = "dev.shelt33r.pulsedsp"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+
+        val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        val ciShortSha = System.getenv("GITHUB_SHA")?.take(7)
+        val envVersionCode = System.getenv("PULSEDSP_VERSION_CODE")?.toIntOrNull()
+        val envVersionName = System.getenv("PULSEDSP_VERSION_NAME")?.takeIf { it.isNotBlank() }
+
+        versionCode = envVersionCode ?: ciRunNumber ?: 1
+        versionName = envVersionName ?: when {
+            ciRunNumber != null && ciShortSha != null -> "1.0.$ciRunNumber-$ciShortSha"
+            ciRunNumber != null -> "1.0.$ciRunNumber"
+            else -> "1.0.0-local"
+        }
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

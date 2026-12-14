@@ -180,7 +180,7 @@ fun SettingsSheet(
             }
 
             SettingsCard(title = "О приложении") {
-                InfoRow("Версия", "PulseDSP ${BuildConfig.VERSION_NAME}")
+                InfoRow("Версия", "PulseDSP ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
                 InfoRow("Application ID", BuildConfig.APPLICATION_ID)
             }

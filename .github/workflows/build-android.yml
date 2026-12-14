@@ -12,6 +12,15 @@ on:
       - 'android/**'
       - '.github/workflows/build-android.yml'
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Optional release versionName (e.g. 1.0.0). Leave empty for auto CI version.'
+        required: false
+        default: ''
+      version_code:
+        description: 'Optional release versionCode (integer). Leave empty for GITHUB_RUN_NUMBER.'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -72,6 +81,9 @@ jobs:
           echo "PULSEDSP_KEY_PASSWORD=android" >> "$GITHUB_ENV"
 
       - name: Build PulseDSP.apk (arm64-v8a + armeabi-v7a)
+        env:
+          PULSEDSP_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          PULSEDSP_VERSION_CODE: ${{ github.event.inputs.version_code }}
         run: |
           gradle -p android assembleRelease --stacktrace
 
