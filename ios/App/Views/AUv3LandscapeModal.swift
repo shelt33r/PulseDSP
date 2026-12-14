@@ -9,8 +9,10 @@ struct AUv3LandscapeModal: UIViewControllerRepresentable {
         OrientationLock.shared.isLandscape = true
         let vc = AUv3HostViewController(audioUnit: audioUnit)
         vc.onDismissRequested = {
-            OrientationLock.shared.isLandscape = false
-            onDismiss()
+            MainActor.assumeIsolated {
+                OrientationLock.shared.isLandscape = false
+                onDismiss()
+            }
         }
         return vc
     }

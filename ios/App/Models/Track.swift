@@ -1,6 +1,6 @@
 import Foundation
 
-enum TrackSortOrder: String, CaseIterable, Identifiable, Codable {
+enum TrackSortOrder: String, CaseIterable, Identifiable, Codable, Sendable {
     case trackNumber = "trackNumber"
     case dateAdded = "dateAdded"
     case title = "title"
@@ -20,7 +20,7 @@ enum TrackSortOrder: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-struct Track: Identifiable, Codable, Equatable, Hashable {
+struct Track: Identifiable, Codable, Equatable, Hashable, Sendable {
     let id: String              // Relative path inside Documents/
     let fileName: String
     let title: String

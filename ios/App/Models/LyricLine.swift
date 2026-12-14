@@ -1,6 +1,6 @@
 import Foundation
 
-struct LyricLine: Identifiable, Equatable, Hashable {
+struct LyricLine: Identifiable, Equatable, Hashable, Sendable {
     let id = UUID()
     var timeMs: Int?   // nil for plain/unsynced lines
     var text: String
@@ -20,7 +20,7 @@ struct LyricLine: Identifiable, Equatable, Hashable {
     }
 }
 
-enum LyricsState: Equatable {
+enum LyricsState: Equatable, Sendable {
     case idle
     case loading
     case synced([LyricLine])

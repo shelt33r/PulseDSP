@@ -4,7 +4,7 @@ import CoreImage.CIFilterBuiltins
 
 /// Generates and caches a low-resolution static blurred artwork image with a dark vignette
 /// once per track on a background queue, ensuring zero ongoing GPU cost during playback.
-final class ArtworkBackdropCache {
+final class ArtworkBackdropCache: @unchecked Sendable {
     static let shared = ArtworkBackdropCache()
 
     private let cache = NSCache<NSString, UIImage>()

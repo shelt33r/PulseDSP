@@ -262,7 +262,8 @@ final class PlaybackController: ObservableObject {
             try engine.load(track.fileURL, startPlaying: true)
             isPlaying = true
             library?.recordPlay(for: track)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 150_000_000)
                 guard let self = self else { return }
                 if self.engine.durationSeconds > 0 {
                     self.duration = self.engine.durationSeconds

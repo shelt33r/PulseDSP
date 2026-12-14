@@ -1,6 +1,6 @@
 import Foundation
 
-enum CompressorModeOption: Int, Codable, CaseIterable, Identifiable {
+enum CompressorModeOption: Int, Codable, CaseIterable, Identifiable, Sendable {
     case builtIn = 0
     case auv3 = 1
 
@@ -14,7 +14,7 @@ enum CompressorModeOption: Int, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum BuiltInCompressorPreset: Int, Codable, CaseIterable, Identifiable {
+enum BuiltInCompressorPreset: Int, Codable, CaseIterable, Identifiable, Sendable {
     case roughRiderPunch = 0
     case warmGlue = 1
     case vocalPress = 2
@@ -32,7 +32,7 @@ enum BuiltInCompressorPreset: Int, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct DSPSettings: Codable, Equatable {
+struct DSPSettings: Codable, Equatable, Sendable {
     var speed: Float = 1.00
     var compressorMode: CompressorModeOption = .auv3
     var compressorPreset: BuiltInCompressorPreset = .roughRiderPunch

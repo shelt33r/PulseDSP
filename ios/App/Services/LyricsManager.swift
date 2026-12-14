@@ -136,7 +136,7 @@ final class LyricsManager: ObservableObject {
 
     // MARK: - Embedded Metadata Lyrics
 
-    private static func extractEmbeddedLyrics(from url: URL) async -> String? {
+    private nonisolated static func extractEmbeddedLyrics(from url: URL) async -> String? {
         let asset = AVURLAsset(url: url)
         guard let formats = try? await asset.load(.availableMetadataFormats) else { return nil }
         for fmt in formats {
@@ -160,7 +160,7 @@ final class LyricsManager: ObservableObject {
         let plainLyrics: String?
     }
 
-    private static func fetchFromLRCLIB(track: Track) async -> (synced: String?, plain: String?)? {
+    private nonisolated static func fetchFromLRCLIB(track: Track) async -> (synced: String?, plain: String?)? {
         let artistQuery = track.artist == "Неизвестный исполнитель" ? "" : track.artist
         var comps = URLComponents(string: "https://lrclib.net/api/get")
         comps?.queryItems = [
@@ -196,7 +196,7 @@ final class LyricsManager: ObservableObject {
         return nil
     }
 
-    private static func requestLRCLIB(url: URL) async -> (synced: String?, plain: String?)? {
+    private nonisolated static func requestLRCLIB(url: URL) async -> (synced: String?, plain: String?)? {
         var req = URLRequest(url: url, timeoutInterval: 8.0)
         req.setValue("PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -212,7 +212,7 @@ final class LyricsManager: ObservableObject {
 
     // MARK: - Genius Public Fallback
 
-    private static func fetchFromGenius(track: Track) async -> String? {
+    private nonisolated static func fetchFromGenius(track: Track) async -> String? {
         let artist = track.artist == "Неизвестный исполнитель" ? "" : track.artist
         let query = artist.isEmpty ? track.title : "\(artist) \(track.title)"
         var comps = URLComponents(string: "https://genius.com/api/search/multi")
@@ -260,7 +260,7 @@ final class LyricsManager: ObservableObject {
         return extractLyricsFromGeniusHTML(html)
     }
 
-    private static func extractLyricsFromGeniusHTML(_ html: String) -> String? {
+    private nonisolated static func extractLyricsFromGeniusHTML(_ html: String) -> String? {
         let marker = "data-lyrics-container=\"true\""
         var chunks: [String] = []
         var searchStart = html.startIndex

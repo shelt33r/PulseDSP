@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 
+@MainActor
 final class OrientationLock {
     static let shared = OrientationLock()
     var isLandscape: Bool = false
