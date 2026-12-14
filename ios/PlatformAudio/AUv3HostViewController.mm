@@ -21,10 +21,6 @@
     return UIInterfaceOrientationMaskLandscape;
 }
 
-- (BOOL)shouldAutorotate {
-    return YES;
-}
-
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation {
     return UIInterfaceOrientationLandscapeRight;
 }
@@ -39,10 +35,10 @@
 
     [self setupCloseButton];
 
-    __weak typeof(self) weakSelf = self;
+    __weak AUv3HostViewController *weakSelf = self;
     [self.audioUnit requestViewControllerWithCompletionHandler:^(UIViewController * _Nullable viewController) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
+            __strong AUv3HostViewController *strongSelf = weakSelf;
             if (!strongSelf) return;
 
             if (viewController) {
