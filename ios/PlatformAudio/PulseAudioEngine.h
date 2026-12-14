@@ -5,8 +5,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(NSInteger, PulseCompressorMode) {
-    PulseCompressorModeBuiltIn = 0,
-    PulseCompressorModeAUv3 = 1
+    PulseCompressorModeBuiltIn NS_SWIFT_NAME(builtIn) = 0,
+    PulseCompressorModeAUv3 NS_SWIFT_NAME(auv3) = 1
 };
 
 typedef NS_ENUM(NSInteger, PulseAUv3Status) {

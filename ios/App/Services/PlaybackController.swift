@@ -287,7 +287,8 @@ final class PlaybackController: ObservableObject {
 
     func applyDSPSettings() {
         engine.setSpeed(dspSettings.speed)
-        engine.setCompressorMode(PulseCompressorMode(rawValue: dspSettings.compressorMode.rawValue) ?? .auv3)
+        let mode: PulseCompressorMode = (dspSettings.compressorMode == .auv3) ? .auv3 : .builtIn
+        engine.setCompressorMode(mode)
         engine.setCompressorPreset(dspSettings.compressorPreset.rawValue)
         engine.setCompressorThresholdDb(
             dspSettings.compressorThresholdDb,
