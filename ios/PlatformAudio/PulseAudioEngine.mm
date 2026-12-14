@@ -6,6 +6,7 @@
 #import <atomic>
 #import <cmath>
 #import <condition_variable>
+#import <cstddef>
 #import <cstring>
 #import <mutex>
 #import <thread>
@@ -90,6 +91,7 @@ struct DecoderCommand {
 - (OSStatus)renderFrames:(UInt32)inNumberFrames
               timeStamp:(const AudioTimeStamp *)inTimeStamp
                  ioData:(AudioBufferList *)ioData;
+- (void)decoderThreadMain;
 
 @end
 
@@ -351,7 +353,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     const bool wantAUv3 = (_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3);
     const bool useAUv3 = wantAUv3 &&
                          _auv3Ready.load(std::memory_order_acquire) &&
-                         (_auv3RenderBlock != nullptr) &&
+                         (_auv3RenderBlock != nil) &&
                          !_pipeline.compressorBypass();
 
     if (useAUv3) {
@@ -364,14 +366,20 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         float *inL = _rtLeft.data();
         float *inR = _rtRight.data();
 
-        AudioBufferList auOutList{};
-        auOutList.mNumberBuffers = 2;
-        auOutList.mBuffers[0].mNumberChannels = 1;
-        auOutList.mBuffers[0].mDataByteSize = frames * sizeof(float);
-        auOutList.mBuffers[0].mData = outL;
-        auOutList.mBuffers[1].mNumberChannels = 1;
-        auOutList.mBuffers[1].mDataByteSize = frames * sizeof(float);
-        auOutList.mBuffers[1].mData = outR;
+        struct StereoAudioBufferList {
+            UInt32 mNumberBuffers;
+            AudioBuffer mBuffers[2];
+        };
+        static_assert(offsetof(StereoAudioBufferList, mBuffers) == offsetof(AudioBufferList, mBuffers),
+                      "StereoAudioBufferList layout must match AudioBufferList");
+        StereoAudioBufferList stereoOut{};
+        stereoOut.mNumberBuffers = 2;
+        stereoOut.mBuffers[0].mNumberChannels = 1;
+        stereoOut.mBuffers[0].mDataByteSize = frames * sizeof(float);
+        stereoOut.mBuffers[0].mData = outL;
+        stereoOut.mBuffers[1].mNumberChannels = 1;
+        stereoOut.mBuffers[1].mDataByteSize = frames * sizeof(float);
+        stereoOut.mBuffers[1].mData = outR;
 
         AURenderPullInputBlock pullBlock = ^OSStatus(AudioUnitRenderActionFlags *actionFlags,
                                                      const AudioTimeStamp *timestamp,
@@ -393,7 +401,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         };
 
         AudioUnitRenderActionFlags flags = 0;
-        OSStatus auErr = _auv3RenderBlock(&flags, inTimeStamp, frames, 0, &auOutList, pullBlock);
+        OSStatus auErr = _auv3RenderBlock(&flags, inTimeStamp, frames, 0, reinterpret_cast<AudioBufferList *>(&stereoOut), pullBlock);
         if (auErr == noErr) {
             // Re-interleave AUv3 output back to _rtInterleaved
             for (UInt32 i = 0; i < frames; ++i) {
@@ -421,10 +429,19 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 #pragma mark - Background Decoder Thread (ExtAudioFile)
 
 - (void)startDecoderThread {
-    _decoderThread = std::thread([this]() {
-        std::vector<float> decodeScratch(kDecodeChunkFrames * 2, 0.0f);
+    __unsafe_unretained PulseAudioEngine *engine = self;
+    _decoderThread = std::thread([engine]() {
+        @autoreleasepool {
+            [engine decoderThreadMain];
+        }
+    });
+}
 
-        while (true) {
+- (void)decoderThreadMain {
+    std::vector<float> decodeScratch(kDecodeChunkFrames * 2, 0.0f);
+
+    while (true) {
+        @autoreleasepool {
             DecoderCommand cmd;
             bool gotCmd = false;
 
@@ -440,8 +457,9 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                                               !_eofReached.load(std::memory_order_relaxed) &&
                                               (_pipeline.ringBuffer().availableRead() < kLowWatermarkFrames);
                     if (!needMoreData) {
-                        _cmdCV.wait_for(lock, std::chrono::milliseconds(250), [this]() {
-                            return _hasPendingCmd;
+                        __unsafe_unretained PulseAudioEngine *engine = self;
+                        _cmdCV.wait_for(lock, std::chrono::milliseconds(250), [engine]() {
+                            return engine->_hasPendingCmd;
                         });
                         if (_hasPendingCmd) {
                             cmd = _pendingCmd;
@@ -579,7 +597,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                 });
             }
         }
-    });
+    }
 }
 
 - (void)refillRingBufferWithScratch:(std::vector<float> &)scratch targetFrames:(size_t)targetFrames {
@@ -782,7 +800,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
     AudioComponentDescription targetDesc = found.audioComponentDescription;
     [AUAudioUnit instantiateWithComponentDescription:targetDesc
-                                             options:kAudioUnitInstantiation_LoadInProcess
+                                             options:kAudioComponentInstantiation_LoadOutOfProcess
                                    completionHandler:^(AUAudioUnit * _Nullable audioUnit, NSError * _Nullable error) {
         if (error || !audioUnit) {
             dispatch_async(dispatch_get_main_queue(), ^{
