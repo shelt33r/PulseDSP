@@ -1,18 +1,6 @@
 name: Build iOS IPA
 
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'CoreDSP/**'
-      - 'ios/**'
-      - '.github/workflows/build-ios.yml'
-  pull_request:
-    branches: [ main ]
-    paths:
-      - 'CoreDSP/**'
-      - 'ios/**'
-      - '.github/workflows/build-ios.yml'
   workflow_dispatch:
 
 jobs:

@@ -22,8 +22,8 @@ PulseDSP/
 
 ## Облачная сборка `.ipa` (без Mac)
 
-1. Отправьте изменения в ветку `main` (`git push origin main`).
-2. Откройте вкладку **Actions** в репозитории GitHub — workflow **Build iOS IPA** прогонит C++17 тесты `CoreDSP`, сгенерирует `.xcodeproj` через `xcodegen` и соберёт `PulseDSP.ipa` (артефакт `PulseDSP-ipa`).
+1. Откройте вкладку **Actions** в репозитории GitHub -> выберите **Build iOS IPA** и нажмите **Run workflow** (сборка запускается только вручную).
+2. Workflow прогонит C++17 тесты `CoreDSP`, сгенерирует `.xcodeproj` через `xcodegen` и соберёт `PulseDSP.ipa` (артефакт `PulseDSP-ipa`).
 3. Подпишите и установите `.ipa` через AltStore / SideStore / GBox.
 
 ## Локальный запуск C++ тестов (macOS / Linux)
