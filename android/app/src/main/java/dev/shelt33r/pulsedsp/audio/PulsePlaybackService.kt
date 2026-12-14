@@ -4,10 +4,12 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import dev.shelt33r.pulsedsp.MainActivity
 import dev.shelt33r.pulsedsp.PulseDSPApplication
+import dev.shelt33r.pulsedsp.R
 
 @OptIn(UnstableApi::class)
 class PulsePlaybackService : MediaSessionService() {
@@ -34,6 +36,11 @@ class PulsePlaybackService : MediaSessionService() {
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
+        val notificationProvider = DefaultMediaNotificationProvider(this).apply {
+            setSmallIcon(R.drawable.ic_stat_pulsedsp)
+        }
+        setMediaNotificationProvider(notificationProvider)
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
