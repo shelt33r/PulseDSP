@@ -6,6 +6,8 @@ namespace pulsedsp {
 
 namespace {
 constexpr float kEpsilon = 1e-9f;
+constexpr float kSidechainHpfHz = 110.0f;
+constexpr double kPi = 3.14159265358979323846;
 
 inline float linToDb(float x) noexcept {
     return 20.0f * std::log10(std::max(x, kEpsilon));
@@ -24,15 +26,15 @@ Compressor::Compressor() noexcept {
 Compressor::Params Compressor::paramsForPreset(CompressorPreset preset) noexcept {
     switch (preset) {
         case CompressorPreset::RoughRiderPunch:
-            return {-22.0f, 6.5f, 4.0f, 65.0f, 4.0f, 5.0f, 0.25f};
+            return {-16.0f, 4.0f, 10.0f, 85.0f, 5.0f, 2.5f, 0.20f, 0.85f};
         case CompressorPreset::WarmGlue:
-            return {-16.0f, 3.0f, 15.0f, 120.0f, 6.0f, 2.5f, 0.10f};
+            return {-14.0f, 2.5f, 20.0f, 140.0f, 6.0f, 1.5f, 0.12f, 0.80f};
         case CompressorPreset::VocalPress:
-            return {-20.0f, 4.5f, 6.0f, 90.0f, 5.0f, 3.5f, 0.05f};
+            return {-18.0f, 3.5f, 8.0f, 100.0f, 5.0f, 2.5f, 0.08f, 0.90f};
         case CompressorPreset::HeavySmash:
-            return {-28.0f, 10.0f, 2.0f, 45.0f, 3.0f, 8.0f, 0.35f};
+            return {-22.0f, 7.0f, 3.0f, 60.0f, 4.0f, 4.5f, 0.28f, 0.90f};
     }
-    return {-22.0f, 6.5f, 4.0f, 65.0f, 4.0f, 5.0f, 0.25f};
+    return {-16.0f, 4.0f, 10.0f, 85.0f, 5.0f, 2.5f, 0.20f, 0.85f};
 }
 
 void Compressor::setSampleRate(double sampleRate) noexcept {
@@ -50,14 +52,65 @@ void Compressor::setPreset(CompressorPreset preset) noexcept {
     }
 }
 
+void Compressor::setThresholdDb(float thresholdDb) noexcept {
+    params_.thresholdDb = std::clamp(thresholdDb, -40.0f, 0.0f);
+    updateAutoMakeup();
+}
+
+void Compressor::setRatio(float ratio) noexcept {
+    params_.ratio = std::clamp(ratio, 1.0f, 20.0f);
+    updateAutoMakeup();
+}
+
+void Compressor::setAttackMs(float attackMs) noexcept {
+    const float clamped = std::clamp(attackMs, 1.0f, 100.0f);
+    if (std::fabs(clamped - params_.attackMs) > 0.05f) {
+        params_.attackMs = clamped;
+        updateCoefficients();
+    }
+}
+
+void Compressor::setReleaseMs(float releaseMs) noexcept {
+    const float clamped = std::clamp(releaseMs, 10.0f, 500.0f);
+    if (std::fabs(clamped - params_.releaseMs) > 0.1f) {
+        params_.releaseMs = clamped;
+        updateCoefficients();
+    }
+}
+
+void Compressor::setMix(float mix) noexcept {
+    params_.mix = std::clamp(mix, 0.0f, 1.0f);
+}
+
+void Compressor::updateAutoMakeup() noexcept {
+    const float reductionFactor = 1.0f - (1.0f / std::max(1.0f, params_.ratio));
+    params_.makeupDb = std::clamp((-params_.thresholdDb) * reductionFactor * 0.22f, 0.0f, 6.0f);
+}
+
 void Compressor::reset() noexcept {
     envDb_ = -96.0f;
+    scZ1L_ = 0.0f;
+    scZ2L_ = 0.0f;
+    scZ1R_ = 0.0f;
+    scZ2R_ = 0.0f;
 }
 
 void Compressor::updateCoefficients() noexcept {
     const double sr = std::max(sampleRate_, 8000.0);
     attackCoeff_ = static_cast<float>(std::exp(-1.0 / (0.001 * params_.attackMs * sr)));
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.001 * params_.releaseMs * sr)));
+
+    // 2nd-order Butterworth Sidechain High-Pass Filter (~110 Hz)
+    const double w0 = 2.0 * kPi * static_cast<double>(kSidechainHpfHz) / sr;
+    const double cosw0 = std::cos(w0);
+    const double sinw0 = std::sin(w0);
+    const double alpha = sinw0 / (2.0 * 0.7071067811865476);
+    const double a0 = 1.0 + alpha;
+    scB0_ = static_cast<float>(((1.0 + cosw0) * 0.5) / a0);
+    scB1_ = static_cast<float>((-(1.0 + cosw0)) / a0);
+    scB2_ = scB0_;
+    scA1_ = static_cast<float>((-2.0 * cosw0) / a0);
+    scA2_ = static_cast<float>((1.0 - alpha) / a0);
 }
 
 void Compressor::process(float* interleaved, size_t frames) noexcept {
@@ -72,14 +125,24 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
     const float invRatioMinusOne = (1.0f / ratio) - 1.0f;
     const float makeupLin = dbToLin(params_.makeupDb);
     const float warmth = params_.warmth;
+    const float mix = params_.mix;
 
     for (size_t i = 0; i < frames; ++i) {
         const float l = interleaved[i * 2];
         const float r = interleaved[i * 2 + 1];
 
-        // Stereo-linked peak/RMS blend detector.
-        const float peak = std::max(std::fabs(l), std::fabs(r));
-        const float rms = std::sqrt(0.5f * (l * l + r * r) + kEpsilon);
+        // Sidechain HPF (~110 Hz) so sub-bass does not pump the full mix.
+        const float scL = scB0_ * l + scZ1L_;
+        scZ1L_ = scB1_ * l - scA1_ * scL + scZ2L_;
+        scZ2L_ = scB2_ * l - scA2_ * scL;
+
+        const float scR = scB0_ * r + scZ1R_;
+        scZ1R_ = scB1_ * r - scA1_ * scR + scZ2R_;
+        scZ2R_ = scB2_ * r - scA2_ * scR;
+
+        // Stereo-linked peak/RMS blend detector on sidechain-filtered signal.
+        const float peak = std::max(std::fabs(scL), std::fabs(scR));
+        const float rms = std::sqrt(0.5f * (scL * scL + scR * scR) + kEpsilon);
         const float detectorLin = 0.65f * peak + 0.35f * rms;
         const float detectorDb = std::max(-96.0f, linToDb(detectorLin));
 
@@ -103,19 +166,19 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
         }
 
         const float gain = dbToLin(gainReductionDb) * makeupLin;
-        float outL = l * gain;
-        float outR = r * gain;
+        float wetL = l * gain;
+        float wetR = r * gain;
 
         // Subtle analog-style soft saturation for RoughRider-like warmth.
         if (warmth > 0.001f) {
             const float drive = 1.0f + warmth * 0.9f;
             const float invNorm = 1.0f / std::tanh(drive);
-            outL = (1.0f - warmth) * outL + warmth * (std::tanh(outL * drive) * invNorm);
-            outR = (1.0f - warmth) * outR + warmth * (std::tanh(outR * drive) * invNorm);
+            wetL = (1.0f - warmth) * wetL + warmth * (std::tanh(wetL * drive) * invNorm);
+            wetR = (1.0f - warmth) * wetR + warmth * (std::tanh(wetR * drive) * invNorm);
         }
 
-        interleaved[i * 2] = outL;
-        interleaved[i * 2 + 1] = outR;
+        interleaved[i * 2] = l + mix * (wetL - l);
+        interleaved[i * 2 + 1] = r + mix * (wetR - r);
     }
 }
 

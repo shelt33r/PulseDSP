@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -38,7 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -67,6 +72,18 @@ fun LibraryScreen(
     val isPlaying by playback.isPlaying.collectAsState()
     val favorites = remember(tracks) { library.favoriteTracks(tracks) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val displayedTracks = remember(tracks, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) tracks
+        else tracks.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.artist.contains(q, ignoreCase = true) ||
+                it.album.contains(q, ignoreCase = true) ||
+                it.fileName.contains(q, ignoreCase = true)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -85,56 +102,102 @@ fun LibraryScreen(
                 fontSize = 32.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
-                modifier = Modifier.padding(bottom = 16.dp)
+                modifier = Modifier.padding(bottom = 12.dp)
             )
         }
 
         item {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .padding(bottom = 16.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(PulseTheme.CardSurface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                LibraryCategoryRow(
-                    icon = Icons.Rounded.PhoneAndroid,
-                    title = "На этом устройстве",
-                    countText = tracks.size.toString(),
-                    onClick = onOpenOnDevice
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = PulseTheme.SecondaryText,
+                    modifier = Modifier.size(20.dp)
                 )
-                HorizontalDivider(
-                    color = PulseTheme.DividerColor,
-                    modifier = Modifier.padding(start = 52.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                    cursorBrush = SolidColor(PulseTheme.Accent),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        if (searchQuery.isEmpty()) {
+                            Text("Поиск по трекам, артистам, альбомам", color = PulseTheme.SecondaryText, fontSize = 15.sp)
+                        }
+                        inner()
+                    }
                 )
-                LibraryCategoryRow(
-                    icon = Icons.Rounded.Favorite,
-                    title = "Избранное",
-                    countText = favorites.size.toString(),
-                    onClick = onOpenFavorites
-                )
-                HorizontalDivider(
-                    color = PulseTheme.DividerColor,
-                    modifier = Modifier.padding(start = 52.dp)
-                )
-                LibraryCategoryRow(
-                    icon = Icons.Rounded.CreateNewFolder,
-                    title = "Выбрать папку с музыкой",
-                    countText = null,
-                    onClick = onOpenFolderPicker
-                )
+                if (searchQuery.isNotEmpty()) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Очистить",
+                        tint = PulseTheme.SecondaryText,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { searchQuery = "" }
+                    )
+                }
             }
         }
 
-        if (tracks.isNotEmpty()) {
+        if (searchQuery.isBlank()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PulseTheme.CardSurface)
+                ) {
+                    LibraryCategoryRow(
+                        icon = Icons.Rounded.PhoneAndroid,
+                        title = "На этом устройстве",
+                        countText = tracks.size.toString(),
+                        onClick = onOpenOnDevice
+                    )
+                    HorizontalDivider(
+                        color = PulseTheme.DividerColor,
+                        modifier = Modifier.padding(start = 52.dp)
+                    )
+                    LibraryCategoryRow(
+                        icon = Icons.Rounded.Favorite,
+                        title = "Избранное",
+                        countText = favorites.size.toString(),
+                        onClick = onOpenFavorites
+                    )
+                    HorizontalDivider(
+                        color = PulseTheme.DividerColor,
+                        modifier = Modifier.padding(start = 52.dp)
+                    )
+                    LibraryCategoryRow(
+                        icon = Icons.Rounded.CreateNewFolder,
+                        title = "Выбрать папку с музыкой",
+                        countText = null,
+                        onClick = onOpenFolderPicker
+                    )
+                }
+            }
+        }
+
+        if (displayedTracks.isNotEmpty()) {
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 20.dp, bottom = 8.dp),
+                        .padding(top = if (searchQuery.isBlank()) 20.dp else 4.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Треки",
+                        text = if (searchQuery.isBlank()) "Треки" else "Найдено: ${displayedTracks.size}",
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -187,13 +250,13 @@ fun LibraryScreen(
                 }
             }
 
-            items(tracks, key = { it.id }) { track ->
+            items(displayedTracks, key = { it.id }) { track ->
                 TrackRow(
                     library = library,
                     track = track,
                     isActive = currentTrack?.id == track.id,
                     isPlaying = isPlaying,
-                    onTap = { playback.playTrack(track, tracks) },
+                    onTap = { playback.playTrack(track, displayedTracks) },
                     onToggleFavorite = { library.toggleFavorite(track) },
                     onEditLyrics = { onOpenLrcEditor(track) },
                     onOpenDSP = onOpenDSP

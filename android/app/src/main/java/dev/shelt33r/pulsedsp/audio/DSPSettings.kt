@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 enum class AudioBackendOption(val rawValue: Int, val title: String, val subtitle: String) {
     AUTO_AAUDIO(0, "Авто (AAudio)", "Низкая задержка и энергосбережение"),
-    COMPAT_OPENSL_ES(1, "Совместимость (OpenSL ES)", "Для root-модулей ViPER4Android / Dolby");
+    COMPAT_OPENSL_ES(1, "OpenSL ES", "Для root-модулей ViPER4Android / Dolby");
 
     companion object {
         fun fromRaw(raw: Int): AudioBackendOption =
@@ -14,11 +14,26 @@ enum class AudioBackendOption(val rawValue: Int, val title: String, val subtitle
     }
 }
 
+data class CompressorPresetParams(
+    val thresholdDb: Float,
+    val ratio: Float,
+    val attackMs: Float,
+    val releaseMs: Float,
+    val mix: Float
+)
+
 enum class BuiltInCompressorPreset(val rawValue: Int, val title: String) {
     ROUGH_RIDER_PUNCH(0, "RoughRider Punch"),
     WARM_GLUE(1, "Warm Glue"),
     VOCAL_PRESS(2, "Vocal Press"),
     HEAVY_SMASH(3, "Heavy Smash");
+
+    fun defaultParams(): CompressorPresetParams = when (this) {
+        ROUGH_RIDER_PUNCH -> CompressorPresetParams(-16f, 4.0f, 10f, 85f, 0.85f)
+        WARM_GLUE -> CompressorPresetParams(-14f, 2.5f, 20f, 140f, 0.80f)
+        VOCAL_PRESS -> CompressorPresetParams(-18f, 3.5f, 8f, 100f, 0.90f)
+        HEAVY_SMASH -> CompressorPresetParams(-22f, 7.0f, 3f, 60f, 0.90f)
+    }
 
     companion object {
         fun fromRaw(raw: Int): BuiltInCompressorPreset =
@@ -30,6 +45,11 @@ data class DSPSettings(
     val speed: Float = 1.00f,
     val compressorPreset: BuiltInCompressorPreset = BuiltInCompressorPreset.ROUGH_RIDER_PUNCH,
     val compressorBypass: Boolean = false,
+    val compressorThresholdDb: Float = -16.0f,
+    val compressorRatio: Float = 4.0f,
+    val compressorAttackMs: Float = 10.0f,
+    val compressorReleaseMs: Float = 85.0f,
+    val compressorMix: Float = 0.85f,
     val compressorOutputDb: Float = 0.0f,
     val eqBypass: Boolean = false,
     val eqBands: List<Float> = List(10) { 0.0f },
@@ -52,6 +72,8 @@ data class DSPSettings(
             val raw = prefs.getString(KEY_JSON, null) ?: return DSPSettings()
             return try {
                 val obj = JSONObject(raw)
+                val preset = BuiltInCompressorPreset.fromRaw(obj.optInt("compressorPreset", 0))
+                val defaults = preset.defaultParams()
                 val bandsArr = obj.optJSONArray("eqBands")
                 val bands = if (bandsArr != null && bandsArr.length() == 10) {
                     List(10) { i -> bandsArr.optDouble(i, 0.0).toFloat().coerceIn(-12f, 12f) }
@@ -60,8 +82,13 @@ data class DSPSettings(
                 }
                 DSPSettings(
                     speed = obj.optDouble("speed", 1.0).toFloat().coerceIn(0.50f, 2.00f),
-                    compressorPreset = BuiltInCompressorPreset.fromRaw(obj.optInt("compressorPreset", 0)),
+                    compressorPreset = preset,
                     compressorBypass = obj.optBoolean("compressorBypass", false),
+                    compressorThresholdDb = obj.optDouble("compressorThresholdDb", defaults.thresholdDb.toDouble()).toFloat().coerceIn(-40f, 0f),
+                    compressorRatio = obj.optDouble("compressorRatio", defaults.ratio.toDouble()).toFloat().coerceIn(1f, 20f),
+                    compressorAttackMs = obj.optDouble("compressorAttackMs", defaults.attackMs.toDouble()).toFloat().coerceIn(1f, 100f),
+                    compressorReleaseMs = obj.optDouble("compressorReleaseMs", defaults.releaseMs.toDouble()).toFloat().coerceIn(10f, 500f),
+                    compressorMix = obj.optDouble("compressorMix", defaults.mix.toDouble()).toFloat().coerceIn(0f, 1f),
                     compressorOutputDb = obj.optDouble("compressorOutputDb", 0.0).toFloat().coerceIn(-18f, 12f),
                     eqBypass = obj.optBoolean("eqBypass", false),
                     eqBands = bands,
@@ -79,6 +106,11 @@ data class DSPSettings(
             put("speed", speed.toDouble())
             put("compressorPreset", compressorPreset.rawValue)
             put("compressorBypass", compressorBypass)
+            put("compressorThresholdDb", compressorThresholdDb.toDouble())
+            put("compressorRatio", compressorRatio.toDouble())
+            put("compressorAttackMs", compressorAttackMs.toDouble())
+            put("compressorReleaseMs", compressorReleaseMs.toDouble())
+            put("compressorMix", compressorMix.toDouble())
             put("compressorOutputDb", compressorOutputDb.toDouble())
             put("eqBypass", eqBypass)
             put("eqBands", JSONArray().apply { eqBands.forEach { put(it.toDouble()) } })

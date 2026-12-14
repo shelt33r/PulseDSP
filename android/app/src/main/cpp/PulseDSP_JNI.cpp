@@ -260,6 +260,16 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCompressorPreset(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCompressorParams(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle,
+    jfloat thresholdDb, jfloat ratio, jfloat attackMs, jfloat releaseMs, jfloat mix) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) {
+        wrapper->engine->setCompressorParams(thresholdDb, ratio, attackMs, releaseMs, mix);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCompressorOutputDb(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat gainDb) {
     auto* wrapper = fromHandle(handle);

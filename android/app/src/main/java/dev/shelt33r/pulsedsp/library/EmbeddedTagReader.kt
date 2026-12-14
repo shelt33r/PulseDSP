@@ -102,7 +102,48 @@ object EmbeddedTagReader {
         if (extension.equals("mp3", ignoreCase = true)) {
             return readId3v2Uslt(context, uri)
         }
+        if (extension.equals("m4a", ignoreCase = true) || extension.equals("mp4", ignoreCase = true) || extension.equals("aac", ignoreCase = true)) {
+            return readMp4LyricsAtom(context, uri)
+        }
         return null
+    }
+
+    private fun readMp4LyricsAtom(context: Context, uri: Uri): String? {
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val buf = ByteArray(512 * 1024)
+                val total = input.read(buf)
+                if (total <= 16) return null
+
+                // Search for ©lyr (0xA9 'l' 'y' 'r') atom followed by 'data' sub-atom
+                for (i in 0 until total - 24) {
+                    if (buf[i] == 0xA9.toByte() &&
+                        buf[i + 1] == 'l'.code.toByte() &&
+                        buf[i + 2] == 'y'.code.toByte() &&
+                        buf[i + 3] == 'r'.code.toByte()
+                    ) {
+                        val dataIdx = i + 8
+                        if (dataIdx + 12 < total &&
+                            buf[dataIdx] == 'd'.code.toByte() &&
+                            buf[dataIdx + 1] == 'a'.code.toByte() &&
+                            buf[dataIdx + 2] == 't'.code.toByte() &&
+                            buf[dataIdx + 3] == 'a'.code.toByte()
+                        ) {
+                            val dataSize = ByteBuffer.wrap(buf, i + 4, 4).order(ByteOrder.BIG_ENDIAN).int
+                            val textStart = dataIdx + 12
+                            val textLen = (dataSize - 16).coerceIn(0, total - textStart)
+                            if (textLen > 0) {
+                                val text = String(buf, textStart, textLen, Charsets.UTF_8).trim()
+                                if (text.isNotEmpty()) return text
+                            }
+                        }
+                    }
+                }
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun readId3v2Uslt(context: Context, uri: Uri): String? {

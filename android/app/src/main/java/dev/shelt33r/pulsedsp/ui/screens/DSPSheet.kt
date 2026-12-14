@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -66,12 +68,14 @@ fun DSPSheet(
     val diag by playback.diagnostics.collectAsState()
 
     var showEQDetails by remember { mutableStateOf(false) }
+    var showCompDetails by remember { mutableStateOf(false) }
     var presetMenuExpanded by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = PulseTheme.SheetBackground,
+        modifier = Modifier.statusBarsPadding(),
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -87,6 +91,7 @@ fun DSPSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -206,7 +211,17 @@ fun DSPSheet(
                                     },
                                     onClick = {
                                         presetMenuExpanded = false
-                                        playback.updateDspSettings { it.copy(compressorPreset = preset) }
+                                        val defaults = preset.defaultParams()
+                                        playback.updateDspSettings {
+                                            it.copy(
+                                                compressorPreset = preset,
+                                                compressorThresholdDb = defaults.thresholdDb,
+                                                compressorRatio = defaults.ratio,
+                                                compressorAttackMs = defaults.attackMs,
+                                                compressorReleaseMs = defaults.releaseMs,
+                                                compressorMix = defaults.mix
+                                            )
+                                        }
                                     }
                                 )
                             }
@@ -264,6 +279,86 @@ fun DSPSheet(
                             inactiveTrackColor = Color.White.copy(alpha = 0.16f)
                         )
                     )
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showCompDetails = !showCompDetails }
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (showCompDetails) "Скрыть параметры компрессора" else "Параметры компрессора",
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = PulseTheme.Accent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = if (showCompDetails) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = PulseTheme.Accent
+                    )
+                }
+
+                if (showCompDetails) {
+                    HorizontalDivider(color = PulseTheme.DividerColor)
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CompParamSlider(
+                            label = "Threshold",
+                            valueText = String.format(Locale.US, "%.1f dB", dsp.compressorThresholdDb),
+                            value = dsp.compressorThresholdDb,
+                            range = -40f..0f
+                        ) { raw ->
+                            val snapped = (raw * 2f).roundToInt() / 2f
+                            playback.updateDspSettings { it.copy(compressorThresholdDb = snapped.coerceIn(-40f, 0f)) }
+                        }
+
+                        CompParamSlider(
+                            label = "Ratio",
+                            valueText = String.format(Locale.US, "%.1f:1", dsp.compressorRatio),
+                            value = dsp.compressorRatio,
+                            range = 1f..20f
+                        ) { raw ->
+                            val snapped = (raw * 2f).roundToInt() / 2f
+                            playback.updateDspSettings { it.copy(compressorRatio = snapped.coerceIn(1f, 20f)) }
+                        }
+
+                        CompParamSlider(
+                            label = "Attack",
+                            valueText = "${dsp.compressorAttackMs.roundToInt()} мс",
+                            value = dsp.compressorAttackMs,
+                            range = 1f..100f
+                        ) { raw ->
+                            playback.updateDspSettings { it.copy(compressorAttackMs = raw.roundToInt().toFloat().coerceIn(1f, 100f)) }
+                        }
+
+                        CompParamSlider(
+                            label = "Release",
+                            valueText = "${dsp.compressorReleaseMs.roundToInt()} мс",
+                            value = dsp.compressorReleaseMs,
+                            range = 10f..500f
+                        ) { raw ->
+                            val snapped = ((raw / 5f).roundToInt() * 5f).coerceIn(10f, 500f)
+                            playback.updateDspSettings { it.copy(compressorReleaseMs = snapped) }
+                        }
+
+                        CompParamSlider(
+                            label = "Mix",
+                            valueText = "${(dsp.compressorMix * 100f).roundToInt()}%",
+                            value = dsp.compressorMix * 100f,
+                            range = 0f..100f
+                        ) { raw ->
+                            val pct = raw.roundToInt().coerceIn(0, 100)
+                            playback.updateDspSettings { it.copy(compressorMix = pct / 100f) }
+                        }
+                    }
                 }
             }
 
@@ -480,6 +575,33 @@ fun DSPSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CompParamSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White)
+            Spacer(modifier = Modifier.weight(1f))
+            Text(valueText, style = PulseTheme.TechMonoStyle, color = PulseTheme.SecondaryText)
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = PulseTheme.Accent,
+                inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+            )
+        )
     }
 }
 

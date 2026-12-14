@@ -61,19 +61,35 @@ class LyricsManager(
     }
 
     private fun resolveLyrics(track: Track, forceNetworkRetry: Boolean): LyricsState {
-        // Step 1: Strict local priority (.lrc -> .txt -> local cache -> embedded tags)
-        readSiblingText(track, "lrc")?.takeIf { it.isNotBlank() }?.let { raw ->
-            val parsed = parseLrcWithCoreDSP(raw)
-            if (parsed.isNotEmpty()) {
-                return if (parsed.any { it.timeMs != null }) {
-                    LyricsState.Synced(parsed)
-                } else {
-                    LyricsState.Plain(raw)
-                }
+        // Step 1: Fast local priority (pre-indexed SAF .lrc/.txt -> file:// sibling -> local cache -> embedded tags)
+        track.lrcUriString?.let { lrcUriStr ->
+            try {
+                context.contentResolver.openInputStream(Uri.parse(lrcUriStr))
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { raw ->
+                        val parsed = parseLrcWithCoreDSP(raw)
+                        if (parsed.isNotEmpty()) {
+                            return if (parsed.any { it.timeMs != null }) {
+                                LyricsState.Synced(parsed)
+                            } else {
+                                LyricsState.Plain(raw)
+                            }
+                        }
+                    }
+            } catch (_: Throwable) {
             }
         }
 
-        readSiblingText(track, "txt")?.takeIf { it.isNotBlank() }?.let { raw ->
+        readLocalFileSibling(track, "lrc")?.takeIf { it.isNotBlank() }?.let { raw ->
+            val parsed = parseLrcWithCoreDSP(raw)
+            if (parsed.isNotEmpty()) {
+                return if (parsed.any { it.timeMs != null }) LyricsState.Synced(parsed) else LyricsState.Plain(raw)
+            }
+        }
+
+        readLocalFileSibling(track, "txt")?.takeIf { it.isNotBlank() }?.let { raw ->
             return LyricsState.Plain(raw)
         }
 
@@ -199,7 +215,7 @@ class LyricsManager(
         return File(localCacheDir, "lyr_$hash.$ext")
     }
 
-    private fun readSiblingText(track: Track, ext: String): String? {
+    private fun readLocalFileSibling(track: Track, ext: String): String? {
         val targetName = "${track.baseFileNameWithoutExtension}.$ext"
         val uri = Uri.parse(track.uriString)
         if (uri.scheme == "file") {
@@ -208,17 +224,8 @@ class LyricsManager(
             if (sibling.exists() && sibling.isFile) {
                 return try { sibling.readText(Charsets.UTF_8) } catch (_: Throwable) { null }
             }
-            return null
         }
-
-        val treeUriStr = track.parentTreeUri ?: return null
-        return try {
-            val root = DocumentFile.fromTreeUri(context, Uri.parse(treeUriStr)) ?: return null
-            val doc = findSiblingDocument(root, track.uriString, targetName) ?: return null
-            context.contentResolver.openInputStream(doc.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-        } catch (_: Throwable) {
-            null
-        }
+        return null
     }
 
     private fun saveSiblingOrCache(track: Track, ext: String, content: String) {
@@ -260,11 +267,6 @@ class LyricsManager(
             } catch (_: Throwable) {
             }
         }
-    }
-
-    private fun findSiblingDocument(dir: DocumentFile, trackUriStr: String, targetName: String): DocumentFile? {
-        val parent = findParentDocument(dir, trackUriStr) ?: return null
-        return parent.findFile(targetName)
     }
 
     private fun findParentDocument(dir: DocumentFile, trackUriStr: String): DocumentFile? {

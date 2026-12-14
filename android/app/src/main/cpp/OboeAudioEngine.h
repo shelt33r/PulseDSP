@@ -46,6 +46,7 @@ public:
     void setSpeed(float speed);
     void setCompressorBypass(bool bypass);
     void setCompressorPreset(int presetIndex);
+    void setCompressorParams(float thresholdDb, float ratio, float attackMs, float releaseMs, float mix);
     void setCompressorOutputGainDb(float gainDb);
     void setEQBypass(bool bypass);
     void setEQBandGain(size_t bandIndex, float gainDb);
@@ -72,6 +73,7 @@ private:
             None,
             LoadFd,
             Seek,
+            ReconfigureSampleRate,
             Stop,
             Quit
         };

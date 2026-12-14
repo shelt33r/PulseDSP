@@ -20,6 +20,11 @@ public:
 
     void setSampleRate(double sampleRate) noexcept;
     void setPreset(CompressorPreset preset) noexcept;
+    void setThresholdDb(float thresholdDb) noexcept;
+    void setRatio(float ratio) noexcept;
+    void setAttackMs(float attackMs) noexcept;
+    void setReleaseMs(float releaseMs) noexcept;
+    void setMix(float mix) noexcept;
     void reset() noexcept;
 
     void process(float* interleaved, size_t frames) noexcept;
@@ -33,10 +38,12 @@ private:
         float kneeDb;
         float makeupDb;
         float warmth;
+        float mix;
     };
 
     static Params paramsForPreset(CompressorPreset preset) noexcept;
     void updateCoefficients() noexcept;
+    void updateAutoMakeup() noexcept;
 
     double sampleRate_{48000.0};
     CompressorPreset preset_{CompressorPreset::RoughRiderPunch};
@@ -45,6 +52,12 @@ private:
     float attackCoeff_{0.0f};
     float releaseCoeff_{0.0f};
     float envDb_{-96.0f};
+
+    // 2nd-order Butterworth Sidechain High-Pass Filter (~110 Hz) state & coeffs
+    float scB0_{1.0f}, scB1_{0.0f}, scB2_{0.0f};
+    float scA1_{0.0f}, scA2_{0.0f};
+    float scZ1L_{0.0f}, scZ2L_{0.0f};
+    float scZ1R_{0.0f}, scZ2R_{0.0f};
 };
 
 } // namespace pulsedsp

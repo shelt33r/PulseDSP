@@ -257,6 +257,26 @@ void OboeAudioEngine::decoderThreadMain() {
                     audioReady_.store(true, std::memory_order_release);
                 }
                 continue;
+            } else if (cmd.type == DecoderCommand::Type::ReconfigureSampleRate) {
+                audioReady_.store(false, std::memory_order_release);
+                pipeline_.ringBuffer().clear();
+                pipeline_.resetDSPState();
+                const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
+                decoder_.setTargetSampleRate(hwSr);
+
+                if (decoder_.isOpen()) {
+                    const double dur = durationSeconds_.load(std::memory_order_relaxed);
+                    const double clamped = std::max(0.0, dur > 0.0 ? std::min(cmd.seekSeconds, dur) : cmd.seekSeconds);
+                    decoder_.seekToSeconds(clamped);
+                    consumedFramesAccum_.store(0.0, std::memory_order_relaxed);
+                    seekBaseSeconds_.store(clamped, std::memory_order_relaxed);
+                    eofReached_.store(false, std::memory_order_relaxed);
+                    trackFinishedDispatched_.store(false, std::memory_order_relaxed);
+
+                    refillRingBuffer(decodeScratch, kHighWatermarkFrames);
+                }
+                audioReady_.store(true, std::memory_order_release);
+                continue;
             }
         }
 
@@ -385,9 +405,23 @@ void OboeAudioEngine::setBackgroundMode(bool isBackground) {
 
 void OboeAudioEngine::setAudioBackend(bool useOpenSLES) {
     const bool prev = useOpenSLES_.exchange(useOpenSLES, std::memory_order_relaxed);
-    if (prev != useOpenSLES) {
-        reopenStream();
+    if (prev == useOpenSLES) return;
+
+    const double resumePos = currentPositionSeconds();
+    audioReady_.store(false, std::memory_order_release);
+    reopenStream();
+
+    {
+        std::lock_guard<std::mutex> lock(cmdMutex_);
+        if (pendingCmd_.type == DecoderCommand::Type::LoadFd && pendingCmd_.fd >= 0) {
+            ::close(pendingCmd_.fd);
+        }
+        pendingCmd_ = DecoderCommand{};
+        pendingCmd_.type = DecoderCommand::Type::ReconfigureSampleRate;
+        pendingCmd_.seekSeconds = resumePos;
+        hasPendingCmd_ = true;
     }
+    cmdCV_.notify_one();
 }
 
 void OboeAudioEngine::setSpeed(float speed) {
@@ -400,6 +434,10 @@ void OboeAudioEngine::setCompressorBypass(bool bypass) {
 
 void OboeAudioEngine::setCompressorPreset(int presetIndex) {
     pipeline_.setCompressorPreset(static_cast<pulsedsp::CompressorPreset>(presetIndex));
+}
+
+void OboeAudioEngine::setCompressorParams(float thresholdDb, float ratio, float attackMs, float releaseMs, float mix) {
+    pipeline_.setCompressorParams(thresholdDb, ratio, attackMs, releaseMs, mix);
 }
 
 void OboeAudioEngine::setCompressorOutputGainDb(float gainDb) {

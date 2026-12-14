@@ -86,6 +86,7 @@ class PlaybackController(
 
     private var originalQueueBeforeShuffle: List<Track> = emptyList()
     var onMediaSessionStateChanged: (() -> Unit)? = null
+    var onTrackChangedForLyrics: ((Track?) -> Unit)? = null
 
     init {
         engine.onTrackFinished = { handleTrackFinished() }
@@ -340,9 +341,27 @@ class PlaybackController(
         }
     }
 
+    fun syncFavoriteState(trackId: String, isFavorite: Boolean) {
+        _currentTrack.value?.let { cur ->
+            if (cur.id == trackId) {
+                _currentTrack.value = cur.copy(isFavorite = isFavorite)
+            }
+        }
+        _queue.value = _queue.value.map {
+            if (it.id == trackId) it.copy(isFavorite = isFavorite) else it
+        }
+    }
+
     private fun applyDspToEngine(s: DSPSettings) {
         engine.setSpeed(s.speed)
         engine.setCompressorPreset(s.compressorPreset.rawValue)
+        engine.setCompressorParams(
+            thresholdDb = s.compressorThresholdDb,
+            ratio = s.compressorRatio,
+            attackMs = s.compressorAttackMs,
+            releaseMs = s.compressorReleaseMs,
+            mix = s.compressorMix
+        )
         engine.setCompressorBypass(s.compressorBypass)
         engine.setCompressorOutputDb(s.compressorOutputDb)
         engine.setEqBypass(s.eqBypass)
@@ -383,6 +402,7 @@ class PlaybackController(
         _currentTrack.value = track
         _currentTimeSec.value = 0.0
         _durationSec.value = track.durationSec
+        onTrackChangedForLyrics?.invoke(track)
 
         val uri = Uri.parse(track.uriString)
         val pfd: ParcelFileDescriptor? = try {

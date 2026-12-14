@@ -29,6 +29,7 @@ data class TrackEntity(
     val dateAddedMs: Long,
     val modifiedMs: Long,
     val artworkFileName: String?,
+    val lrcUriString: String? = null,
     val isFavorite: Boolean,
     val playCount: Int
 ) {
@@ -49,6 +50,7 @@ data class TrackEntity(
         dateAddedMs = dateAddedMs,
         modifiedMs = modifiedMs,
         artworkFileName = artworkFileName,
+        lrcUriString = lrcUriString,
         isFavorite = isFavorite,
         playCount = playCount
     )
@@ -71,6 +73,7 @@ data class TrackEntity(
             dateAddedMs = t.dateAddedMs,
             modifiedMs = t.modifiedMs,
             artworkFileName = t.artworkFileName,
+            lrcUriString = t.lrcUriString,
             isFavorite = t.isFavorite,
             playCount = t.playCount
         )
@@ -119,7 +122,7 @@ interface MusicFolderDao {
 
 @Database(
     entities = [TrackEntity::class, MusicFolderEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class PulseDatabase : RoomDatabase() {
@@ -136,7 +139,10 @@ abstract class PulseDatabase : RoomDatabase() {
                     context.applicationContext,
                     PulseDatabase::class.java,
                     "pulsedsp_library.db"
-                ).build().also { instance = it }
+                )
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { instance = it }
             }
     }
 }

@@ -35,6 +35,12 @@ void pulse_dsp_ring_clear(PulseDSPHandle handle);
 void pulse_dsp_set_speed(PulseDSPHandle handle, float speed);
 void pulse_dsp_set_compressor_bypass(PulseDSPHandle handle, int32_t bypass);
 void pulse_dsp_set_compressor_preset(PulseDSPHandle handle, int32_t preset);
+void pulse_dsp_set_compressor_params(PulseDSPHandle handle,
+                                     float threshold_db,
+                                     float ratio,
+                                     float attack_ms,
+                                     float release_ms,
+                                     float mix);
 void pulse_dsp_set_compressor_output_db(PulseDSPHandle handle, float gain_db);
 void pulse_dsp_set_eq_bypass(PulseDSPHandle handle, int32_t bypass);
 void pulse_dsp_set_eq_band(PulseDSPHandle handle, size_t band_index, float gain_db);

@@ -60,8 +60,15 @@ class LibraryManager(private val context: Context) {
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
+    var onFavoriteChanged: ((String, Boolean) -> Unit)? = null
+
     init {
         scope.launch {
+            if (prefs.getInt(KEY_ARTWORK_CACHE_VER, 1) < 2) {
+                artworkDir.listFiles()?.forEach { it.delete() }
+                trackDao.deleteAll()
+                prefs.edit().putInt(KEY_ARTWORK_CACHE_VER, 2).apply()
+            }
             _folders.value = folderDao.getAll()
             val cached = trackDao.getAll().map { it.toDomain() }
             _tracks.value = sorted(cached, _sortOrder.value)
@@ -168,6 +175,20 @@ class LibraryManager(private val context: Context) {
             emptyArray()
         }
 
+        // Pre-index sibling .lrc and .txt files in this directory for instant lyrics loading
+        val siblingLyrics = HashMap<String, String>()
+        for (child in children) {
+            if (!child.isFile) continue
+            val name = child.name ?: continue
+            val ext = name.substringAfterLast('.', "").lowercase()
+            if (ext == "lrc") {
+                siblingLyrics[name.substringBeforeLast('.').lowercase()] = child.uri.toString()
+            } else if (ext == "txt") {
+                val base = name.substringBeforeLast('.').lowercase()
+                siblingLyrics.putIfAbsent(base, child.uri.toString())
+            }
+        }
+
         for (child in children) {
             if (child.isDirectory) {
                 scanDocumentTree(child, treeUri, existingById, out)
@@ -180,13 +201,14 @@ class LibraryManager(private val context: Context) {
                 val id = uri.toString()
                 val modMs = child.lastModified()
                 val size = child.length()
+                val lrcUri = siblingLyrics[name.substringBeforeLast('.').lowercase()]
 
                 val cached = existingById[id]
                 if (cached != null &&
                     kotlin.math.abs(cached.modifiedMs - modMs) < 1000L &&
                     cached.fileSize == size
                 ) {
-                    out[id] = cached
+                    out[id] = if (cached.lrcUriString != lrcUri) cached.copy(lrcUriString = lrcUri) else cached
                     continue
                 }
 
@@ -194,6 +216,7 @@ class LibraryManager(private val context: Context) {
                     id = id,
                     uri = uri,
                     parentTreeUri = treeUri,
+                    lrcUriString = lrcUri,
                     fileName = name,
                     fileSize = size,
                     dateAddedMs = cached?.dateAddedMs ?: if (modMs > 0) modMs else System.currentTimeMillis(),
@@ -212,6 +235,17 @@ class LibraryManager(private val context: Context) {
         out: MutableMap<String, TrackEntity>
     ) {
         val files = dir.listFiles() ?: return
+        val siblingLyrics = HashMap<String, String>()
+        for (f in files) {
+            if (!f.isFile) continue
+            val ext = f.extension.lowercase()
+            if (ext == "lrc") {
+                siblingLyrics[f.nameWithoutExtension.lowercase()] = Uri.fromFile(f).toString()
+            } else if (ext == "txt") {
+                siblingLyrics.putIfAbsent(f.nameWithoutExtension.lowercase(), Uri.fromFile(f).toString())
+            }
+        }
+
         for (file in files) {
             if (file.isDirectory) {
                 scanLocalDirectory(file, existingById, out)
@@ -222,13 +256,14 @@ class LibraryManager(private val context: Context) {
                 val id = uri.toString()
                 val modMs = file.lastModified()
                 val size = file.length()
+                val lrcUri = siblingLyrics[file.nameWithoutExtension.lowercase()]
 
                 val cached = existingById[id]
                 if (cached != null &&
                     kotlin.math.abs(cached.modifiedMs - modMs) < 1000L &&
                     cached.fileSize == size
                 ) {
-                    out[id] = cached
+                    out[id] = if (cached.lrcUriString != lrcUri) cached.copy(lrcUriString = lrcUri) else cached
                     continue
                 }
 
@@ -236,6 +271,7 @@ class LibraryManager(private val context: Context) {
                     id = id,
                     uri = uri,
                     parentTreeUri = null,
+                    lrcUriString = lrcUri,
                     fileName = file.name,
                     fileSize = size,
                     dateAddedMs = cached?.dateAddedMs ?: modMs,
@@ -315,6 +351,7 @@ class LibraryManager(private val context: Context) {
                         id = id,
                         uri = uri,
                         parentTreeUri = null,
+                        lrcUriString = cached?.lrcUriString,
                         fileName = fileName,
                         fileSize = size,
                         dateAddedMs = cached?.dateAddedMs ?: addedMs,
@@ -334,6 +371,7 @@ class LibraryManager(private val context: Context) {
         id: String,
         uri: Uri,
         parentTreeUri: String?,
+        lrcUriString: String?,
         fileName: String,
         fileSize: Long,
         dateAddedMs: Long,
@@ -435,6 +473,7 @@ class LibraryManager(private val context: Context) {
             dateAddedMs = dateAddedMs,
             modifiedMs = modifiedMs,
             artworkFileName = artworkFileName,
+            lrcUriString = lrcUriString,
             isFavorite = isFavorite,
             playCount = playCount
         )
@@ -445,7 +484,10 @@ class LibraryManager(private val context: Context) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
             val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-            val sampleSize = if (maxDim > 600) (maxDim / 600).coerceAtLeast(1) else 1
+            var sampleSize = 1
+            while ((maxDim / (sampleSize * 2)) >= 600) {
+                sampleSize *= 2
+            }
 
             val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
             val bmp = BitmapFactory.decodeByteArray(data, 0, data.size, opts) ?: return null
@@ -465,7 +507,7 @@ class LibraryManager(private val context: Context) {
             val fileName = "art_$hash.jpg"
             val outFile = File(artworkDir, fileName)
             FileOutputStream(outFile).use { fos ->
-                finalBmp.compress(Bitmap.CompressFormat.JPEG, 78, fos)
+                finalBmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)
             }
             finalBmp.recycle()
             fileName
@@ -519,6 +561,7 @@ class LibraryManager(private val context: Context) {
         _tracks.value = _tracks.value.map {
             if (it.id == track.id) it.copy(isFavorite = next) else it
         }
+        onFavoriteChanged?.invoke(track.id, next)
         scope.launch {
             trackDao.setFavorite(track.id, next)
         }
@@ -577,6 +620,7 @@ class LibraryManager(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "pulsedsp_library_prefs"
         private const val KEY_SORT_ORDER = "sort_order_v1"
+        private const val KEY_ARTWORK_CACHE_VER = "artwork_cache_version"
         const val UNKNOWN_ARTIST = "Неизвестный исполнитель"
         const val UNKNOWN_ALBUM = "Неизвестный альбом"
         val SUPPORTED_EXTENSIONS = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "aiff", "aif", "alac")

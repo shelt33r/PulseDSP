@@ -132,6 +132,9 @@ LrcDocument LrcParser::parse(const std::string& content) {
 
         std::vector<int64_t> lineTimestamps;
         size_t pos = 0;
+        while (pos < rawLine.size() && (rawLine[pos] == ' ' || rawLine[pos] == '\t')) {
+            ++pos;
+        }
         bool hadMetadataTagOnly = false;
 
         while (pos < rawLine.size() && rawLine[pos] == '[') {

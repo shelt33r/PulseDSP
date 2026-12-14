@@ -39,6 +39,8 @@ public:
         return static_cast<CompressorPreset>(compressorPreset_.load(std::memory_order_relaxed));
     }
 
+    void setCompressorParams(float thresholdDb, float ratio, float attackMs, float releaseMs, float mix) noexcept;
+
     void setCompressorOutputGainDb(float gainDb) noexcept;
     float compressorOutputGainDb() const noexcept { return compressorOutputGainDb_.load(std::memory_order_relaxed); }
 
@@ -83,6 +85,13 @@ private:
 
     std::atomic<bool> compressorBypass_{false};
     std::atomic<int> compressorPreset_{static_cast<int>(CompressorPreset::RoughRiderPunch)};
+    std::atomic<bool> compUseCustom_{false};
+    std::atomic<bool> compParamsDirty_{false};
+    std::atomic<float> compThresholdDb_{-16.0f};
+    std::atomic<float> compRatio_{4.0f};
+    std::atomic<float> compAttackMs_{10.0f};
+    std::atomic<float> compReleaseMs_{85.0f};
+    std::atomic<float> compMix_{0.85f};
     std::atomic<float> compressorOutputGainDb_{0.0f};
 
     std::atomic<bool> eqBypass_{false};

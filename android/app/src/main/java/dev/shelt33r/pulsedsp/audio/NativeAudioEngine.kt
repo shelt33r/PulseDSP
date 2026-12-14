@@ -111,6 +111,17 @@ class NativeAudioEngine(
         if (handle != 0L) nativeSetCompressorPreset(handle, presetIndex)
     }
 
+    fun setCompressorParams(
+        thresholdDb: Float,
+        ratio: Float,
+        attackMs: Float,
+        releaseMs: Float,
+        mix: Float
+    ) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetCompressorParams(handle, thresholdDb, ratio, attackMs, releaseMs, mix)
+    }
+
     fun setCompressorOutputDb(gainDb: Float) {
         val handle = nativeHandle
         if (handle != 0L) nativeSetCompressorOutputDb(handle, gainDb)
@@ -169,6 +180,14 @@ class NativeAudioEngine(
     private external fun nativeSetSpeed(handle: Long, speed: Float)
     private external fun nativeSetCompressorBypass(handle: Long, bypass: Boolean)
     private external fun nativeSetCompressorPreset(handle: Long, presetIndex: Int)
+    private external fun nativeSetCompressorParams(
+        handle: Long,
+        thresholdDb: Float,
+        ratio: Float,
+        attackMs: Float,
+        releaseMs: Float,
+        mix: Float
+    )
     private external fun nativeSetCompressorOutputDb(handle: Long, gainDb: Float)
     private external fun nativeSetEqBypass(handle: Long, bypass: Boolean)
     private external fun nativeSetEqBand(handle: Long, bandIndex: Int, gainDb: Float)

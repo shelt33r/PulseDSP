@@ -68,6 +68,17 @@ void pulse_dsp_set_compressor_preset(PulseDSPHandle handle, int32_t preset) {
     }
 }
 
+void pulse_dsp_set_compressor_params(PulseDSPHandle handle,
+                                     float threshold_db,
+                                     float ratio,
+                                     float attack_ms,
+                                     float release_ms,
+                                     float mix) {
+    if (handle) {
+        handle->pipeline.setCompressorParams(threshold_db, ratio, attack_ms, release_ms, mix);
+    }
+}
+
 void pulse_dsp_set_compressor_output_db(PulseDSPHandle handle, float gain_db) {
     if (handle) {
         handle->pipeline.setCompressorOutputGainDb(gain_db);

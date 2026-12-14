@@ -32,7 +32,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -63,7 +63,7 @@ import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 enum class AppTab(val title: String, val icon: ImageVector) {
     HOME("Главная", Icons.Rounded.Home),
     LIBRARY("Медиатека", Icons.Rounded.LibraryMusic),
-    SEARCH("Поиск", Icons.Rounded.Search)
+    SETTINGS("Настройки", Icons.Rounded.Settings)
 }
 
 enum class LibraryCollection {
@@ -177,12 +177,17 @@ fun RootScreen(
                     onOpenLrcEditor = { lrcEditorTrack = it },
                     onOpenDSP = { isDspOpen = true }
                 )
-                AppTab.SEARCH -> SearchScreen(
+                AppTab.SETTINGS -> HomeScreen(
                     library = library,
                     playback = playback,
                     bottomContentPadding = bottomContentPadding,
-                    onOpenLrcEditor = { lrcEditorTrack = it },
-                    onOpenDSP = { isDspOpen = true }
+                    onOpenSettings = { isSettingsOpen = true },
+                    onOpenFolderPicker = { folderPickerLauncher.launch(null) },
+                    onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
+                    onOpenAllTracks = {
+                        selectedTab = AppTab.LIBRARY
+                        activeCollection = LibraryCollection.ON_DEVICE
+                    }
                 )
             }
         }
@@ -210,8 +215,12 @@ fun RootScreen(
             }
 
             CapsuleTabBar(
-                selectedTab = selectedTab,
+                selectedTab = if (isSettingsOpen) AppTab.SETTINGS else selectedTab,
                 onSelectTab = { tab ->
+                    if (tab == AppTab.SETTINGS) {
+                        isSettingsOpen = true
+                        return@CapsuleTabBar
+                    }
                     if (tab == AppTab.LIBRARY && selectedTab == AppTab.LIBRARY) {
                         activeCollection = LibraryCollection.NONE
                     } else if (tab != AppTab.LIBRARY) {

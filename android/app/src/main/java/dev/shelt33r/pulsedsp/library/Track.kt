@@ -32,6 +32,7 @@ data class Track(
     val dateAddedMs: Long,
     val modifiedMs: Long,
     val artworkFileName: String?,
+    val lrcUriString: String? = null,
     val isFavorite: Boolean = false,
     val playCount: Int = 0
 ) {

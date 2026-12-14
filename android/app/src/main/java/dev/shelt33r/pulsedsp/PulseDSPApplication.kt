@@ -28,6 +28,14 @@ class PulseDSPApplication : Application() {
         playbackController = PlaybackController(this, libraryManager, audioEffectSessionManager)
         lyricsManager = LyricsManager(this, playbackController)
 
+        // Pre-load local .lrc / embedded lyrics immediately when track starts playing
+        playbackController.onTrackChangedForLyrics = { track ->
+            lyricsManager.loadLyrics(track)
+        }
+        libraryManager.onFavoriteChanged = { id, fav ->
+            playbackController.syncFavoriteState(id, fav)
+        }
+
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 playbackController.setAppInBackground(false)

@@ -2,16 +2,22 @@ package dev.shelt33r.pulsedsp.ui.screens
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
+import android.media.MediaRouter
+import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -75,25 +82,37 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.audio.RepeatMode
 import dev.shelt33r.pulsedsp.library.LibraryManager
@@ -105,13 +124,18 @@ import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.components.StaticBlurredBackdrop
 import dev.shelt33r.pulsedsp.ui.theme.DSPKnobIcon
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class PlayerDisplayMode {
     ARTWORK,
     LYRICS,
     QUEUE
 }
+
+private val FavoriteCrimson = Color(0xFFFF2D55)
 
 @Composable
 fun FullPlayerScreen(
@@ -123,14 +147,29 @@ fun FullPlayerScreen(
     onOpenLrcEditor: (Track) -> Unit,
     onImportLrc: () -> Unit
 ) {
-    val track by playback.currentTrack.collectAsState()
+    val currentTrack by playback.currentTrack.collectAsState()
+    val libraryTracks by library.tracks.collectAsState()
+    // Bind reactively to library tracks so Favorite state updates immediately
+    val track = remember(currentTrack, libraryTracks) {
+        currentTrack?.let { cur -> libraryTracks.firstOrNull { it.id == cur.id } ?: cur }
+    }
+
     val isPlaying by playback.isPlaying.collectAsState()
     var displayMode by remember { mutableStateOf(PlayerDisplayMode.ARTWORK) }
     var accentColor by remember { mutableStateOf(PulseTheme.Accent) }
     var showOutputPicker by remember { mutableStateOf(false) }
     var lyricsMenuExpanded by remember { mutableStateOf(false) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 150.dp.toPx() }
+    val dragOffsetY = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
+    ) {
         StaticBlurredBackdrop(
             library = library,
             track = track,
@@ -143,34 +182,63 @@ fun FullPlayerScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Top bar: Close (v) + Grabber + optional Lyrics Menu
+            // Top bar with vertical swipe-down gesture & 40dp close button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { _, dragAmount ->
+                                val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                                scope.launch { dragOffsetY.snapTo(next) }
+                            },
+                            onDragEnd = {
+                                scope.launch {
+                                    if (dragOffsetY.value > dismissThresholdPx) {
+                                        onDismiss()
+                                    } else {
+                                        dragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch {
+                                    dragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                }
+                            }
+                        )
+                    }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Свернуть",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Свернуть",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
 
                 Box(
                     modifier = Modifier
-                        .width(40.dp)
+                        .width(42.dp)
                         .height(5.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.35f))
@@ -179,16 +247,16 @@ fun FullPlayerScreen(
                 Spacer(modifier = Modifier.weight(1f))
 
                 if (displayMode == PlayerDisplayMode.LYRICS) {
-                    Box {
+                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(Color.White.copy(alpha = 0.16f))
                                 .clickable { lyricsMenuExpanded = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.MoreHoriz, contentDescription = "Текст", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.MoreHoriz, contentDescription = "Текст", tint = Color.White, modifier = Modifier.size(22.dp))
                         }
 
                         DropdownMenu(
@@ -225,7 +293,7 @@ fun FullPlayerScreen(
                         }
                     }
                 } else {
-                    Spacer(modifier = Modifier.size(36.dp))
+                    Spacer(modifier = Modifier.size(48.dp))
                 }
             }
 
@@ -240,6 +308,19 @@ fun FullPlayerScreen(
                         library = library,
                         track = track,
                         isPlaying = isPlaying,
+                        onSwipeDownDrag = { delta ->
+                            val next = (dragOffsetY.value + delta).coerceAtLeast(0f)
+                            scope.launch { dragOffsetY.snapTo(next) }
+                        },
+                        onSwipeDownEnd = {
+                            scope.launch {
+                                if (dragOffsetY.value > dismissThresholdPx) {
+                                    onDismiss()
+                                } else {
+                                    dragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                }
+                            }
+                        },
                         onToggleFavorite = { track?.let { library.toggleFavorite(it) } },
                         onOpenLrcEditor = { track?.let(onOpenLrcEditor) },
                         onImportLrc = onImportLrc,
@@ -285,6 +366,8 @@ private fun ArtworkModeContent(
     library: LibraryManager,
     track: Track?,
     isPlaying: Boolean,
+    onSwipeDownDrag: (Float) -> Unit,
+    onSwipeDownEnd: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenLrcEditor: () -> Unit,
     onImportLrc: () -> Unit,
@@ -303,6 +386,13 @@ private fun ArtworkModeContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onVerticalDrag = { _, dragAmount -> onSwipeDownDrag(dragAmount) },
+                    onDragEnd = onSwipeDownEnd,
+                    onDragCancel = onSwipeDownEnd
+                )
+            }
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -349,7 +439,7 @@ private fun ArtworkModeContent(
 
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.14f))
                         .clickable(onClick = onToggleFavorite),
@@ -358,8 +448,8 @@ private fun ArtworkModeContent(
                     Icon(
                         imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "Избранное",
-                        tint = if (track.isFavorite) PulseTheme.Accent else Color.White,
-                        modifier = Modifier.size(19.dp)
+                        tint = if (track.isFavorite) FavoriteCrimson else Color.White,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
@@ -368,7 +458,7 @@ private fun ArtworkModeContent(
                 Box {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.14f))
                             .clickable { moreMenuExpanded = true },
@@ -378,7 +468,7 @@ private fun ArtworkModeContent(
                             imageVector = Icons.Rounded.MoreHoriz,
                             contentDescription = "Ещё",
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
 
@@ -426,7 +516,7 @@ private fun LyricsModeContent(
     onRetrySearch: () -> Unit
 ) {
     val state by lyricsManager.state.collectAsState()
-    val currentTimeSec by playback.currentTimeSec.collectAsState()
+    val currentTrack by playback.currentTrack.collectAsState()
 
     when (val s = state) {
         is LyricsState.Idle -> EmptyLyricsView("Нет активного трека", onRetrySearch, onOpenEditor)
@@ -442,9 +532,9 @@ private fun LyricsModeContent(
             }
         }
         is LyricsState.Synced -> SyncedLyricsList(
+            trackId = currentTrack?.id ?: "",
             lines = s.lines,
-            currentTimeSec = currentTimeSec,
-            onSeekSeconds = { playback.seekToSeconds(it) }
+            playback = playback
         )
         is LyricsState.Plain -> {
             Column(
@@ -468,69 +558,163 @@ private fun LyricsModeContent(
     }
 }
 
+/**
+ * 60–120 FPS Apple Music-style synced lyrics view:
+ * - Spring physics (dampingRatio = 0.82f, stiffness = 320f) with left-aligned TransformOrigin(0f, 0.5f)
+ * - No Modifier.blur() on list items; uses Offscreen vertical gradient fade mask
+ * - Binary search polling at 100 ms strictly while RESUMED & visible, updating only when index changes
+ * - Pauses auto-scroll for 2.5 s when the user manually scrolls
+ */
 @Composable
 private fun SyncedLyricsList(
+    trackId: String,
     lines: List<LyricLine>,
-    currentTimeSec: Double,
-    onSeekSeconds: (Double) -> Unit
+    playback: PlaybackController
 ) {
-    val currentMs = (currentTimeSec * 1000.0).toLong()
-    val activeIndex = remember(lines, currentMs) {
-        var best = -1
-        for (i in lines.indices) {
-            val ms = lines[i].timeMs
-            if (ms != null && ms <= currentMs) {
-                best = i
-            }
-        }
-        best
-    }
-
     val listState = rememberLazyListState()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
 
-    // Auto-scroll strictly only while Activity is STARTED (zero background work)
-    LaunchedEffect(activeIndex) {
-        if (activeIndex >= 0 && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            listState.animateScrollToItem(
-                index = activeIndex,
-                scrollOffset = -180
-            )
+    var activeLineIndex by remember(trackId, lines) { mutableIntStateOf(-1) }
+    var userScrollPauseUntilMs by remember { mutableLongStateOf(0L) }
+
+    // Pause auto-scroll for 2.5s whenever user manually drags the lyrics list
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start || interaction is DragInteraction.Stop || interaction is DragInteraction.Cancel) {
+                userScrollPauseUntilMs = System.currentTimeMillis() + 2500L
+            }
+        }
+    }
+
+    // Binary search polling at 100 ms ONLY while Activity is RESUMED and Lyrics tab is visible
+    LaunchedEffect(lifecycleOwner, trackId, lines) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val posMs = playback.currentPositionMs()
+                val nextIndex = findActiveLyricIndexBinary(lines, posMs)
+                if (nextIndex != activeLineIndex) {
+                    activeLineIndex = nextIndex
+                }
+                delay(100L)
+            }
+        }
+    }
+
+    // Smooth auto-scroll to upper third / center when activeLineIndex changes
+    LaunchedEffect(activeLineIndex) {
+        if (activeLineIndex < 0 || activeLineIndex >= lines.size) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        if (now < userScrollPauseUntilMs || listState.isScrollInProgress) return@LaunchedEffect
+
+        val layoutInfo = listState.layoutInfo
+        val viewportHeight = layoutInfo.viewportSize.height
+        val targetY = (viewportHeight * 0.30f).roundToInt()
+        val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeLineIndex }
+
+        if (visibleItem != null) {
+            val delta = (visibleItem.offset - targetY).toFloat()
+            if (abs(delta) > 8f) {
+                listState.animateScrollBy(
+                    value = delta,
+                    animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
+                )
+            }
+        } else {
+            listState.animateScrollToItem(index = activeLineIndex, scrollOffset = -targetY)
         }
     }
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 48.dp, horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.00f to Color.Transparent,
+                        0.09f to Color.Black,
+                        0.88f to Color.Black,
+                        1.00f to Color.Transparent
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+            },
+        contentPadding = PaddingValues(top = 64.dp, bottom = 140.dp, start = 24.dp, end = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         itemsIndexed(lines, key = { idx, item -> "${idx}_${item.id}" }) { index, line ->
-            val isActive = index == activeIndex
-            val distance = if (activeIndex >= 0) abs(index - activeIndex) else 3
-            val alpha = when {
+            val isActive = index == activeLineIndex
+            val distance = if (activeLineIndex >= 0) abs(index - activeLineIndex) else 2
+            val targetScale = if (isActive) 1.0f else 0.93f
+            val targetAlpha = when {
                 isActive -> 1.0f
-                distance == 1 -> 0.55f
-                distance == 2 -> 0.34f
-                else -> 0.18f
+                distance == 1 -> 0.45f
+                else -> 0.25f
             }
+
+            val animScale by animateFloatAsState(
+                targetValue = targetScale,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+                label = "lyricScale"
+            )
+            val animAlpha by animateFloatAsState(
+                targetValue = targetAlpha,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+                label = "lyricAlpha"
+            )
 
             Text(
                 text = line.text.ifBlank { "•••" },
-                fontSize = if (isActive) 24.sp else 20.sp,
-                fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                color = Color.White.copy(alpha = alpha),
-                textAlign = TextAlign.Center,
-                lineHeight = if (isActive) 30.sp else 26.sp,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                textAlign = TextAlign.Start,
+                lineHeight = 31.sp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = animScale
+                        scaleY = animScale
+                        alpha = animAlpha
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
                     .clickable {
-                        line.timeSeconds?.let(onSeekSeconds)
+                        line.timeSeconds?.let { sec ->
+                            userScrollPauseUntilMs = 0L
+                            playback.seekToSeconds(sec)
+                            scope.launch {
+                                activeLineIndex = index
+                            }
+                        }
                     }
             )
         }
     }
+}
+
+private fun findActiveLyricIndexBinary(lines: List<LyricLine>, currentMs: Long): Int {
+    if (lines.isEmpty()) return -1
+    var low = 0
+    var high = lines.lastIndex
+    var best = -1
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        val t = lines[mid].timeMs
+        if (t == null) {
+            low = mid + 1
+            continue
+        }
+        if (t <= currentMs) {
+            best = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    return best
 }
 
 @Composable
@@ -719,7 +903,6 @@ private fun PlayerControlsBar(
             .padding(horizontal = 22.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Custom thin draggable progress bar + technical readout
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -792,7 +975,6 @@ private fun PlayerControlsBar(
             }
         }
 
-        // Transport row: Shuffle, Prev, Play/Pause, Next, Repeat
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -846,7 +1028,6 @@ private fun PlayerControlsBar(
             }
         }
 
-        // Bottom 4-button action row: Lyrics, Output Route, DSP Knob, Queue
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -916,20 +1097,17 @@ private fun PlayerControlsBar(
     }
 }
 
+@Suppress("DEPRECATION")
 @Composable
 private fun AudioOutputRouteDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val outputs = remember {
-        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter {
-            it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-        }
+    val mediaRouter = remember { context.getSystemService(Context.MEDIA_ROUTER_SERVICE) as MediaRouter }
+    var selectedRoute by remember { mutableStateOf(mediaRouter.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO)) }
+    val routes = remember(selectedRoute) {
+        val count = mediaRouter.routeCount
+        (0 until count)
+            .map { mediaRouter.getRouteAt(it) }
+            .filter { (it.supportedTypes and MediaRouter.ROUTE_TYPE_LIVE_AUDIO) != 0 }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -948,60 +1126,81 @@ private fun AudioOutputRouteDialog(onDismiss: () -> Unit) {
                 color = Color.White
             )
 
-            outputs.forEach { device ->
-                val isExternal = device.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                val label = when (device.type) {
-                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Динамик телефона"
-                    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Проводные наушники"
-                    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "USB DAC / Гарнитура"
-                    else -> device.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth аудио"
-                }
+            routes.forEach { route ->
+                val isSelected = route == selectedRoute
+                val name = route.name?.toString()?.takeIf { it.isNotBlank() } ?: "Аудиовыход"
+                val isBluetooth = route.deviceType == MediaRouter.RouteInfo.DEVICE_TYPE_BLUETOOTH
                 val icon = when {
-                    device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Icons.Rounded.PhoneAndroid
-                    device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || device.type == AudioDeviceInfo.TYPE_BLE_HEADSET -> Icons.Rounded.BluetoothAudio
+                    isBluetooth -> Icons.Rounded.BluetoothAudio
+                    route.isDefault -> Icons.Rounded.PhoneAndroid
                     else -> Icons.Rounded.Speaker
                 }
-                val isPreferred = isExternal || outputs.none { it.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (isPreferred) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f))
-                        .clickable { onDismiss() }
+                        .background(if (isSelected) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f))
+                        .clickable {
+                            try {
+                                mediaRouter.selectRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO, route)
+                                selectedRoute = route
+                            } catch (_: Throwable) {
+                            }
+                            onDismiss()
+                        }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (isPreferred) Color.Black else Color.White,
+                        tint = if (isSelected) Color.Black else Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = label,
+                        text = name,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isPreferred) Color.Black else Color.White,
+                        color = if (isSelected) Color.Black else Color.White,
                         modifier = Modifier.weight(1f)
                     )
-                    if (isPreferred) {
+                    if (isSelected) {
                         Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                     }
                 }
             }
 
-            Button(
-                onClick = {
-                    context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                    onDismiss()
-                },
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = PulseTheme.ElevatedSurface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Настройки Bluetooth", color = PulseTheme.Accent, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Button(
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Settings.Panel.ACTION_VOLUME))
+                            } catch (_: Throwable) {
+                            }
+                            onDismiss()
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = PulseTheme.ElevatedSurface),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Панель звука", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                        onDismiss()
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = PulseTheme.ElevatedSurface),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Bluetooth", color = PulseTheme.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
