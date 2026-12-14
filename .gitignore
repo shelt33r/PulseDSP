@@ -1,0 +1,22 @@
+# Xcode / iOS
+*.xcodeproj
+DerivedData/
+build/
+.DS_Store
+*.ipa
+*.xcarchive
+xcuserdata/
+*.xcuserstate
+*.moved-aside
+
+# C++ / Tests
+*.o
+*.obj
+*.exe
+*.out
+test_coredsp
+CoreDSP/build/
+
+# IDE / Misc
+.vscode/
+.idea/

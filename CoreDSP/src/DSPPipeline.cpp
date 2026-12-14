@@ -1,0 +1,146 @@
+#include "PulseDSP/DSPPipeline.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace pulsedsp {
+
+DSPPipeline::DSPPipeline() noexcept {
+    for (auto& g : eqBandGains_) {
+        g.store(0.0f, std::memory_order_relaxed);
+    }
+    resetDSPState();
+}
+
+void DSPPipeline::setSampleRate(double sampleRate) noexcept {
+    if (sampleRate > 8000.0) {
+        sampleRate_.store(sampleRate, std::memory_order_relaxed);
+        compressor_.setSampleRate(sampleRate);
+        eq_.setSampleRate(sampleRate);
+        limiter_.setSampleRate(sampleRate);
+    }
+}
+
+void DSPPipeline::resetDSPState() noexcept {
+    resampler_.reset();
+    compressor_.reset();
+    eq_.reset();
+    limiter_.reset();
+    smoothedOutputGainLin_ = std::pow(10.0f, compressorOutputGainDb_.load(std::memory_order_relaxed) * 0.05f);
+    fadeInSamplesRemaining_ = 64;
+}
+
+void DSPPipeline::setSpeed(float speed) noexcept {
+    speed_.store(std::clamp(speed, VarispeedResampler::kMinRate, VarispeedResampler::kMaxRate),
+                 std::memory_order_relaxed);
+}
+
+void DSPPipeline::setCompressorBypass(bool bypass) noexcept {
+    compressorBypass_.store(bypass, std::memory_order_relaxed);
+}
+
+void DSPPipeline::setCompressorPreset(CompressorPreset preset) noexcept {
+    compressorPreset_.store(static_cast<int>(preset), std::memory_order_relaxed);
+}
+
+void DSPPipeline::setCompressorOutputGainDb(float gainDb) noexcept {
+    compressorOutputGainDb_.store(std::clamp(gainDb, -18.0f, 12.0f), std::memory_order_relaxed);
+}
+
+void DSPPipeline::setEQBypass(bool bypass) noexcept {
+    eqBypass_.store(bypass, std::memory_order_relaxed);
+    eqDirty_.store(true, std::memory_order_release);
+}
+
+void DSPPipeline::setEQBandGain(size_t bandIndex, float gainDb) noexcept {
+    if (bandIndex < BiquadEQ::kNumBands) {
+        eqBandGains_[bandIndex].store(std::clamp(gainDb, -12.0f, 12.0f), std::memory_order_relaxed);
+        eqDirty_.store(true, std::memory_order_release);
+    }
+}
+
+float DSPPipeline::eqBandGain(size_t bandIndex) const noexcept {
+    if (bandIndex < BiquadEQ::kNumBands) {
+        return eqBandGains_[bandIndex].load(std::memory_order_relaxed);
+    }
+    return 0.0f;
+}
+
+void DSPPipeline::setLimiterEnabled(bool enabled) noexcept {
+    limiterEnabled_.store(enabled, std::memory_order_relaxed);
+}
+
+void DSPPipeline::syncEQParamsRT() noexcept {
+    if (eqDirty_.exchange(false, std::memory_order_acquire)) {
+        eq_.setBypass(eqBypass_.load(std::memory_order_relaxed));
+        std::array<float, BiquadEQ::kNumBands> gains{};
+        for (size_t i = 0; i < BiquadEQ::kNumBands; ++i) {
+            gains[i] = eqBandGains_[i].load(std::memory_order_relaxed);
+        }
+        eq_.setAllBandGains(gains);
+    }
+}
+
+size_t DSPPipeline::renderPreCompressor(float* interleavedOut,
+                                        size_t frames,
+                                        double& outSourceFramesConsumed) noexcept {
+    const float currentSpeed = speed_.load(std::memory_order_relaxed);
+    const size_t produced = resampler_.process(ring_, interleavedOut, frames, currentSpeed, outSourceFramesConsumed);
+
+    if (fadeInSamplesRemaining_ > 0 && produced > 0) {
+        const size_t fadeTotal = 64;
+        for (size_t i = 0; i < produced && fadeInSamplesRemaining_ > 0; ++i) {
+            const float alpha = static_cast<float>(fadeTotal - fadeInSamplesRemaining_ + 1) / static_cast<float>(fadeTotal);
+            interleavedOut[i * 2] *= alpha;
+            interleavedOut[i * 2 + 1] *= alpha;
+            --fadeInSamplesRemaining_;
+        }
+    }
+
+    return produced;
+}
+
+void DSPPipeline::processBuiltInCompressor(float* interleaved, size_t frames) noexcept {
+    if (compressorBypass_.load(std::memory_order_relaxed) || frames == 0) {
+        return;
+    }
+    const auto preset = static_cast<CompressorPreset>(compressorPreset_.load(std::memory_order_relaxed));
+    compressor_.setPreset(preset);
+    compressor_.process(interleaved, frames);
+}
+
+void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexcept {
+    if (frames == 0) {
+        return;
+    }
+
+    // Apply compressor Output Level only when compressor is active (not bypassed).
+    if (!compressorBypass_.load(std::memory_order_relaxed)) {
+        const float targetDb = compressorOutputGainDb_.load(std::memory_order_relaxed);
+        const float targetLin = std::pow(10.0f, targetDb * 0.05f);
+        if (std::fabs(targetLin - smoothedOutputGainLin_) > 1e-4f || std::fabs(targetLin - 1.0f) > 1e-4f) {
+            constexpr float kSmooth = 0.005f;
+            for (size_t i = 0; i < frames; ++i) {
+                smoothedOutputGainLin_ += (targetLin - smoothedOutputGainLin_) * kSmooth;
+                interleaved[i * 2] *= smoothedOutputGainLin_;
+                interleaved[i * 2 + 1] *= smoothedOutputGainLin_;
+            }
+        }
+    }
+
+    syncEQParamsRT();
+    eq_.process(interleaved, frames);
+
+    limiter_.setEnabled(limiterEnabled_.load(std::memory_order_relaxed));
+    limiter_.process(interleaved, frames);
+}
+
+size_t DSPPipeline::processFull(float* interleavedOut,
+                                size_t frames,
+                                double& outSourceFramesConsumed) noexcept {
+    const size_t produced = renderPreCompressor(interleavedOut, frames, outSourceFramesConsumed);
+    processBuiltInCompressor(interleavedOut, frames);
+    processPostCompressor(interleavedOut, frames);
+    return produced;
+}
+
+} // namespace pulsedsp

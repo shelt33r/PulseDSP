@@ -1,0 +1,141 @@
+#include "PulseDSP/PulseDSP_CAPI.h"
+#include "PulseDSP/DSPPipeline.hpp"
+#include "PulseDSP/LrcParser.hpp"
+#include <cstdlib>
+#include <cstring>
+
+struct PulseDSPContext {
+    pulsedsp::DSPPipeline pipeline;
+};
+
+extern "C" {
+
+PulseDSPHandle pulse_dsp_create(double sample_rate) {
+    auto* ctx = new PulseDSPContext();
+    ctx->pipeline.setSampleRate(sample_rate);
+    return ctx;
+}
+
+void pulse_dsp_destroy(PulseDSPHandle handle) {
+    delete handle;
+}
+
+void pulse_dsp_set_sample_rate(PulseDSPHandle handle, double sample_rate) {
+    if (handle) {
+        handle->pipeline.setSampleRate(sample_rate);
+    }
+}
+
+void pulse_dsp_reset(PulseDSPHandle handle) {
+    if (handle) {
+        handle->pipeline.resetDSPState();
+    }
+}
+
+size_t pulse_dsp_ring_available_read(PulseDSPHandle handle) {
+    return handle ? handle->pipeline.ringBuffer().availableRead() : 0;
+}
+
+size_t pulse_dsp_ring_available_write(PulseDSPHandle handle) {
+    return handle ? handle->pipeline.ringBuffer().availableWrite() : 0;
+}
+
+size_t pulse_dsp_ring_write(PulseDSPHandle handle, const float* interleaved_stereo, size_t frames) {
+    return handle ? handle->pipeline.ringBuffer().write(interleaved_stereo, frames) : 0;
+}
+
+void pulse_dsp_ring_clear(PulseDSPHandle handle) {
+    if (handle) {
+        handle->pipeline.ringBuffer().clear();
+    }
+}
+
+void pulse_dsp_set_speed(PulseDSPHandle handle, float speed) {
+    if (handle) {
+        handle->pipeline.setSpeed(speed);
+    }
+}
+
+void pulse_dsp_set_compressor_bypass(PulseDSPHandle handle, int32_t bypass) {
+    if (handle) {
+        handle->pipeline.setCompressorBypass(bypass != 0);
+    }
+}
+
+void pulse_dsp_set_compressor_preset(PulseDSPHandle handle, int32_t preset) {
+    if (handle) {
+        handle->pipeline.setCompressorPreset(static_cast<pulsedsp::CompressorPreset>(preset));
+    }
+}
+
+void pulse_dsp_set_compressor_output_db(PulseDSPHandle handle, float gain_db) {
+    if (handle) {
+        handle->pipeline.setCompressorOutputGainDb(gain_db);
+    }
+}
+
+void pulse_dsp_set_eq_bypass(PulseDSPHandle handle, int32_t bypass) {
+    if (handle) {
+        handle->pipeline.setEQBypass(bypass != 0);
+    }
+}
+
+void pulse_dsp_set_eq_band(PulseDSPHandle handle, size_t band_index, float gain_db) {
+    if (handle) {
+        handle->pipeline.setEQBandGain(band_index, gain_db);
+    }
+}
+
+void pulse_dsp_set_limiter_enabled(PulseDSPHandle handle, int32_t enabled) {
+    if (handle) {
+        handle->pipeline.setLimiterEnabled(enabled != 0);
+    }
+}
+
+size_t pulse_dsp_process_full(PulseDSPHandle handle,
+                              float* interleaved_out,
+                              size_t frames,
+                              double* out_source_frames_consumed) {
+    if (!handle) {
+        if (out_source_frames_consumed) *out_source_frames_consumed = 0.0;
+        return 0;
+    }
+    double consumed = 0.0;
+    const size_t produced = handle->pipeline.processFull(interleaved_out, frames, consumed);
+    if (out_source_frames_consumed) {
+        *out_source_frames_consumed = consumed;
+    }
+    return produced;
+}
+
+PulseLrcDocumentC pulse_lrc_parse(const char* utf8_content) {
+    PulseLrcDocumentC out{};
+    if (!utf8_content) {
+        return out;
+    }
+    const pulsedsp::LrcDocument doc = pulsedsp::LrcParser::parse(std::string(utf8_content));
+    out.offset_ms = doc.offsetMs;
+    out.has_synced_timestamps = doc.hasSyncedTimestamps ? 1 : 0;
+    out.line_count = doc.lines.size();
+    if (out.line_count > 0) {
+        out.lines = static_cast<PulseLrcLineC*>(std::calloc(out.line_count, sizeof(PulseLrcLineC)));
+        for (size_t i = 0; i < out.line_count; ++i) {
+            out.lines[i].time_ms = doc.lines[i].timeMs;
+            const size_t len = doc.lines[i].text.size();
+            out.lines[i].text = static_cast<char*>(std::malloc(len + 1));
+            std::memcpy(out.lines[i].text, doc.lines[i].text.c_str(), len + 1);
+        }
+    }
+    return out;
+}
+
+void pulse_lrc_free(PulseLrcDocumentC doc) {
+    if (doc.lines) {
+        for (size_t i = 0; i < doc.line_count; ++i) {
+            std::free(doc.lines[i].text);
+        }
+        std::free(doc.lines);
+    }
+}
+
+} // extern "C"

@@ -1,0 +1,391 @@
+import Foundation
+import MediaPlayer
+import UIKit
+
+enum RepeatMode: Int, CaseIterable {
+    case off = 0
+    case all = 1
+    case one = 2
+
+    mutating func cycle() {
+        self = RepeatMode(rawValue: (rawValue + 1) % 3) ?? .off
+    }
+}
+
+@MainActor
+final class PlaybackController: ObservableObject {
+    @Published private(set) var queue: [Track] = []
+    @Published private(set) var currentIndex: Int = -1
+    @Published private(set) var currentTrack: Track?
+    @Published private(set) var isPlaying: Bool = false
+    @Published private(set) var currentTime: TimeInterval = 0
+    @Published private(set) var duration: TimeInterval = 0
+    @Published var isShuffleEnabled: Bool = false
+    @Published var repeatMode: RepeatMode = .off
+
+    @Published var dspSettings: DSPSettings {
+        didSet {
+            dspSettings.save()
+            applyDSPSettings()
+        }
+    }
+
+    @Published private(set) var auv3Status: PulseAUv3Status = .notChecked
+    @Published private(set) var actualIOBufferMs: Double = 23.0
+    @Published private(set) var hardwareSampleRate: Double = 48000.0
+    @Published private(set) var activeFormatLabel: String = "PCM"
+
+    private let engine = PulseAudioEngine()
+    private weak var library: LibraryManager?
+    private var uiTimer: Timer?
+    private var isForeground: Bool = true
+    private var originalQueueBeforeShuffle: [Track] = []
+
+    init(library: LibraryManager) {
+        self.library = library
+        self.dspSettings = DSPSettings.load()
+
+        setupEngineCallbacks()
+        setupRemoteCommands()
+        applyDSPSettings()
+        refreshDiagnostics()
+    }
+
+    var auv3AudioUnit: AUAudioUnit? {
+        engine.auv3AudioUnit
+    }
+
+    private func setupEngineCallbacks() {
+        engine.onTrackFinished = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.handleTrackFinished()
+            }
+        }
+        engine.onPlaybackStateChanged = { [weak self] playing in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.isPlaying = playing
+                self.updateTimerState()
+                self.publishNowPlayingInfo()
+            }
+        }
+        engine.onRoutePaused = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.isPlaying = false
+                self.updateTimerState()
+                self.publishNowPlayingInfo()
+            }
+        }
+    }
+
+    // MARK: - Scene Phase / Background Energy Optimization
+
+    func handleScenePhaseChange(isActive: Bool) {
+        isForeground = isActive
+        engine.updateBufferDuration(forBackground: !isActive)
+        refreshDiagnostics()
+        updateTimerState()
+    }
+
+    private func refreshDiagnostics() {
+        actualIOBufferMs = engine.actualIOBufferMs
+        hardwareSampleRate = engine.hardwareSampleRate
+        auv3Status = engine.auv3Status
+    }
+
+    func refreshAUv3Status() {
+        engine.refreshAUv3Availability { [weak self] status in
+            Task { @MainActor [weak self] in
+                self?.auv3Status = status
+            }
+        }
+    }
+
+    // MARK: - Queue & Transport
+
+    func playTrack(_ track: Track, in list: [Track], startShuffled: Bool = false) {
+        if startShuffled {
+            isShuffleEnabled = true
+            originalQueueBeforeShuffle = list
+            var shuffled = list.filter { $0.id != track.id }.shuffled()
+            shuffled.insert(track, at: 0)
+            queue = shuffled
+            currentIndex = 0
+        } else {
+            originalQueueBeforeShuffle = list
+            if isShuffleEnabled {
+                var shuffled = list.filter { $0.id != track.id }.shuffled()
+                shuffled.insert(track, at: 0)
+                queue = shuffled
+                currentIndex = 0
+            } else {
+                queue = list
+                currentIndex = list.firstIndex(of: track) ?? 0
+            }
+        }
+        loadAndPlayCurrent()
+    }
+
+    func jumpToQueueIndex(_ index: Int) {
+        guard queue.indices.contains(index) else { return }
+        currentIndex = index
+        loadAndPlayCurrent()
+    }
+
+    func moveQueueItems(from source: IndexSet, to destination: Int) {
+        let activeID = currentTrack?.id
+        queue.move(fromOffsets: source, toOffset: destination)
+        if let activeID = activeID, let newIdx = queue.firstIndex(where: { $0.id == activeID }) {
+            currentIndex = newIdx
+        }
+    }
+
+    func togglePlayPause() {
+        if currentTrack == nil, let first = library?.tracks.first {
+            playTrack(first, in: library?.tracks ?? [first])
+            return
+        }
+        if isPlaying {
+            engine.pause()
+            isPlaying = false
+        } else {
+            engine.play()
+            isPlaying = true
+        }
+        updateTimerState()
+        publishNowPlayingInfo()
+    }
+
+    func play() {
+        guard currentTrack != nil else { return }
+        engine.play()
+        isPlaying = true
+        updateTimerState()
+        publishNowPlayingInfo()
+    }
+
+    func pause() {
+        engine.pause()
+        isPlaying = false
+        updateTimerState()
+        publishNowPlayingInfo()
+    }
+
+    func nextTrack() {
+        guard !queue.isEmpty else { return }
+        if repeatMode == .one {
+            seek(to: 0)
+            return
+        }
+        if currentIndex + 1 < queue.count {
+            currentIndex += 1
+            loadAndPlayCurrent()
+        } else if repeatMode == .all {
+            currentIndex = 0
+            loadAndPlayCurrent()
+        } else {
+            pause()
+            seek(to: 0)
+        }
+    }
+
+    func previousTrack() {
+        guard !queue.isEmpty else { return }
+        if currentTime > 3.0 {
+            seek(to: 0)
+            return
+        }
+        if currentIndex - 1 >= 0 {
+            currentIndex -= 1
+            loadAndPlayCurrent()
+        } else if repeatMode == .all {
+            currentIndex = queue.count - 1
+            loadAndPlayCurrent()
+        } else {
+            seek(to: 0)
+        }
+    }
+
+    func seek(to seconds: TimeInterval) {
+        let clamped = max(0, min(seconds, duration))
+        engine.seek(toSeconds: clamped)
+        currentTime = clamped
+        publishNowPlayingInfo()
+    }
+
+    func toggleShuffle() {
+        isShuffleEnabled.toggle()
+        guard let active = currentTrack else { return }
+        if isShuffleEnabled {
+            if originalQueueBeforeShuffle.isEmpty {
+                originalQueueBeforeShuffle = queue
+            }
+            var rest = originalQueueBeforeShuffle.filter { $0.id != active.id }.shuffled()
+            rest.insert(active, at: 0)
+            queue = rest
+            currentIndex = 0
+        } else if !originalQueueBeforeShuffle.isEmpty {
+            queue = originalQueueBeforeShuffle
+            currentIndex = queue.firstIndex(of: active) ?? 0
+        }
+    }
+
+    private func handleTrackFinished() {
+        if repeatMode == .one {
+            seek(to: 0)
+            play()
+            return
+        }
+        if currentIndex + 1 < queue.count {
+            currentIndex += 1
+            loadAndPlayCurrent()
+        } else if repeatMode == .all, !queue.isEmpty {
+            currentIndex = 0
+            loadAndPlayCurrent()
+        } else {
+            isPlaying = false
+            updateTimerState()
+            publishNowPlayingInfo()
+        }
+    }
+
+    private func loadAndPlayCurrent() {
+        guard queue.indices.contains(currentIndex) else { return }
+        let track = queue[currentIndex]
+        currentTrack = track
+        currentTime = 0
+        duration = track.duration
+        activeFormatLabel = track.formatLabel
+
+        do {
+            try engine.load(track.fileURL, startPlaying: true)
+            isPlaying = true
+            library?.recordPlay(for: track)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let self = self else { return }
+                if self.engine.durationSeconds > 0 {
+                    self.duration = self.engine.durationSeconds
+                }
+                self.activeFormatLabel = self.engine.sourceFormatLabel
+                self.refreshDiagnostics()
+                self.publishNowPlayingInfo()
+            }
+            updateTimerState()
+            publishNowPlayingInfo()
+        } catch {
+            isPlaying = false
+            updateTimerState()
+        }
+    }
+
+    // MARK: - DSP Application
+
+    func applyDSPSettings() {
+        engine.setSpeed(dspSettings.speed)
+        engine.setCompressorMode(PulseCompressorMode(rawValue: dspSettings.compressorMode.rawValue) ?? .builtIn)
+        engine.setCompressorPreset(dspSettings.compressorPreset.rawValue)
+        engine.setCompressorBypass(dspSettings.compressorBypass)
+        engine.setCompressorOutputGainDb(dspSettings.compressorOutputDb)
+        engine.setEQBypass(dspSettings.eqBypass)
+        for (idx, gain) in dspSettings.eqBands.enumerated() {
+            engine.setEQBand(idx, gainDb: gain)
+        }
+        engine.setLimiterEnabled(dspSettings.limiterEnabled)
+        refreshDiagnostics()
+        publishNowPlayingInfo()
+    }
+
+    // MARK: - Foreground UI Progress Timer (Disabled in background for zero wakeups)
+
+    private func updateTimerState() {
+        uiTimer?.invalidate()
+        uiTimer = nil
+        guard isForeground && isPlaying else { return }
+        uiTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.currentTime = self.engine.currentPositionSeconds
+                if self.engine.durationSeconds > 0 {
+                    self.duration = self.engine.durationSeconds
+                }
+            }
+        }
+    }
+
+    // MARK: - Event-Driven MPNowPlayingInfoCenter & MPRemoteCommandCenter
+
+    private func setupRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+
+        center.playCommand.isEnabled = true
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.play() }
+            return .success
+        }
+
+        center.pauseCommand.isEnabled = true
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.pause() }
+            return .success
+        }
+
+        center.togglePlayPauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.togglePlayPause() }
+            return .success
+        }
+
+        center.nextTrackCommand.isEnabled = true
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.nextTrack() }
+            return .success
+        }
+
+        center.previousTrackCommand.isEnabled = true
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.previousTrack() }
+            return .success
+        }
+
+        center.changePlaybackPositionCommand.isEnabled = true
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            Task { @MainActor [weak self] in self?.seek(to: posEvent.positionTime) }
+            return .success
+        }
+
+        center.changePlaybackRateCommand.isEnabled = true
+        center.changePlaybackRateCommand.supportedPlaybackRates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+        center.changePlaybackRateCommand.addTarget { [weak self] event in
+            guard let rateEvent = event as? MPChangePlaybackRateCommandEvent else { return .commandFailed }
+            Task { @MainActor [weak self] in
+                self?.dspSettings.speed = max(0.5, min(2.0, rateEvent.playbackRate))
+            }
+            return .success
+        }
+    }
+
+    private func publishNowPlayingInfo() {
+        guard let track = currentTrack else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track.title,
+            MPMediaItemPropertyArtist: track.artist,
+            MPMediaItemPropertyAlbumTitle: track.album,
+            MPMediaItemPropertyPlaybackDuration: duration > 0 ? duration : track.duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: engine.currentPositionSeconds,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(dspSettings.speed) : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(dspSettings.speed)
+        ]
+
+        if let art = library?.artworkImage(for: track) {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: art.size) { _ in art }
+        }
+
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+}

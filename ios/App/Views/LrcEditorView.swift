@@ -1,0 +1,195 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct LrcEditorView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var lyricsManager: LyricsManager
+
+    let track: Track
+
+    @State private var lines: [LyricLine] = []
+    @State private var selectedIndex: Int = 0
+    @State private var isImporterPresented = false
+
+    private var currentTimestampText: String {
+        let ms = Int(max(0, playback.currentTime) * 1000.0)
+        let dummy = LyricLine(timeMs: ms, text: "")
+        return dummy.formattedTimestamp
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                // Mini Transport Bar
+                HStack(spacing: 14) {
+                    Button {
+                        playback.seek(to: max(0, playback.currentTime - 3))
+                    } label: {
+                        Image(systemName: "gobackward.5")
+                            .font(.system(size: 18))
+                            .foregroundColor(.white)
+                    }
+
+                    Button {
+                        playback.togglePlayPause()
+                    } label: {
+                        Image(systemName: playback.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                            .font(.system(size: 32))
+                            .foregroundColor(PulseTheme.accent)
+                    }
+
+                    Button {
+                        playback.seek(to: playback.currentTime + 3)
+                    } label: {
+                        Image(systemName: "goforward.5")
+                            .font(.system(size: 18))
+                            .foregroundColor(.white)
+                    }
+
+                    Spacer()
+
+                    Text(currentTimestampText)
+                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(PulseTheme.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Color(white: 0.10))
+
+                // Editable LRC Lines
+                List {
+                    ForEach(Array(lines.enumerated()), id: \.element.id) { idx, line in
+                        HStack(spacing: 8) {
+                            Button {
+                                selectedIndex = idx
+                            } label: {
+                                Text(line.timeMs != nil ? line.formattedTimestamp : "[--:--.--]")
+                                    .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                                    .foregroundColor(selectedIndex == idx ? PulseTheme.accent : PulseTheme.secondaryText)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 4)
+                                    .background(selectedIndex == idx ? PulseTheme.accent.opacity(0.18) : Color.white.opacity(0.06))
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain)
+
+                            TextField("Текст строки", text: Binding(
+                                get: { lines.indices.contains(idx) ? lines[idx].text : "" },
+                                set: { newVal in
+                                    if lines.indices.contains(idx) {
+                                        lines[idx].text = newVal
+                                    }
+                                }
+                            ), onEditingChanged: { editing in
+                                if editing { selectedIndex = idx }
+                            })
+                            .font(.system(size: 15))
+                            .foregroundColor(.white)
+                        }
+                        .listRowBackground(selectedIndex == idx ? Color.white.opacity(0.06) : Color.clear)
+                    }
+                    .onDelete { offsets in
+                        lines.remove(atOffsets: offsets)
+                        if lines.isEmpty {
+                            lines.append(LyricLine(timeMs: nil, text: ""))
+                        }
+                        selectedIndex = min(selectedIndex, lines.count - 1)
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+
+                // Bottom Action Bar: Вставить таймкод + Добавить строку
+                HStack(spacing: 12) {
+                    Button {
+                        lines.append(LyricLine(timeMs: nil, text: ""))
+                        selectedIndex = lines.count - 1
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 44, height: 44)
+                            .background(PulseTheme.cardSurface)
+                            .clipShape(Circle())
+                    }
+
+                    Button {
+                        stampCurrentTimestamp()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "clock.badge.checkmark")
+                            Text("Вставить таймкод \(currentTimestampText)")
+                                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                        }
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(PulseTheme.accent)
+                        .clipShape(Capsule())
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(Color(white: 0.10))
+            }
+            .background(PulseTheme.background.ignoresSafeArea())
+            .navigationTitle("Редактор .lrc")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Отмена") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        isImporterPresented = true
+                    } label: {
+                        Image(systemName: "doc.badge.plus")
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Сохранить") {
+                        lyricsManager.saveLrc(lines: lines, for: track)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .foregroundColor(PulseTheme.accent)
+                }
+            }
+            .fileImporter(
+                isPresented: $isImporterPresented,
+                allowedContentTypes: [UTType(filenameExtension: "lrc") ?? .plainText],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    if let content = try? String(contentsOf: url, encoding: .utf8) {
+                        let parsed = lyricsManager.parseLrcWithCoreDSP(content)
+                        if !parsed.isEmpty {
+                            lines = parsed
+                            selectedIndex = 0
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                lines = lyricsManager.currentLinesForEditing()
+                selectedIndex = 0
+            }
+        }
+    }
+
+    private func stampCurrentTimestamp() {
+        guard lines.indices.contains(selectedIndex) else { return }
+        let ms = Int(max(0, playback.currentTime) * 1000.0)
+        lines[selectedIndex].timeMs = ms
+        if selectedIndex + 1 < lines.count {
+            selectedIndex += 1
+        }
+    }
+}

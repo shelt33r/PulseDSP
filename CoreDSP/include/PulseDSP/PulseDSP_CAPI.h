@@ -1,0 +1,54 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct PulseDSPContext* PulseDSPHandle;
+
+typedef struct PulseLrcLineC {
+    int64_t time_ms; // -1 if unsynced
+    char* text;
+} PulseLrcLineC;
+
+typedef struct PulseLrcDocumentC {
+    int64_t offset_ms;
+    int32_t has_synced_timestamps;
+    size_t line_count;
+    PulseLrcLineC* lines;
+} PulseLrcDocumentC;
+
+// --- DSP Pipeline C API (cross-platform handle for Android JNI / C callers) ---
+PulseDSPHandle pulse_dsp_create(double sample_rate);
+void pulse_dsp_destroy(PulseDSPHandle handle);
+void pulse_dsp_set_sample_rate(PulseDSPHandle handle, double sample_rate);
+void pulse_dsp_reset(PulseDSPHandle handle);
+
+size_t pulse_dsp_ring_available_read(PulseDSPHandle handle);
+size_t pulse_dsp_ring_available_write(PulseDSPHandle handle);
+size_t pulse_dsp_ring_write(PulseDSPHandle handle, const float* interleaved_stereo, size_t frames);
+void pulse_dsp_ring_clear(PulseDSPHandle handle);
+
+void pulse_dsp_set_speed(PulseDSPHandle handle, float speed);
+void pulse_dsp_set_compressor_bypass(PulseDSPHandle handle, int32_t bypass);
+void pulse_dsp_set_compressor_preset(PulseDSPHandle handle, int32_t preset);
+void pulse_dsp_set_compressor_output_db(PulseDSPHandle handle, float gain_db);
+void pulse_dsp_set_eq_bypass(PulseDSPHandle handle, int32_t bypass);
+void pulse_dsp_set_eq_band(PulseDSPHandle handle, size_t band_index, float gain_db);
+void pulse_dsp_set_limiter_enabled(PulseDSPHandle handle, int32_t enabled);
+
+size_t pulse_dsp_process_full(PulseDSPHandle handle,
+                              float* interleaved_out,
+                              size_t frames,
+                              double* out_source_frames_consumed);
+
+// --- LRC Parser C API ---
+PulseLrcDocumentC pulse_lrc_parse(const char* utf8_content);
+void pulse_lrc_free(PulseLrcDocumentC doc);
+
+#ifdef __cplusplus
+}
+#endif

@@ -1,0 +1,99 @@
+#pragma once
+
+#include "PulseDSP/BiquadEQ.hpp"
+#include "PulseDSP/Compressor.hpp"
+#include "PulseDSP/PeakLimiter.hpp"
+#include "PulseDSP/RingBuffer.hpp"
+#include "PulseDSP/VarispeedResampler.hpp"
+#include <array>
+#include <atomic>
+#include <cstddef>
+
+namespace pulsedsp {
+
+/// Unified lock-free DSP pipeline:
+/// RingBuffer -> VarispeedResampler -> [Compressor Slot: Built-in C++ OR External AUv3]
+///   -> Compressor Output Gain -> BiquadEQ -> PeakLimiter (-0.5 dB).
+class DSPPipeline {
+public:
+    DSPPipeline() noexcept;
+
+    RingBuffer& ringBuffer() noexcept { return ring_; }
+    const RingBuffer& ringBuffer() const noexcept { return ring_; }
+
+    void setSampleRate(double sampleRate) noexcept;
+    double sampleRate() const noexcept { return sampleRate_.load(std::memory_order_relaxed); }
+
+    /// Reset resampler, compressor, EQ, limiter, and fade state (call when muted/seeking).
+    void resetDSPState() noexcept;
+
+    // --- Thread-safe parameter setters (called from UI/control thread) ---
+    void setSpeed(float speed) noexcept;
+    float speed() const noexcept { return speed_.load(std::memory_order_relaxed); }
+
+    void setCompressorBypass(bool bypass) noexcept;
+    bool compressorBypass() const noexcept { return compressorBypass_.load(std::memory_order_relaxed); }
+
+    void setCompressorPreset(CompressorPreset preset) noexcept;
+    CompressorPreset compressorPreset() const noexcept {
+        return static_cast<CompressorPreset>(compressorPreset_.load(std::memory_order_relaxed));
+    }
+
+    void setCompressorOutputGainDb(float gainDb) noexcept;
+    float compressorOutputGainDb() const noexcept { return compressorOutputGainDb_.load(std::memory_order_relaxed); }
+
+    void setEQBypass(bool bypass) noexcept;
+    bool eqBypass() const noexcept { return eqBypass_.load(std::memory_order_relaxed); }
+
+    void setEQBandGain(size_t bandIndex, float gainDb) noexcept;
+    float eqBandGain(size_t bandIndex) const noexcept;
+
+    void setLimiterEnabled(bool enabled) noexcept;
+    bool limiterEnabled() const noexcept { return limiterEnabled_.load(std::memory_order_relaxed); }
+
+    // --- Real-time audio thread staged processing ---
+
+    /// Stage 1: Pull from RingBuffer through VarispeedResampler with click-free fade-in.
+    size_t renderPreCompressor(float* interleavedOut,
+                               size_t frames,
+                               double& outSourceFramesConsumed) noexcept;
+
+    /// Stage 2 (Mode A): Run built-in C++ compressor if not bypassed.
+    void processBuiltInCompressor(float* interleaved, size_t frames) noexcept;
+
+    /// Stage 3: Apply compressor Output Level (-18..+12 dB), BiquadEQ, and PeakLimiter (-0.5 dB).
+    void processPostCompressor(float* interleaved, size_t frames) noexcept;
+
+    /// Convenience all-in-one pass (Mode A / Android / unit tests).
+    size_t processFull(float* interleavedOut,
+                       size_t frames,
+                       double& outSourceFramesConsumed) noexcept;
+
+private:
+    void syncEQParamsRT() noexcept;
+
+    RingBuffer ring_;
+    VarispeedResampler resampler_;
+    Compressor compressor_;
+    BiquadEQ eq_;
+    PeakLimiter limiter_;
+
+    std::atomic<double> sampleRate_{48000.0};
+    std::atomic<float> speed_{1.0f};
+
+    std::atomic<bool> compressorBypass_{false};
+    std::atomic<int> compressorPreset_{static_cast<int>(CompressorPreset::RoughRiderPunch)};
+    std::atomic<float> compressorOutputGainDb_{0.0f};
+
+    std::atomic<bool> eqBypass_{false};
+    std::array<std::atomic<float>, BiquadEQ::kNumBands> eqBandGains_{};
+    std::atomic<bool> eqDirty_{false};
+
+    std::atomic<bool> limiterEnabled_{true};
+
+    // Real-time smoothed output gain & anti-click fade-in counter.
+    float smoothedOutputGainLin_{1.0f};
+    size_t fadeInSamplesRemaining_{0};
+};
+
+} // namespace pulsedsp

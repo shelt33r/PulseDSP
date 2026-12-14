@@ -1,0 +1,402 @@
+import SwiftUI
+
+struct DSPSheetView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var playback: PlaybackController
+
+    @State private var showAUv3Window = false
+    @State private var showEQDetails = false
+
+    var body: some View {
+        ZStack {
+            Color(red: 18/255, green: 18/255, blue: 20/255).ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                Capsule()
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: 40, height: 5)
+                    .padding(.top, 10)
+
+                Text("DSP и RoughRider3")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.top, 12)
+                    .padding(.bottom, 10)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        // Section 1: Скорость воспроизведения (Screenshot 2)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Скорость воспроизведения")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(PulseTheme.secondaryText)
+                                .padding(.horizontal, 4)
+
+                            VStack(spacing: 0) {
+                                HStack {
+                                    Text("Скорость")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundColor(.white)
+                                    Spacer()
+                                    Text(String(format: "%.2fx", playback.dspSettings.speed))
+                                        .font(.system(size: 16, weight: .medium).monospacedDigit())
+                                        .foregroundColor(PulseTheme.secondaryText)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.top, 14)
+
+                                HStack(spacing: 12) {
+                                    Button {
+                                        let next = max(0.50, (playback.dspSettings.speed - 0.01))
+                                        playback.dspSettings.speed = (next * 100).rounded() / 100
+                                    } label: {
+                                        Text("-0.01")
+                                            .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
+                                            .foregroundColor(PulseTheme.accent)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .background(PulseTheme.accent.opacity(0.16))
+                                            .clipShape(Capsule())
+                                    }
+
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(playback.dspSettings.speed) },
+                                            set: { playback.dspSettings.speed = Float(($0 * 100).rounded() / 100) }
+                                        ),
+                                        in: 0.50...2.00,
+                                        step: 0.01
+                                    )
+                                    .tint(PulseTheme.accent)
+
+                                    Button {
+                                        let next = min(2.00, (playback.dspSettings.speed + 0.01))
+                                        playback.dspSettings.speed = (next * 100).rounded() / 100
+                                    } label: {
+                                        Text("+0.01")
+                                            .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
+                                            .foregroundColor(PulseTheme.accent)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .background(PulseTheme.accent.opacity(0.16))
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+
+                                Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                Button {
+                                    playback.dspSettings.speed = 1.00
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "arrow.counterclockwise")
+                                            .font(.system(size: 16, weight: .medium))
+                                        Text("Сбросить 1.0x")
+                                            .font(.system(size: 16, weight: .medium))
+                                        Spacer()
+                                    }
+                                    .foregroundColor(PulseTheme.accent)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 13)
+                                }
+                            }
+                            .background(Color(red: 30/255, green: 30/255, blue: 34/255))
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                            Text("Чистый ресемплинг (Speed + Pitch)")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(PulseTheme.tertiaryText)
+                                .padding(.horizontal, 6)
+                        }
+
+                        // Section 2: Audio Damage RoughRider3 / Built-in C++ Compressor
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Audio Damage RoughRider3 (AUv3)")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(PulseTheme.secondaryText)
+                                .padding(.horizontal, 4)
+
+                            VStack(spacing: 0) {
+                                // Mode selector (Mode A: Built-in C++ vs Mode B: AUv3)
+                                Picker("Режим компрессора", selection: $playback.dspSettings.compressorMode) {
+                                    ForEach(CompressorModeOption.allCases) { mode in
+                                        Text(mode.title).tag(mode)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
+                                .padding(12)
+
+                                Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                // Plugin status row
+                                HStack {
+                                    Text("Статус плагина")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundColor(.white)
+                                    Spacer()
+                                    statusBadge
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 13)
+
+                                if playback.dspSettings.compressorMode == .builtIn || playback.auv3Status != .available {
+                                    Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                    HStack {
+                                        Text("Профиль C++")
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundColor(.white)
+                                        Spacer()
+                                        Picker("", selection: $playback.dspSettings.compressorPreset) {
+                                            ForEach(BuiltInCompressorPreset.allCases) { preset in
+                                                Text(preset.title).tag(preset)
+                                            }
+                                        }
+                                        .tint(PulseTheme.accent)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                }
+
+                                Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                Toggle(isOn: $playback.dspSettings.compressorBypass) {
+                                    Text("Bypass")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundColor(.white)
+                                }
+                                .tint(PulseTheme.accent)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 11)
+
+                                Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                VStack(spacing: 8) {
+                                    HStack {
+                                        Text("Output Level")
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundColor(.white)
+                                        Spacer()
+                                        Text(String(format: "%+.1f dB", playback.dspSettings.compressorOutputDb))
+                                            .font(.system(size: 16, weight: .medium).monospacedDigit())
+                                            .foregroundColor(PulseTheme.secondaryText)
+                                    }
+
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(playback.dspSettings.compressorOutputDb) },
+                                            set: { playback.dspSettings.compressorOutputDb = Float(($0 * 2).rounded() / 2) }
+                                        ),
+                                        in: -18.0...12.0,
+                                        step: 0.5
+                                    )
+                                    .tint(PulseTheme.accent)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+
+                                if playback.dspSettings.compressorMode == .auv3 && playback.auv3Status == .available {
+                                    Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                    Button {
+                                        showAUv3Window = true
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: "macwindow")
+                                                .font(.system(size: 16, weight: .medium))
+                                            Text("Открыть окно RoughRider3")
+                                                .font(.system(size: 16, weight: .medium))
+                                            Spacer()
+                                        }
+                                        .foregroundColor(PulseTheme.accent)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 13)
+                                    }
+                                }
+                            }
+                            .background(Color(red: 30/255, green: 30/255, blue: 34/255))
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        }
+
+                        // Section 3: 10-band Parametric/Graphic EQ
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Эквалайзер (10 полос)")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(PulseTheme.secondaryText)
+                                .padding(.horizontal, 4)
+
+                            VStack(spacing: 0) {
+                                Toggle(isOn: $playback.dspSettings.eqBypass) {
+                                    HStack(spacing: 8) {
+                                        Text("EQ Bypass")
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundColor(.white)
+                                        if playback.dspSettings.eqBypass || playback.dspSettings.isEQFlat {
+                                            Text("Zero-CPU")
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundColor(.green)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2)
+                                                .background(Color.green.opacity(0.15))
+                                                .clipShape(Capsule())
+                                        }
+                                    }
+                                }
+                                .tint(PulseTheme.accent)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 11)
+
+                                Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        showEQDetails.toggle()
+                                    }
+                                } label: {
+                                    HStack {
+                                        Text(showEQDetails ? "Скрыть полосы" : "Настроить полосы (32 Hz – 16 kHz)")
+                                            .font(.system(size: 15.5, weight: .medium))
+                                            .foregroundColor(PulseTheme.accent)
+                                        Spacer()
+                                        Image(systemName: showEQDetails ? "chevron.up" : "chevron.down")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(PulseTheme.accent)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 13)
+                                }
+
+                                if showEQDetails {
+                                    Divider().background(Color.white.opacity(0.08))
+
+                                    VStack(spacing: 10) {
+                                        HStack(spacing: 8) {
+                                            eqPresetButton("Flat", values: Array(repeating: 0, count: 10))
+                                            eqPresetButton("Bass+", values: [5, 4, 2.5, 1, 0, 0, 0, 0, 0, 0])
+                                            eqPresetButton("Vocal", values: [-2, -1, 0, 1.5, 3, 3.5, 2, 0.5, 0, 0])
+                                            eqPresetButton("Club", values: [4, 3, 1, 0, -1, 0, 1.5, 2.5, 3, 2])
+                                        }
+                                        .padding(.top, 10)
+
+                                        ForEach(0..<10, id: \.self) { idx in
+                                            HStack(spacing: 10) {
+                                                Text(DSPSettings.eqFrequencies[idx])
+                                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                                    .foregroundColor(PulseTheme.secondaryText)
+                                                    .frame(width: 34, alignment: .leading)
+
+                                                Slider(
+                                                    value: Binding(
+                                                        get: { Double(playback.dspSettings.eqBands[idx]) },
+                                                        set: { playback.dspSettings.eqBands[idx] = Float(($0 * 2).rounded() / 2) }
+                                                    ),
+                                                    in: -12.0...12.0,
+                                                    step: 0.5
+                                                )
+                                                .tint(PulseTheme.accent)
+
+                                                Text(String(format: "%+.1f", playback.dspSettings.eqBands[idx]))
+                                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                                    .foregroundColor(.white.opacity(0.8))
+                                                    .frame(width: 44, alignment: .trailing)
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.bottom, 14)
+                                }
+                            }
+                            .background(Color(red: 30/255, green: 30/255, blue: 34/255))
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        }
+
+                        // Section 4: Защита от клиппинга (Screenshot 2)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Защита от клиппинга")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(PulseTheme.secondaryText)
+                                .padding(.horizontal, 4)
+
+                            Toggle(isOn: $playback.dspSettings.limiterEnabled) {
+                                Text("Anti-Clip Limiter (-0.5 dB)")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(.white)
+                            }
+                            .tint(PulseTheme.accent)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(Color(red: 30/255, green: 30/255, blue: 34/255))
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                            Text("Ограничивает пики сигнала на уровне -0.5 dB после микшера, предотвращая цифровые искажения.")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(PulseTheme.tertiaryText)
+                                .padding(.horizontal, 6)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 28)
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showAUv3Window) {
+            if let unit = playback.auv3AudioUnit {
+                AUv3LandscapeModal(audioUnit: unit) {
+                    showAUv3Window = false
+                }
+                .ignoresSafeArea()
+            }
+        }
+        .onAppear {
+            playback.refreshAUv3Status()
+        }
+    }
+
+    @ViewBuilder
+    private var statusBadge: some View {
+        switch playback.auv3Status {
+        case .available:
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundColor(.green)
+                Text("Установлен")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(.green)
+            }
+        case .notInstalled:
+            HStack(spacing: 6) {
+                Image(systemName: "info.circle.fill")
+                    .foregroundColor(.orange)
+                Text("Не установлен (C++)")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.orange)
+            }
+        case .loadFailed:
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(.orange)
+                Text("Ошибка AUv3 (C++)")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.orange)
+            }
+        case .notChecked:
+            ProgressView().tint(.white)
+        }
+    }
+
+    private func eqPresetButton(_ title: String, values: [Float]) -> some View {
+        Button {
+            playback.dspSettings.eqBands = values
+        } label: {
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.10))
+                .clipShape(Capsule())
+        }
+    }
+}

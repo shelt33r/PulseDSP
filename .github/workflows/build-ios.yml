@@ -1,0 +1,70 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'CoreDSP/**'
+      - 'ios/**'
+      - '.github/workflows/build-ios.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'CoreDSP/**'
+      - 'ios/**'
+      - '.github/workflows/build-ios.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and run CoreDSP C++17 unit tests
+        run: |
+          clang++ -std=c++17 -Wall -Wextra -Werror \
+            -ICoreDSP/include \
+            CoreDSP/src/*.cpp \
+            CoreDSP/tests/test_coredsp.cpp \
+            -o test_coredsp
+          ./test_coredsp
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          cd ios
+          xcodegen generate
+
+      - name: Build unsigned iOS .app
+        run: |
+          xcodebuild \
+            -project ios/PulseDSP.xcodeproj \
+            -scheme PulseDSP \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            clean build
+
+      - name: Package PulseDSP.ipa
+        run: |
+          mkdir -p build/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/PulseDSP.app build/Payload/
+          cd build
+          zip -r -y PulseDSP.ipa Payload
+
+      - name: Upload PulseDSP.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseDSP-ipa
+          path: build/PulseDSP.ipa
+          if-no-files-found: error

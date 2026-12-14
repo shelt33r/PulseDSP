@@ -1,0 +1,62 @@
+#import <Foundation/Foundation.h>
+#import <AVFoundation/AVFoundation.h>
+#import <AudioToolbox/AudioToolbox.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, PulseCompressorMode) {
+    PulseCompressorModeBuiltIn = 0,
+    PulseCompressorModeAUv3 = 1
+};
+
+typedef NS_ENUM(NSInteger, PulseAUv3Status) {
+    PulseAUv3StatusNotChecked = 0,
+    PulseAUv3StatusAvailable = 1,
+    PulseAUv3StatusNotInstalled = 2,
+    PulseAUv3StatusLoadFailed = 3
+};
+
+@interface PulseAudioEngine : NSObject
+
+@property (nonatomic, readonly) BOOL isPlaying;
+@property (nonatomic, readonly) double currentPositionSeconds;
+@property (nonatomic, readonly) double durationSeconds;
+@property (nonatomic, readonly) double hardwareSampleRate;
+@property (nonatomic, readonly) double sourceSampleRate;
+@property (nonatomic, readonly) double actualIOBufferMs;
+@property (nonatomic, copy, readonly) NSString *sourceFormatLabel;
+
+@property (nonatomic, readonly) PulseAUv3Status auv3Status;
+@property (nonatomic, readonly, nullable) AUAudioUnit *auv3AudioUnit;
+@property (nonatomic, readonly) BOOL isUsingAUv3Compressor;
+
+@property (nonatomic, copy, nullable) void (^onTrackFinished)(void);
+@property (nonatomic, copy, nullable) void (^onPlaybackStateChanged)(BOOL isPlaying);
+@property (nonatomic, copy, nullable) void (^onRoutePaused)(void);
+
+- (instancetype)init;
+- (void)shutdown;
+
+- (BOOL)loadURL:(NSURL *)url startPlaying:(BOOL)autoPlay error:(NSError * _Nullable * _Nullable)error;
+- (void)play;
+- (void)pause;
+- (void)stop;
+- (void)seekToSeconds:(double)seconds;
+
+- (void)updateBufferDurationForBackground:(BOOL)isBackground;
+
+// DSP Controls
+- (void)setSpeed:(float)speed;
+- (void)setCompressorMode:(PulseCompressorMode)mode;
+- (void)setCompressorPreset:(NSInteger)presetIndex;
+- (void)setCompressorBypass:(BOOL)bypass;
+- (void)setCompressorOutputGainDb:(float)gainDb;
+- (void)setEQBypass:(BOOL)bypass;
+- (void)setEQBand:(NSInteger)bandIndex gainDb:(float)gainDb;
+- (void)setLimiterEnabled:(BOOL)enabled;
+
+- (void)refreshAUv3AvailabilityWithCompletion:(nullable void (^)(PulseAUv3Status status))completion;
+
+@end
+
+NS_ASSUME_NONNULL_END
