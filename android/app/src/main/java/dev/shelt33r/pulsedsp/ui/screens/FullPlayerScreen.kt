@@ -471,19 +471,26 @@ private fun ArtworkModeContent(
                 .padding(bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.Start
+            ) {
                 Text(
                     text = track?.title ?: "Нет трека",
                     style = PulseTheme.PlayerTitleStyle,
+                    textAlign = TextAlign.Start,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = track?.artist ?: "",
                     style = PulseTheme.PlayerSubtitleStyle,
+                    textAlign = TextAlign.Start,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 

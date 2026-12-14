@@ -3,6 +3,8 @@ package dev.shelt33r.pulsedsp.ui.theme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -32,35 +34,40 @@ object PulseTheme {
     val DividerColor = Color.White.copy(alpha = 0.08f)
 
     val ListTitleStyle = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PulseFontFamily,
+        platformStyle = PulsePlatformStyle,
         fontSize = 17.sp,
         fontWeight = FontWeight.SemiBold,
         color = Color.White
     )
 
     val ListSubtitleStyle = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PulseFontFamily,
+        platformStyle = PulsePlatformStyle,
         fontSize = 14.sp,
         fontWeight = FontWeight.Normal,
         color = SecondaryText
     )
 
     val PlayerTitleStyle = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PulseFontFamily,
+        platformStyle = PulsePlatformStyle,
         fontSize = 22.sp,
         fontWeight = FontWeight.Bold,
         color = Color.White
     )
 
     val PlayerSubtitleStyle = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PulseFontFamily,
+        platformStyle = PulsePlatformStyle,
         fontSize = 16.sp,
         fontWeight = FontWeight.Normal,
         color = SecondaryText
     )
 
     val TechMonoStyle = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PulseFontFamily,
+        platformStyle = PulsePlatformStyle,
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         fontFeatureSettings = "tnum"
@@ -79,8 +86,14 @@ fun PulseDSPTheme(content: @Composable () -> Unit) {
     )
     MaterialTheme(
         colorScheme = colors,
-        content = content
-    )
+        typography = PulseTypography
+    ) {
+        CompositionLocalProvider(
+            LocalTextStyle provides LocalTextStyle.current.merge(PulseBaseTextStyle)
+        ) {
+            content()
+        }
+    }
 }
 
 /**
