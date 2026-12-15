@@ -5,6 +5,16 @@ import android.content.Intent
 import android.media.MediaRouter
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -301,54 +311,60 @@ fun FullPlayerScreen(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                if (displayMode == PlayerDisplayMode.LYRICS) {
-                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.16f))
-                                .clickable { lyricsMenuExpanded = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.MoreHoriz, contentDescription = s.lyricsLabel, tint = Color.White, modifier = Modifier.size(22.dp))
-                        }
+                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    AnimatedVisibility(
+                        visible = displayMode == PlayerDisplayMode.LYRICS,
+                        enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                            scaleIn(tween(260, easing = FastOutSlowInEasing), initialScale = 0.85f),
+                        exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                            scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = 0.85f)
+                    ) {
+                        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .clickable { lyricsMenuExpanded = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.MoreHoriz, contentDescription = s.lyricsLabel, tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
 
-                        DropdownMenu(
-                            expanded = lyricsMenuExpanded,
-                            onDismissRequest = { lyricsMenuExpanded = false },
-                            containerColor = PulseTheme.ElevatedSurface
-                        ) {
-                            track?.let { t ->
+                            DropdownMenu(
+                                expanded = lyricsMenuExpanded,
+                                onDismissRequest = { lyricsMenuExpanded = false },
+                                containerColor = PulseTheme.ElevatedSurface
+                            ) {
+                                track?.let { t ->
+                                    DropdownMenuItem(
+                                        text = { Text(s.lrcEditor, color = Color.White) },
+                                        leadingIcon = { Icon(Icons.Rounded.FormatQuote, null, tint = Color.White) },
+                                        onClick = {
+                                            lyricsMenuExpanded = false
+                                            onOpenLrcEditor(t)
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
-                                    text = { Text(s.lrcEditor, color = Color.White) },
-                                    leadingIcon = { Icon(Icons.Rounded.FormatQuote, null, tint = Color.White) },
+                                    text = { Text(s.importLrc, color = Color.White) },
+                                    leadingIcon = { Icon(Icons.Rounded.UploadFile, null, tint = Color.White) },
                                     onClick = {
                                         lyricsMenuExpanded = false
-                                        onOpenLrcEditor(t)
+                                        onImportLrc()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(s.retryLyricsSearch, color = Color.White) },
+                                    leadingIcon = { Icon(Icons.Rounded.Refresh, null, tint = Color.White) },
+                                    onClick = {
+                                        lyricsMenuExpanded = false
+                                        lyricsManager.loadLyrics(track, forceNetworkRetry = true)
                                     }
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text(s.importLrc, color = Color.White) },
-                                leadingIcon = { Icon(Icons.Rounded.UploadFile, null, tint = Color.White) },
-                                onClick = {
-                                    lyricsMenuExpanded = false
-                                    onImportLrc()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(s.retryLyricsSearch, color = Color.White) },
-                                leadingIcon = { Icon(Icons.Rounded.Refresh, null, tint = Color.White) },
-                                onClick = {
-                                    lyricsMenuExpanded = false
-                                    lyricsManager.loadLyrics(track, forceNetworkRetry = true)
-                                }
-                            )
                         }
                     }
-                } else {
-                    Spacer(modifier = Modifier.size(width = 48.dp, height = 36.dp))
                 }
             }
 
@@ -358,49 +374,82 @@ fun FullPlayerScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                when (displayMode) {
-                    PlayerDisplayMode.ARTWORK -> ArtworkModeContent(
-                        library = library,
-                        track = track,
-                        isPlaying = isPlaying,
-                        swipeEnabled = !anyModalOpen,
-                        onSwipeDownDrag = { delta ->
-                            val next = (playerDragOffsetY.value + delta).coerceAtLeast(0f)
-                            scope.launch { playerDragOffsetY.snapTo(next) }
-                        },
-                        onSwipeDownEnd = {
-                            scope.launch {
-                                if (playerDragOffsetY.value > playerDismissThresholdPx) {
-                                    onDismiss()
-                                } else {
-                                    playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                AnimatedContent(
+                    targetState = displayMode,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        val transition = when {
+                            powerSavingMode -> {
+                                fadeIn(tween(160, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(120, easing = FastOutSlowInEasing))
+                            }
+                            targetState == PlayerDisplayMode.LYRICS -> {
+                                (fadeIn(tween(340, easing = FastOutSlowInEasing)) +
+                                    slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 10 } +
+                                    scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.96f)) togetherWith
+                                    (fadeOut(tween(240, easing = FastOutSlowInEasing)) +
+                                        scaleOut(tween(300, easing = FastOutSlowInEasing), targetScale = 0.94f))
+                            }
+                            initialState == PlayerDisplayMode.LYRICS && targetState == PlayerDisplayMode.ARTWORK -> {
+                                (fadeIn(tween(320, easing = FastOutSlowInEasing)) +
+                                    scaleIn(tween(360, easing = FastOutSlowInEasing), initialScale = 0.94f)) togetherWith
+                                    (fadeOut(tween(240, easing = FastOutSlowInEasing)) +
+                                        slideOutVertically(tween(300, easing = FastOutSlowInEasing)) { it / 10 })
+                            }
+                            else -> {
+                                (fadeIn(tween(280, easing = FastOutSlowInEasing)) +
+                                    slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 14 }) togetherWith
+                                    fadeOut(tween(220, easing = FastOutSlowInEasing))
+                            }
+                        }
+                        transition using SizeTransform(clip = false)
+                    },
+                    label = "PlayerDisplayModeTransition"
+                ) { targetMode ->
+                    when (targetMode) {
+                        PlayerDisplayMode.ARTWORK -> ArtworkModeContent(
+                            library = library,
+                            track = track,
+                            isPlaying = isPlaying,
+                            swipeEnabled = !anyModalOpen,
+                            onSwipeDownDrag = { delta ->
+                                val next = (playerDragOffsetY.value + delta).coerceAtLeast(0f)
+                                scope.launch { playerDragOffsetY.snapTo(next) }
+                            },
+                            onSwipeDownEnd = {
+                                scope.launch {
+                                    if (playerDragOffsetY.value > playerDismissThresholdPx) {
+                                        onDismiss()
+                                    } else {
+                                        playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                    }
                                 }
-                            }
-                        },
-                        onToggleFavorite = { track?.let { library.toggleFavorite(it) } },
-                        onOpenLrcEditor = { track?.let(onOpenLrcEditor) },
-                        onImportLrc = onImportLrc,
-                        onOpenDSP = onOpenDSP
-                    )
-                    PlayerDisplayMode.LYRICS -> LyricsModeContent(
-                        playback = playback,
-                        lyricsManager = lyricsManager,
-                        onlineLyricsEnabled = onlineLyricsEnabled,
-                        lyricsDragOffsetY = lyricsDragOffsetY,
-                        lyricsDismissThresholdPx = lyricsDismissThresholdPx,
-                        onCloseLyrics = {
-                            scope.launch {
-                                lyricsDragOffsetY.snapTo(0f)
-                                displayMode = PlayerDisplayMode.ARTWORK
-                            }
-                        },
-                        onOpenEditor = { track?.let(onOpenLrcEditor) },
-                        onRetrySearch = { lyricsManager.loadLyrics(track, forceNetworkRetry = true) }
-                    )
-                    PlayerDisplayMode.QUEUE -> QueueModeContent(
-                        library = library,
-                        playback = playback
-                    )
+                            },
+                            onToggleFavorite = { track?.let { library.toggleFavorite(it) } },
+                            onOpenLrcEditor = { track?.let(onOpenLrcEditor) },
+                            onImportLrc = onImportLrc,
+                            onOpenDSP = onOpenDSP
+                        )
+                        PlayerDisplayMode.LYRICS -> LyricsModeContent(
+                            playback = playback,
+                            lyricsManager = lyricsManager,
+                            onlineLyricsEnabled = onlineLyricsEnabled,
+                            lyricsDragOffsetY = lyricsDragOffsetY,
+                            lyricsDismissThresholdPx = lyricsDismissThresholdPx,
+                            onCloseLyrics = {
+                                scope.launch {
+                                    lyricsDragOffsetY.snapTo(0f)
+                                    displayMode = PlayerDisplayMode.ARTWORK
+                                }
+                            },
+                            onOpenEditor = { track?.let(onOpenLrcEditor) },
+                            onRetrySearch = { lyricsManager.loadLyrics(track, forceNetworkRetry = true) }
+                        )
+                        PlayerDisplayMode.QUEUE -> QueueModeContent(
+                            library = library,
+                            playback = playback
+                        )
+                    }
                 }
             }
 
