@@ -729,8 +729,6 @@ private fun SyncedLyricsList(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val anchor by playback.playbackAnchor.collectAsState()
-    val density = LocalDensity.current
-    val defaultItemHeightPx = with(density) { 52.dp.roundToPx() }
 
     val nestedConn = remember(listState, lyricsDismissThresholdPx) {
         createLyricsNestedScrollConnection(
@@ -777,19 +775,35 @@ private fun SyncedLyricsList(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val viewportHeightPx = constraints.maxHeight
-        val verticalPad = (maxHeight * 0.42f).coerceAtLeast(120.dp)
+        val topPad = (maxHeight * 0.34f).coerceAtLeast(100.dp)
+        val bottomPad = (maxHeight * 0.58f).coerceAtLeast(160.dp)
 
-        // Smooth auto-scroll centering active line in the middle of the viewport
-        LaunchedEffect(activeLineIndex, viewportHeightPx) {
-            if (activeLineIndex < 0 || activeLineIndex >= lines.size || viewportHeightPx <= 0) return@LaunchedEffect
+        // Smooth auto-scroll placing active line comfortably around 38% from the top
+        LaunchedEffect(activeLineIndex) {
+            if (activeLineIndex < 0 || activeLineIndex >= lines.size) return@LaunchedEffect
             val now = System.currentTimeMillis()
-            if (now < userScrollPauseUntilMs || listState.isScrollInProgress) return@LaunchedEffect
+            if (now < userScrollPauseUntilMs) return@LaunchedEffect
 
-            val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeLineIndex }
-            val itemHeight = visibleItem?.size ?: defaultItemHeightPx
-            val centerOffset = -((viewportHeightPx - itemHeight) / 2).coerceAtLeast(0)
-            listState.animateScrollToItem(index = activeLineIndex, scrollOffset = centerOffset)
+            var itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeLineIndex }
+            if (itemInfo == null) {
+                listState.scrollToItem(activeLineIndex)
+                withFrameNanos { }
+                itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeLineIndex }
+            }
+            if (itemInfo != null) {
+                val layoutInfo = listState.layoutInfo
+                val vpStart = layoutInfo.viewportStartOffset
+                val vpHeight = (layoutInfo.viewportEndOffset - vpStart).coerceAtLeast(1)
+                val targetCenter = vpStart + vpHeight * 0.38f
+                val itemCenter = itemInfo.offset + itemInfo.size * 0.5f
+                val delta = itemCenter - targetCenter
+                if (abs(delta) > 2f) {
+                    listState.animateScrollBy(
+                        value = delta,
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 260f)
+                    )
+                }
+            }
         }
 
         LazyColumn(
@@ -811,7 +825,7 @@ private fun SyncedLyricsList(
                         blendMode = BlendMode.DstIn
                     )
                 },
-            contentPadding = PaddingValues(top = verticalPad, bottom = verticalPad, start = 24.dp, end = 24.dp),
+            contentPadding = PaddingValues(top = topPad, bottom = bottomPad, start = 24.dp, end = 24.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             itemsIndexed(

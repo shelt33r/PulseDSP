@@ -80,10 +80,31 @@ jobs:
           echo "PULSEDSP_KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
           echo "PULSEDSP_KEY_PASSWORD=android" >> "$GITHUB_ENV"
 
-      - name: Build PulseDSP.apk (arm64-v8a + armeabi-v7a)
+      - name: Resolve Android build version
         env:
-          PULSEDSP_VERSION_NAME: ${{ github.event.inputs.version_name }}
-          PULSEDSP_VERSION_CODE: ${{ github.event.inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
+          TRIMMED_CODE=$(printf '%s' "$INPUT_VERSION_CODE" | tr -d '[:space:]')
+          TRIMMED_VERSION=$(printf '%s' "$INPUT_VERSION_NAME" | tr -d '[:space:]')
+
+          VERSION_CODE="${TRIMMED_CODE:-$RUN_NUM}"
+          if [ -n "$TRIMMED_VERSION" ]; then
+            DISPLAY_VERSION="$TRIMMED_VERSION"
+          else
+            DISPLAY_VERSION="1.0.${RUN_NUM}-${SHORT_SHA}"
+          fi
+          SAFE_VER=$(printf '%s' "$DISPLAY_VERSION" | tr -cd 'A-Za-z0-9._-')
+
+          echo "PULSEDSP_VERSION_NAME=$DISPLAY_VERSION" >> "$GITHUB_ENV"
+          echo "PULSEDSP_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "PULSEDSP_APK_NAME=PulseDSP-${SAFE_VER}.apk" >> "$GITHUB_ENV"
+          echo "PULSEDSP_ARTIFACT_NAME=PulseDSP-${SAFE_VER}-apk" >> "$GITHUB_ENV"
+          echo "Resolved Android version: name=$DISPLAY_VERSION code=$VERSION_CODE"
+
+      - name: Build PulseDSP.apk (arm64-v8a + armeabi-v7a)
         run: |
           gradle -p android assembleRelease --stacktrace
 
@@ -95,11 +116,12 @@ jobs:
             echo "No release APK found"
             exit 1
           fi
-          cp "$APK_PATH" build/PulseDSP.apk
+          cp "$APK_PATH" "build/${PULSEDSP_APK_NAME}"
+          echo "Android build version: **PulseDSP ${PULSEDSP_VERSION_NAME} (${PULSEDSP_VERSION_CODE})**" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload PulseDSP.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PulseDSP-apk
-          path: build/PulseDSP.apk
+          name: ${{ env.PULSEDSP_ARTIFACT_NAME }}
+          path: build/${{ env.PULSEDSP_APK_NAME }}
           if-no-files-found: error
