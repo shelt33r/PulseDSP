@@ -396,9 +396,9 @@ void OboeAudioEngine::decoderThreadMain() {
                         const double hwSr = std::max(8000.0, hardwareSampleRate_.load(std::memory_order_relaxed));
                         const double rate = std::max(0.5, static_cast<double>(playbackRate_.load(std::memory_order_relaxed)));
                         const size_t drainFrames = avail > 256 ? (avail - 256) : 0;
-                        const int64_t waitMs = std::clamp(
+                        const int64_t waitMs = std::clamp<int64_t>(
                             static_cast<int64_t>((drainFrames / (hwSr * rate)) * 1000.0),
-                            40LL, 1000LL);
+                            int64_t{40}, int64_t{1000});
                         cmdCV_.wait_for(lock, std::chrono::milliseconds(waitMs), [this]() {
                             return hasPendingCmd_ || !isPlaying_.load(std::memory_order_relaxed);
                         });
@@ -406,9 +406,9 @@ void OboeAudioEngine::decoderThreadMain() {
                         const double hwSr = std::max(8000.0, hardwareSampleRate_.load(std::memory_order_relaxed));
                         const double rate = std::max(0.5, static_cast<double>(playbackRate_.load(std::memory_order_relaxed)));
                         const size_t headroom = avail > kLowWatermarkFrames ? (avail - kLowWatermarkFrames) : 0;
-                        const int64_t waitMs = std::clamp(
+                        const int64_t waitMs = std::clamp<int64_t>(
                             static_cast<int64_t>((headroom / (hwSr * rate)) * 1000.0),
-                            150LL, 1200LL);
+                            int64_t{150}, int64_t{1200});
                         cmdCV_.wait_for(lock, std::chrono::milliseconds(waitMs), [this]() {
                             return hasPendingCmd_ || !isPlaying_.load(std::memory_order_relaxed);
                         });
