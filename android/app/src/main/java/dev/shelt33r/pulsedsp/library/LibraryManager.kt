@@ -36,7 +36,8 @@ import kotlin.coroutines.coroutineContext
 data class ArtistMix(
     val artist: String,
     val tracks: List<Track>,
-    val totalPlays: Int
+    val totalPlays: Int,
+    val avatarTrack: Track? = null
 )
 
 data class ScanProgress(
@@ -1141,22 +1142,60 @@ class LibraryManager(private val context: Context) {
     fun favoriteTracks(list: List<Track> = _tracks.value): List<Track> =
         list.filter { it.isFavorite }
 
+    fun tracksForFolder(treeUri: String?, list: List<Track> = _tracks.value): List<Track> =
+        list.filter { it.parentTreeUri == treeUri }
+
     fun recentlyAddedTracks(list: List<Track> = _tracks.value): List<Track> =
         list.sortedByDescending { it.dateAddedMs }.take(12)
 
     fun dailyMixTracks(list: List<Track> = _tracks.value): List<Track> =
-        list.sortedByDescending { it.playCount }.take(25)
+        list.sortedByDescending { it.playCount }.take(15)
+
+    fun randomMixTracks(
+        list: List<Track> = _tracks.value,
+        excludeIds: Set<String> = emptySet(),
+        maxTracks: Int = 14
+    ): List<Track> {
+        if (list.isEmpty()) return emptyList()
+        val preferred = list.filter { it.id !in excludeIds }
+        val pool = if (preferred.size >= minOf(6, list.size)) preferred else list
+        return pool.shuffled().take(maxTracks)
+    }
+
+    fun topArtistsList(list: List<Track> = _tracks.value, maxCount: Int = 12): List<ArtistMix> {
+        if (list.isEmpty()) return emptyList()
+        val byArtist = list
+            .filter { it.artist != UNKNOWN_ARTIST && it.artist.isNotBlank() }
+            .groupBy { it.artist }
+        if (byArtist.isEmpty()) return emptyList()
+
+        return byArtist.entries
+            .map { (artist, artistTracks) ->
+                val totalPlays = artistTracks.sumOf { it.playCount }
+                val score = artistTracks.sumOf { maxOf(1, it.playCount) }
+                // Avatar uses the artist's most-played track (with artwork preferred on tie)
+                val avatar = artistTracks
+                    .sortedWith(
+                        compareByDescending<Track> { it.playCount }
+                            .thenByDescending { it.artworkFileName != null }
+                    )
+                    .firstOrNull()
+                Pair(score, ArtistMix(artist, artistTracks, totalPlays, avatar))
+            }
+            .sortedWith(
+                compareByDescending<Pair<Int, ArtistMix>> { it.first }
+                    .thenByDescending { it.second.tracks.size }
+            )
+            .take(maxCount)
+            .map { it.second }
+    }
 
     fun topArtistMix(list: List<Track> = _tracks.value): ArtistMix? {
-        val artistPlays = mutableMapOf<String, Int>()
-        for (track in list) {
-            if (track.artist == UNKNOWN_ARTIST) continue
-            artistPlays[track.artist] = (artistPlays[track.artist] ?: 0) + maxOf(1, track.playCount)
-        }
-        val top = artistPlays.maxByOrNull { it.value } ?: return null
-        val matching = list.filter { it.artist == top.key }
-        val plays = matching.sumOf { it.playCount }
-        return ArtistMix(top.key, matching, plays)
+        val top = topArtistsList(list, maxCount = 1).firstOrNull() ?: return null
+        val cappedTracks = top.tracks
+            .sortedByDescending { it.playCount }
+            .take(15)
+        return top.copy(tracks = cappedTracks)
     }
 
     companion object {

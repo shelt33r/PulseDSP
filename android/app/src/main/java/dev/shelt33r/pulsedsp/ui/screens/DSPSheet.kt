@@ -53,6 +53,7 @@ import dev.shelt33r.pulsedsp.audio.AudioBackendOption
 import dev.shelt33r.pulsedsp.audio.BuiltInCompressorPreset
 import dev.shelt33r.pulsedsp.audio.DSPSettings
 import dev.shelt33r.pulsedsp.audio.PlaybackController
+import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -63,6 +64,7 @@ fun DSPSheet(
     playback: PlaybackController,
     onDismiss: () -> Unit
 ) {
+    val s = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dsp by playback.dspSettings.collectAsState()
     val diag by playback.diagnostics.collectAsState()
@@ -97,7 +99,7 @@ fun DSPSheet(
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Text(
-                text = "DSP и Эффекты",
+                text = s.dspAndEffects,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -109,8 +111,8 @@ fun DSPSheet(
 
             // Section 1: Varispeed
             DspSection(
-                title = "Скорость воспроизведения",
-                footer = "Чистый ресемплинг (Speed + Pitch). Zero-CPU Bypass на 1.00x."
+                title = s.playbackSpeed,
+                footer = s.speedFooter
             ) {
                 Row(
                     modifier = Modifier
@@ -118,7 +120,7 @@ fun DSPSheet(
                         .padding(start = 16.dp, end = 16.dp, top = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Скорость", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text(s.speedLabel, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
                         text = String.format(Locale.US, "%.2fx", dsp.speed),
@@ -171,14 +173,14 @@ fun DSPSheet(
                 ) {
                     Icon(Icons.Rounded.Refresh, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Сбросить 1.0x", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = PulseTheme.Accent)
+                    Text(s.reset1x, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = PulseTheme.Accent)
                 }
             }
 
             // Section 2: Built-in C++ Compressor (RoughRider3 style)
             DspSection(
-                title = "Встроенный C++ компрессор (RoughRider3)",
-                footer = "Включите Bypass в один тап, если используете внешний JamesDSP или Dolby Atmos."
+                title = s.compressorSection,
+                footer = s.compressorFooter
             ) {
                 Row(
                     modifier = Modifier
@@ -187,7 +189,7 @@ fun DSPSheet(
                         .padding(horizontal = 16.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Профиль C++", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text(s.cppProfile, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
                     Spacer(modifier = Modifier.weight(1f))
                     Box {
                         Text(
@@ -297,7 +299,11 @@ fun DSPSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (showCompDetails) "Скрыть параметры компрессора" else "Параметры компрессора",
+                        text = if (showCompDetails) {
+                            if (s.isEnglish) "Hide compressor parameters" else "Скрыть параметры компрессора"
+                        } else {
+                            if (s.isEnglish) "Compressor parameters" else "Параметры компрессора"
+                        },
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = PulseTheme.Accent,
@@ -406,7 +412,7 @@ fun DSPSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("EQ Bypass", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                        Text(s.eqBypass, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
                         if (dsp.eqBypass || dsp.isEqFlat) {
                             Text(
                                 text = "Zero-CPU",
@@ -442,7 +448,11 @@ fun DSPSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (showEQDetails) "Скрыть полосы" else "Настроить полосы (32 Hz – 16 kHz)",
+                        text = if (showEQDetails) {
+                            if (s.isEnglish) "Hide bands" else "Скрыть полосы"
+                        } else {
+                            if (s.isEnglish) "Adjust bands (32 Hz – 16 kHz)" else "Настроить полосы (32 Hz – 16 kHz)"
+                        },
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = PulseTheme.Accent,
@@ -525,8 +535,8 @@ fun DSPSheet(
 
             // Section 4: Anti-Clip Limiter
             DspSection(
-                title = "Защита от клиппинга",
-                footer = "Ограничивает пики сигнала на уровне -0.5 dB после микшера, предотвращая цифровые искажения."
+                title = s.limiterSection,
+                footer = s.limiterFooter
             ) {
                 Row(
                     modifier = Modifier
@@ -550,8 +560,8 @@ fun DSPSheet(
 
             // Section 5: Android Output Backend & Root DSP (JamesDSP / ViPER4Android / Dolby Atmos)
             DspSection(
-                title = "Аудио-движок вывода (JamesDSP / ViPER / Dolby)",
-                footer = "Режим OpenSL ES гарантирует 100% совместимость со старыми root-модулями. AudioSessionId: ${diag.audioSessionId}."
+                title = s.audioOutputSection,
+                footer = "${s.audioOutputFooter} AudioSessionId: ${diag.audioSessionId}."
             ) {
                 Row(
                     modifier = Modifier
@@ -595,11 +605,12 @@ fun DSPSheet(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Активный поток", fontSize = 15.sp, color = PulseTheme.SecondaryText)
+                    Text(s.engineStateLabel, fontSize = 15.sp, color = PulseTheme.SecondaryText)
                     Spacer(modifier = Modifier.weight(1f))
                     val apiName = if (diag.activeAudioApi == 1) "OpenSL ES" else "AAudio"
+                    val msUnit = if (s.isEnglish) "ms" else "мс"
                     Text(
-                        text = "$apiName · ${diag.hardwareSampleRate.toInt()} Hz · ${String.format(Locale.US, "%.1f", diag.actualBufferMs)} мс",
+                        text = "$apiName · ${diag.hardwareSampleRate.toInt()} Hz · ${String.format(Locale.US, "%.1f", diag.actualBufferMs)} $msUnit",
                         style = PulseTheme.TechMonoStyle.copy(fontSize = 13.sp),
                         color = Color.White
                     )

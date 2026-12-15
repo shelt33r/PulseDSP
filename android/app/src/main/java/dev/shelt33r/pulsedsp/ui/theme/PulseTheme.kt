@@ -87,10 +87,12 @@ object PulseTheme {
 @Composable
 fun PulseDSPTheme(
     fontOption: PulseFontOption = PulseFontOption.NUNITO,
+    language: AppLanguage = AppLanguage.RU,
     content: @Composable () -> Unit
 ) {
     val fontFamily = remember(fontOption) { fontOption.toFontFamily() }
     val typography = remember(fontFamily) { createPulseTypography(fontFamily) }
+    val strings = remember(language) { pulseStrings(language) }
     val baseStyle = remember(fontFamily) {
         TextStyle(
             fontFamily = fontFamily,
@@ -106,7 +108,11 @@ fun PulseDSPTheme(
         onBackground = Color.White,
         onSurface = Color.White
     )
-    CompositionLocalProvider(LocalPulseFontFamily provides fontFamily) {
+    CompositionLocalProvider(
+        LocalPulseFontFamily provides fontFamily,
+        LocalAppLanguage provides language,
+        LocalStrings provides strings
+    ) {
         MaterialTheme(
             colorScheme = colors,
             typography = typography

@@ -59,6 +59,7 @@ import dev.shelt33r.pulsedsp.library.ScanProgress
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.ui.theme.ArtworkBackdropCache
 import dev.shelt33r.pulsedsp.ui.theme.BackdropResult
+import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
 @Composable
@@ -184,6 +185,7 @@ fun TrackRow(
     onOpenDSP: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val s = LocalStrings.current
 
     Row(
         modifier = Modifier
@@ -244,7 +246,7 @@ fun TrackRow(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = "Меню",
+                    contentDescription = s.menu,
                     tint = Color.White.copy(alpha = 0.7f),
                     modifier = Modifier.size(20.dp)
                 )
@@ -256,7 +258,7 @@ fun TrackRow(
                 containerColor = PulseTheme.ElevatedSurface
             ) {
                 DropdownMenuItem(
-                    text = { Text("Воспроизвести", color = Color.White, fontWeight = FontWeight.Medium) },
+                    text = { Text(s.play, color = Color.White, fontWeight = FontWeight.Medium) },
                     leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = Color.White) },
                     onClick = {
                         menuExpanded = false
@@ -266,7 +268,7 @@ fun TrackRow(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            if (track.isFavorite) "Убрать из избранного" else "В избранное",
+                            if (track.isFavorite) s.removeFromFavorites else s.addToFavorites,
                             color = Color.White,
                             fontWeight = FontWeight.Medium
                         )
@@ -284,7 +286,7 @@ fun TrackRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Редактор .lrc", color = Color.White, fontWeight = FontWeight.Medium) },
+                    text = { Text(s.lrcEditor, color = Color.White, fontWeight = FontWeight.Medium) },
                     leadingIcon = { Icon(Icons.Rounded.Lyrics, null, tint = Color.White) },
                     onClick = {
                         menuExpanded = false
@@ -292,7 +294,7 @@ fun TrackRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Настройки DSP", color = Color.White, fontWeight = FontWeight.Medium) },
+                    text = { Text(s.dspSettings, color = Color.White, fontWeight = FontWeight.Medium) },
                     leadingIcon = { Icon(Icons.Rounded.Tune, null, tint = Color.White) },
                     onClick = {
                         menuExpanded = false
@@ -374,7 +376,7 @@ fun ScanProgressCard(
                 IconButton(onClick = onCancel, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Отменить сканирование",
+                        contentDescription = LocalStrings.current.cancelScan,
                         tint = PulseTheme.SecondaryText,
                         modifier = Modifier.size(18.dp)
                     )

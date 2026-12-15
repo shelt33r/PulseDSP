@@ -59,6 +59,7 @@ import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.lyrics.LyricLine
 import dev.shelt33r.pulsedsp.lyrics.LyricsManager
+import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseBaseTextStyle
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
@@ -71,6 +72,7 @@ fun LrcEditorSheet(
     onImportLrc: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val s = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val currentTime by playback.currentTimeSec.collectAsState()
     val isPlaying by playback.isPlaying.collectAsState()
@@ -107,7 +109,7 @@ fun LrcEditorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Отмена",
+                    text = if (s.isEnglish) "Cancel" else "Отмена",
                     color = PulseTheme.SecondaryText,
                     fontSize = 16.sp,
                     modifier = Modifier
@@ -115,14 +117,14 @@ fun LrcEditorSheet(
                         .padding(6.dp)
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                Text("Редактор .lrc", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(s.lrcEditor, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.weight(1f))
                 IconButton(onClick = onImportLrc, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Rounded.UploadFile, contentDescription = "Импорт .lrc", tint = Color.White)
+                    Icon(Icons.Rounded.UploadFile, contentDescription = s.importLrc, tint = Color.White)
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Сохранить",
+                    text = s.save,
                     color = PulseTheme.Accent,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -222,7 +224,7 @@ fun LrcEditorSheet(
                             modifier = Modifier.weight(1f),
                             decorationBox = { inner ->
                                 if (line.text.isEmpty()) {
-                                    Text("Текст строки", color = PulseTheme.TertiaryText, fontSize = 15.sp)
+                                    Text(s.lineTextHint, color = PulseTheme.TertiaryText, fontSize = 15.sp)
                                 }
                                 inner()
                             }
@@ -267,7 +269,7 @@ fun LrcEditorSheet(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Добавить строку", tint = Color.White)
+                    Icon(Icons.Rounded.Add, contentDescription = s.addLine, tint = Color.White)
                 }
 
                 Button(
@@ -288,7 +290,7 @@ fun LrcEditorSheet(
                     Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Вставить таймкод $currentStamp",
+                        text = "${s.insertTimecode} $currentStamp",
                         style = PulseTheme.TechMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                         color = Color.White
                     )

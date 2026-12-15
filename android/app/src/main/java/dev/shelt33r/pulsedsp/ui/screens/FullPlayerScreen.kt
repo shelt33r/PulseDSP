@@ -78,6 +78,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -108,6 +109,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,6 +131,7 @@ import dev.shelt33r.pulsedsp.lyrics.LyricsState
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.components.StaticBlurredBackdrop
 import dev.shelt33r.pulsedsp.ui.theme.DSPKnobIcon
+import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -149,11 +152,14 @@ fun FullPlayerScreen(
     playback: PlaybackController,
     lyricsManager: LyricsManager,
     hasOpenModal: Boolean = false,
+    keepScreenOnPlayer: Boolean = false,
+    keepScreenOnLyrics: Boolean = false,
     onDismiss: () -> Unit,
     onOpenDSP: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
     onImportLrc: () -> Unit
 ) {
+    val s = LocalStrings.current
     val currentTrack by playback.currentTrack.collectAsState()
     val libraryTracks by library.tracks.collectAsState()
     // Bind reactively to library tracks so Favorite state updates immediately
@@ -166,6 +172,19 @@ fun FullPlayerScreen(
     var accentColor by remember { mutableStateOf(PulseTheme.Accent) }
     var showOutputPicker by remember { mutableStateOf(false) }
     var lyricsMenuExpanded by remember { mutableStateOf(false) }
+
+    val view = LocalView.current
+    val shouldKeepScreenOn = keepScreenOnPlayer ||
+        (keepScreenOnLyrics && displayMode == PlayerDisplayMode.LYRICS)
+    DisposableEffect(view, shouldKeepScreenOn) {
+        val previous = view.keepScreenOn
+        if (shouldKeepScreenOn) {
+            view.keepScreenOn = true
+        }
+        onDispose {
+            view.keepScreenOn = previous
+        }
+    }
 
     val anyModalOpen = hasOpenModal || showOutputPicker
     val density = LocalDensity.current
@@ -288,7 +307,7 @@ fun FullPlayerScreen(
                                 .clickable { lyricsMenuExpanded = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.MoreHoriz, contentDescription = "Текст", tint = Color.White, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.MoreHoriz, contentDescription = s.lyricsLabel, tint = Color.White, modifier = Modifier.size(22.dp))
                         }
 
                         DropdownMenu(
@@ -298,7 +317,7 @@ fun FullPlayerScreen(
                         ) {
                             track?.let { t ->
                                 DropdownMenuItem(
-                                    text = { Text("Редактор .lrc", color = Color.White) },
+                                    text = { Text(s.lrcEditor, color = Color.White) },
                                     leadingIcon = { Icon(Icons.Rounded.FormatQuote, null, tint = Color.White) },
                                     onClick = {
                                         lyricsMenuExpanded = false
@@ -307,7 +326,7 @@ fun FullPlayerScreen(
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("Импортировать .lrc", color = Color.White) },
+                                text = { Text(s.importLrc, color = Color.White) },
                                 leadingIcon = { Icon(Icons.Rounded.UploadFile, null, tint = Color.White) },
                                 onClick = {
                                     lyricsMenuExpanded = false
@@ -315,7 +334,7 @@ fun FullPlayerScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Найти текст заново", color = Color.White) },
+                                text = { Text(s.retryLyricsSearch, color = Color.White) },
                                 leadingIcon = { Icon(Icons.Rounded.Refresh, null, tint = Color.White) },
                                 onClick = {
                                     lyricsMenuExpanded = false
@@ -415,6 +434,7 @@ private fun ArtworkModeContent(
     onImportLrc: () -> Unit,
     onOpenDSP: () -> Unit
 ) {
+    val s = LocalStrings.current
     val scale by animateFloatAsState(
         targetValue = if (isPlaying) 1.0f else 0.88f,
         animationSpec = spring(
@@ -468,7 +488,7 @@ private fun ArtworkModeContent(
                 horizontalAlignment = Alignment.Start
             ) {
                 Text(
-                    text = track?.title ?: "Нет трека",
+                    text = track?.title ?: s.noTrack,
                     style = PulseTheme.PlayerTitleStyle,
                     textAlign = TextAlign.Start,
                     maxLines = 2,
@@ -501,7 +521,7 @@ private fun ArtworkModeContent(
                 ) {
                     Icon(
                         imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "Избранное",
+                        contentDescription = s.favorites,
                         tint = if (track.isFavorite) FavoriteCrimson else Color.White,
                         modifier = Modifier.size(20.dp)
                     )
@@ -520,7 +540,7 @@ private fun ArtworkModeContent(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreHoriz,
-                            contentDescription = "Ещё",
+                            contentDescription = s.more,
                             tint = Color.White,
                             modifier = Modifier.size(21.dp)
                         )
@@ -532,7 +552,7 @@ private fun ArtworkModeContent(
                         containerColor = PulseTheme.ElevatedSurface
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Редактор .lrc", color = Color.White) },
+                            text = { Text(s.lrcEditor, color = Color.White) },
                             leadingIcon = { Icon(Icons.Rounded.FormatQuote, null, tint = Color.White) },
                             onClick = {
                                 moreMenuExpanded = false
@@ -540,7 +560,7 @@ private fun ArtworkModeContent(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Импортировать .lrc", color = Color.White) },
+                            text = { Text(s.importLrc, color = Color.White) },
                             leadingIcon = { Icon(Icons.Rounded.UploadFile, null, tint = Color.White) },
                             onClick = {
                                 moreMenuExpanded = false
@@ -548,7 +568,7 @@ private fun ArtworkModeContent(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("DSP и Эффекты", color = Color.White) },
+                            text = { Text(s.dspAndEffects, color = Color.White) },
                             leadingIcon = { Icon(Icons.Rounded.Tune, null, tint = Color.White) },
                             onClick = {
                                 moreMenuExpanded = false
@@ -572,6 +592,7 @@ private fun LyricsModeContent(
     onOpenEditor: () -> Unit,
     onRetrySearch: () -> Unit
 ) {
+    val s = LocalStrings.current
     val state by lyricsManager.state.collectAsState()
     val currentTrack by playback.currentTrack.collectAsState()
     val scope = rememberCoroutineScope()
@@ -585,7 +606,7 @@ private fun LyricsModeContent(
             .graphicsLayer { alpha = dragAlpha }
     ) {
         when (val s = state) {
-            is LyricsState.Idle -> EmptyLyricsView("Нет активного трека", onRetrySearch, onOpenEditor)
+            is LyricsState.Idle -> EmptyLyricsView(LocalStrings.current.noActiveTrack, onRetrySearch, onOpenEditor)
             is LyricsState.Loading -> {
                 Column(
                     modifier = Modifier.fillMaxSize(),
@@ -594,7 +615,7 @@ private fun LyricsModeContent(
                 ) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Поиск текста песни...", fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
+                    Text(LocalStrings.current.searchingLyrics, fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
                 }
             }
             is LyricsState.Synced -> SyncedLyricsList(
@@ -634,7 +655,7 @@ private fun LyricsModeContent(
                     )
                 }
             }
-            is LyricsState.NotFound -> EmptyLyricsView("Текст песни не найден", onRetrySearch, onOpenEditor)
+            is LyricsState.NotFound -> EmptyLyricsView(LocalStrings.current.lyricsNotFound, onRetrySearch, onOpenEditor)
         }
     }
 }
@@ -912,14 +933,14 @@ private fun EmptyLyricsView(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.16f))
             ) {
-                Text("Повторить поиск", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(LocalStrings.current.retryLyricsSearch, color = Color.White, fontWeight = FontWeight.Bold)
             }
             Button(
                 onClick = onOpenEditor,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = PulseTheme.Accent)
             ) {
-                Text("Редактор .lrc", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(LocalStrings.current.lrcEditor, color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1009,7 +1030,7 @@ private fun QueueModeContent(
                     IconButton(onClick = { reorderMenu = true }, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.DragHandle,
-                            contentDescription = "Переместить",
+                            contentDescription = LocalStrings.current.moveItem,
                             tint = Color.White.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -1021,7 +1042,7 @@ private fun QueueModeContent(
                     ) {
                         if (index > 0) {
                             DropdownMenuItem(
-                                text = { Text("Переместить выше", color = Color.White) },
+                                text = { Text(LocalStrings.current.moveUp, color = Color.White) },
                                 leadingIcon = { Icon(Icons.Rounded.ArrowUpward, null, tint = Color.White) },
                                 onClick = {
                                     reorderMenu = false
@@ -1031,7 +1052,7 @@ private fun QueueModeContent(
                         }
                         if (index + 1 < queue.size) {
                             DropdownMenuItem(
-                                text = { Text("Переместить ниже", color = Color.White) },
+                                text = { Text(LocalStrings.current.moveDown, color = Color.White) },
                                 leadingIcon = { Icon(Icons.Rounded.ArrowDownward, null, tint = Color.White) },
                                 onClick = {
                                     reorderMenu = false
@@ -1161,7 +1182,7 @@ private fun PlayerControlsBar(
             IconButton(onClick = { playback.toggleShuffle() }, modifier = Modifier.size(44.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = "Перемешать",
+                    contentDescription = LocalStrings.current.shuffle,
                     tint = if (isShuffle) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
                     modifier = Modifier.size(22.dp)
                 )
@@ -1170,7 +1191,7 @@ private fun PlayerControlsBar(
             IconButton(onClick = { playback.previousTrack() }, modifier = Modifier.size(54.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.FastRewind,
-                    contentDescription = "Назад",
+                    contentDescription = LocalStrings.current.previous,
                     tint = Color.White,
                     modifier = Modifier.size(38.dp)
                 )
@@ -1179,7 +1200,7 @@ private fun PlayerControlsBar(
             IconButton(onClick = { playback.togglePlayPause() }, modifier = Modifier.size(66.dp)) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Пауза" else "Играть",
+                    contentDescription = if (isPlaying) LocalStrings.current.pause else LocalStrings.current.play,
                     tint = Color.White,
                     modifier = Modifier.size(50.dp)
                 )
@@ -1188,7 +1209,7 @@ private fun PlayerControlsBar(
             IconButton(onClick = { playback.nextTrack() }, modifier = Modifier.size(54.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.FastForward,
-                    contentDescription = "Вперёд",
+                    contentDescription = LocalStrings.current.next,
                     tint = Color.White,
                     modifier = Modifier.size(38.dp)
                 )
@@ -1197,7 +1218,7 @@ private fun PlayerControlsBar(
             IconButton(onClick = { playback.cycleRepeatMode() }, modifier = Modifier.size(44.dp)) {
                 Icon(
                     imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    contentDescription = "Повтор",
+                    contentDescription = LocalStrings.current.repeat,
                     tint = if (repeatMode != RepeatMode.OFF) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
                     modifier = Modifier.size(22.dp)
                 )
@@ -1222,7 +1243,7 @@ private fun PlayerControlsBar(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.FormatQuote,
-                    contentDescription = "Текст песни",
+                    contentDescription = LocalStrings.current.lyricsLabel,
                     tint = if (lyricsActive) Color.Black else Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(22.dp)
                 )
@@ -1237,7 +1258,7 @@ private fun PlayerControlsBar(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Headphones,
-                    contentDescription = "Вывод звука",
+                    contentDescription = LocalStrings.current.audioOutput,
                     tint = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(22.dp)
                 )
@@ -1264,7 +1285,7 @@ private fun PlayerControlsBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                    contentDescription = "Очередь",
+                    contentDescription = LocalStrings.current.queueLabel,
                     tint = if (queueActive) Color.Black else Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(22.dp)
                 )
@@ -1296,7 +1317,7 @@ private fun AudioOutputRouteDialog(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Устройство вывода звука",
+                text = LocalStrings.current.selectAudioOutput,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
@@ -1304,7 +1325,7 @@ private fun AudioOutputRouteDialog(onDismiss: () -> Unit) {
 
             routes.forEach { route ->
                 val isSelected = route == selectedRoute
-                val name = route.name?.toString()?.takeIf { it.isNotBlank() } ?: "Аудиовыход"
+                val name = route.name?.toString()?.takeIf { it.isNotBlank() } ?: LocalStrings.current.audioOutput
                 val isBluetooth = route.deviceType == MediaRouter.RouteInfo.DEVICE_TYPE_BLUETOOTH
                 val icon = when {
                     isBluetooth -> Icons.Rounded.BluetoothAudio
@@ -1362,7 +1383,7 @@ private fun AudioOutputRouteDialog(onDismiss: () -> Unit) {
                         colors = ButtonDefaults.buttonColors(containerColor = PulseTheme.ElevatedSurface),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Панель звука", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (LocalStrings.current.isEnglish) "Sound Panel" else "Панель звука", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 

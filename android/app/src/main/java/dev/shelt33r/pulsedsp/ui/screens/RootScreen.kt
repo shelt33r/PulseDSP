@@ -63,20 +63,42 @@ import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.lyrics.LyricsManager
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
+import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import dev.shelt33r.pulsedsp.ui.theme.UiPreferencesManager
 
-enum class AppTab(val title: String, val icon: ImageVector) {
-    HOME("Главная", Icons.Rounded.Home),
-    LIBRARY("Медиатека", Icons.Rounded.LibraryMusic),
-    SETTINGS("Настройки", Icons.Rounded.Settings)
+enum class AppTab(val icon: ImageVector) {
+    HOME(Icons.Rounded.Home),
+    LIBRARY(Icons.Rounded.LibraryMusic),
+    SETTINGS(Icons.Rounded.Settings);
+
+    @Composable
+    fun localizedTitle(): String {
+        val s = LocalStrings.current
+        return when (this) {
+            HOME -> s.tabHome
+            LIBRARY -> s.tabLibrary
+            SETTINGS -> s.tabSettings
+        }
+    }
 }
 
 enum class LibraryCollection {
     NONE,
     ON_DEVICE,
-    FAVORITES
+    FAVORITES,
+    FOLDERS
 }
+
+private data class FolderSelection(
+    val treeUri: String?,
+    val displayName: String
+)
+
+private data class HomePlaylistTarget(
+    val title: String,
+    val tracks: List<Track>
+)
 
 @Composable
 fun RootScreen(
@@ -85,8 +107,11 @@ fun RootScreen(
     lyricsManager: LyricsManager,
     uiPreferences: UiPreferencesManager
 ) {
+    val s = LocalStrings.current
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     var activeCollection by remember { mutableStateOf(LibraryCollection.NONE) }
+    var selectedFolder by remember { mutableStateOf<FolderSelection?>(null) }
+    var activeHomePlaylist by remember { mutableStateOf<HomePlaylistTarget?>(null) }
     var isPlayerOpen by remember { mutableStateOf(false) }
     var isDspOpen by remember { mutableStateOf(false) }
     var isSettingsOpen by remember { mutableStateOf(false) }
@@ -97,6 +122,9 @@ fun RootScreen(
     val isPlaying by playback.isPlaying.collectAsState()
     val currentTime by playback.currentTimeSec.collectAsState()
     val duration by playback.durationSec.collectAsState()
+    val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
+    val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
+    val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
 
     LaunchedEffect(currentTrack?.id) {
         lyricsManager.loadLyrics(currentTrack)
@@ -127,11 +155,18 @@ fun RootScreen(
         }
     }
 
-    BackHandler(enabled = isPlayerOpen || activeCollection != LibraryCollection.NONE) {
-        if (isPlayerOpen) {
-            isPlayerOpen = false
-        } else if (activeCollection != LibraryCollection.NONE) {
-            activeCollection = LibraryCollection.NONE
+    val canHandleBack = isPlayerOpen ||
+        (selectedTab == AppTab.LIBRARY && (selectedFolder != null || activeCollection != LibraryCollection.NONE)) ||
+        (selectedTab == AppTab.HOME && activeHomePlaylist != null)
+
+    BackHandler(enabled = canHandleBack) {
+        when {
+            isPlayerOpen -> isPlayerOpen = false
+            selectedTab == AppTab.LIBRARY && selectedFolder != null -> selectedFolder = null
+            selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE -> {
+                activeCollection = LibraryCollection.NONE
+            }
+            selectedTab == AppTab.HOME && activeHomePlaylist != null -> activeHomePlaylist = null
         }
     }
 
@@ -146,18 +181,69 @@ fun RootScreen(
       Box(modifier = Modifier.fillMaxSize()) {
         // Main Tab / Collection Content
         if (selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE) {
-            val collectionTitle = if (activeCollection == LibraryCollection.ON_DEVICE) "На этом устройстве" else "Избранное"
-            val collectionTracks = remember(tracks, activeCollection) {
-                if (activeCollection == LibraryCollection.ON_DEVICE) tracks else library.favoriteTracks(tracks)
+            when (activeCollection) {
+                LibraryCollection.FOLDERS -> {
+                    val folderTarget = selectedFolder
+                    if (folderTarget != null) {
+                        val folderTracks = remember(tracks, folderTarget.treeUri) {
+                            library.tracksForFolder(folderTarget.treeUri, tracks)
+                        }
+                        TrackCollectionScreen(
+                            title = folderTarget.displayName,
+                            tracks = folderTracks,
+                            showSortPicker = true,
+                            library = library,
+                            playback = playback,
+                            bottomContentPadding = bottomContentPadding,
+                            onBack = { selectedFolder = null },
+                            onOpenLrcEditor = { lrcEditorTrack = it },
+                            onOpenDSP = { isDspOpen = true }
+                        )
+                    } else {
+                        LibraryFoldersScreen(
+                            library = library,
+                            bottomContentPadding = bottomContentPadding,
+                            onBack = { activeCollection = LibraryCollection.NONE },
+                            onOpenFolder = { treeUri, displayName ->
+                                selectedFolder = FolderSelection(treeUri, displayName)
+                            },
+                            onOpenFolderPicker = { folderPickerLauncher.launch(null) }
+                        )
+                    }
+                }
+                LibraryCollection.ON_DEVICE, LibraryCollection.FAVORITES -> {
+                    val collectionTitle = if (activeCollection == LibraryCollection.ON_DEVICE) s.onThisDevice else s.favorites
+                    val collectionTracks = remember(tracks, activeCollection) {
+                        if (activeCollection == LibraryCollection.ON_DEVICE) tracks else library.favoriteTracks(tracks)
+                    }
+                    TrackCollectionScreen(
+                        title = collectionTitle,
+                        tracks = collectionTracks,
+                        showSortPicker = activeCollection == LibraryCollection.ON_DEVICE,
+                        library = library,
+                        playback = playback,
+                        bottomContentPadding = bottomContentPadding,
+                        onBack = { activeCollection = LibraryCollection.NONE },
+                        onOpenLrcEditor = { lrcEditorTrack = it },
+                        onOpenDSP = { isDspOpen = true }
+                    )
+                }
+                LibraryCollection.NONE -> Unit
+            }
+        } else if (selectedTab == AppTab.HOME && activeHomePlaylist != null) {
+            val playlist = activeHomePlaylist!!
+            val syncedTracks = remember(tracks, playlist) {
+                val byId = tracks.associateBy { it.id }
+                playlist.tracks.mapNotNull { byId[it.id] ?: it }
             }
             TrackCollectionScreen(
-                title = collectionTitle,
-                tracks = collectionTracks,
-                showSortPicker = activeCollection == LibraryCollection.ON_DEVICE,
+                title = playlist.title,
+                tracks = syncedTracks,
+                showSortPicker = false,
                 library = library,
                 playback = playback,
                 bottomContentPadding = bottomContentPadding,
-                onBack = { activeCollection = LibraryCollection.NONE },
+                onBack = { activeHomePlaylist = null },
                 onOpenLrcEditor = { lrcEditorTrack = it },
                 onOpenDSP = { isDspOpen = true }
             )
@@ -166,21 +252,36 @@ fun RootScreen(
                 AppTab.HOME -> HomeScreen(
                     library = library,
                     playback = playback,
+                    customHomeTitle = customHomeTitle,
                     bottomContentPadding = bottomContentPadding,
                     onOpenSettings = { isSettingsOpen = true },
                     onOpenFolderPicker = { folderPickerLauncher.launch(null) },
                     onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
                     onOpenAllTracks = {
                         selectedTab = AppTab.LIBRARY
+                        selectedFolder = null
                         activeCollection = LibraryCollection.ON_DEVICE
+                    },
+                    onOpenPlaylist = { title, list ->
+                        activeHomePlaylist = HomePlaylistTarget(title, list)
                     }
                 )
                 AppTab.LIBRARY -> LibraryScreen(
                     library = library,
                     playback = playback,
                     bottomContentPadding = bottomContentPadding,
-                    onOpenOnDevice = { activeCollection = LibraryCollection.ON_DEVICE },
-                    onOpenFavorites = { activeCollection = LibraryCollection.FAVORITES },
+                    onOpenOnDevice = {
+                        selectedFolder = null
+                        activeCollection = LibraryCollection.ON_DEVICE
+                    },
+                    onOpenFavorites = {
+                        selectedFolder = null
+                        activeCollection = LibraryCollection.FAVORITES
+                    },
+                    onOpenFolders = {
+                        selectedFolder = null
+                        activeCollection = LibraryCollection.FOLDERS
+                    },
                     onOpenFolderPicker = { folderPickerLauncher.launch(null) },
                     onOpenLrcEditor = { lrcEditorTrack = it },
                     onOpenDSP = { isDspOpen = true }
@@ -188,13 +289,18 @@ fun RootScreen(
                 AppTab.SETTINGS -> HomeScreen(
                     library = library,
                     playback = playback,
+                    customHomeTitle = customHomeTitle,
                     bottomContentPadding = bottomContentPadding,
                     onOpenSettings = { isSettingsOpen = true },
                     onOpenFolderPicker = { folderPickerLauncher.launch(null) },
                     onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
                     onOpenAllTracks = {
                         selectedTab = AppTab.LIBRARY
+                        selectedFolder = null
                         activeCollection = LibraryCollection.ON_DEVICE
+                    },
+                    onOpenPlaylist = { title, list ->
+                        activeHomePlaylist = HomePlaylistTarget(title, list)
                     }
                 )
             }
@@ -231,9 +337,16 @@ fun RootScreen(
                         isSettingsOpen = true
                         return@CapsuleTabBar
                     }
-                    if (tab == AppTab.LIBRARY && selectedTab == AppTab.LIBRARY) {
-                        activeCollection = LibraryCollection.NONE
-                    } else if (tab != AppTab.LIBRARY) {
+                    if (tab == AppTab.HOME) {
+                        activeHomePlaylist = null
+                    }
+                    if (tab == AppTab.LIBRARY) {
+                        selectedFolder = null
+                        if (selectedTab == AppTab.LIBRARY) {
+                            activeCollection = LibraryCollection.NONE
+                        }
+                    } else {
+                        selectedFolder = null
                         activeCollection = LibraryCollection.NONE
                     }
                     selectedTab = tab
@@ -252,6 +365,8 @@ fun RootScreen(
                 playback = playback,
                 lyricsManager = lyricsManager,
                 hasOpenModal = isDspOpen || isSettingsOpen || lrcEditorTrack != null,
+                keepScreenOnPlayer = keepScreenOnPlayer,
+                keepScreenOnLyrics = keepScreenOnLyrics,
                 onDismiss = { isPlayerOpen = false },
                 onOpenDSP = { isDspOpen = true },
                 onOpenLrcEditor = { lrcEditorTrack = it },
@@ -296,6 +411,7 @@ private fun MiniPlayerCapsule(
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit
 ) {
+    val s = LocalStrings.current
     val centeredTrim = remember {
         LineHeightStyle(
             alignment = LineHeightStyle.Alignment.Center,
@@ -358,7 +474,7 @@ private fun MiniPlayerCapsule(
             IconButton(onClick = onPrevious, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.FastRewind,
-                    contentDescription = "Назад",
+                    contentDescription = s.previous,
                     tint = Color.White,
                     modifier = Modifier.size(20.dp)
                 )
@@ -366,7 +482,7 @@ private fun MiniPlayerCapsule(
             IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Пауза" else "Играть",
+                    contentDescription = if (isPlaying) s.pause else s.play,
                     tint = Color.White,
                     modifier = Modifier.size(24.dp)
                 )
@@ -374,7 +490,7 @@ private fun MiniPlayerCapsule(
             IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.FastForward,
-                    contentDescription = "Вперёд",
+                    contentDescription = s.next,
                     tint = Color.White,
                     modifier = Modifier.size(20.dp)
                 )
@@ -402,6 +518,7 @@ private fun CapsuleTabBar(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit
 ) {
+    val s = LocalStrings.current
     val centeredTrim = remember {
         LineHeightStyle(
             alignment = LineHeightStyle.Alignment.Center,
@@ -422,6 +539,7 @@ private fun CapsuleTabBar(
     ) {
         AppTab.entries.forEach { tab ->
             val selected = selectedTab == tab
+            val tabTitle = tab.localizedTitle()
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -434,12 +552,12 @@ private fun CapsuleTabBar(
             ) {
                 Icon(
                     imageVector = tab.icon,
-                    contentDescription = tab.title,
+                    contentDescription = tabTitle,
                     tint = if (selected) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
                     modifier = Modifier.size(21.dp)
                 )
                 Text(
-                    text = tab.title,
+                    text = tabTitle,
                     style = LocalTextStyle.current.copy(
                         fontSize = 10.5.sp,
                         lineHeight = 13.sp,

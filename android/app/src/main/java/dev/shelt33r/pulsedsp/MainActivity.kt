@@ -63,7 +63,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val fontOption by app.uiPreferences.fontOption.collectAsState()
-            PulseDSPTheme(fontOption = fontOption) {
+            val language by app.uiPreferences.language.collectAsState()
+            PulseDSPTheme(fontOption = fontOption, language = language) {
                 val lifecycleOwner = LocalLifecycleOwner.current
                 val isPlaying by app.playbackController.isPlaying.collectAsState()
 

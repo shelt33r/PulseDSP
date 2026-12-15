@@ -54,7 +54,10 @@ import dev.shelt33r.pulsedsp.library.TrackSortOrder
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.components.StaticBlurredBackdrop
 import dev.shelt33r.pulsedsp.ui.components.TrackRow
+import dev.shelt33r.pulsedsp.ui.theme.LocalAppLanguage
+import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+import dev.shelt33r.pulsedsp.ui.theme.localizedTitle
 
 @Composable
 fun TrackCollectionScreen(
@@ -68,6 +71,8 @@ fun TrackCollectionScreen(
     onOpenLrcEditor: (Track) -> Unit,
     onOpenDSP: () -> Unit
 ) {
+    val s = LocalStrings.current
+    val lang = LocalAppLanguage.current
     val sortOrder by library.sortOrder.collectAsState()
     val currentTrack by playback.currentTrack.collectAsState()
     val isPlaying by playback.isPlaying.collectAsState()
@@ -76,7 +81,7 @@ fun TrackCollectionScreen(
     val totalSec = remember(tracks) { tracks.sumOf { it.durationSec }.toInt() }
     val hours = totalSec / 3600
     val mins = (totalSec % 3600) / 60
-    val summary = if (hours > 0) "${tracks.size} песен · $hours ч $mins мин" else "${tracks.size} песен · $mins мин"
+    val summary = s.collectionSummary(tracks.size, hours, mins)
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     Box(
@@ -142,7 +147,7 @@ fun TrackCollectionScreen(
                         ) {
                             Icon(Icons.Rounded.PlayArrow, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Воспроизвести", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PulseTheme.Accent)
+                            Text(s.play, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PulseTheme.Accent)
                         }
 
                         Row(
@@ -159,7 +164,7 @@ fun TrackCollectionScreen(
                         ) {
                             Icon(Icons.Rounded.Shuffle, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Перемешать", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PulseTheme.Accent)
+                            Text(s.shuffle, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PulseTheme.Accent)
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -203,7 +208,7 @@ fun TrackCollectionScreen(
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Назад", tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = s.back, tint = Color.White)
             }
 
             Spacer(modifier = Modifier.weight(1f))
@@ -227,7 +232,7 @@ fun TrackCollectionScreen(
                             .clickable { sortMenuExpanded = true },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.SwapVert, contentDescription = "Сортировка", tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.SwapVert, contentDescription = s.sorting, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(
                         expanded = sortMenuExpanded,
@@ -238,7 +243,7 @@ fun TrackCollectionScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        order.displayTitle,
+                                        order.localizedTitle(lang),
                                         color = Color.White,
                                         fontWeight = if (order == sortOrder) FontWeight.Bold else FontWeight.Normal
                                     )

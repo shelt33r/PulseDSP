@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -66,41 +65,54 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.shelt33r.pulsedsp.R
 import dev.shelt33r.pulsedsp.audio.PlaybackController
+import dev.shelt33r.pulsedsp.library.ArtistMix
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.components.ScanProgressCard
+import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
 @Composable
 fun HomeScreen(
     library: LibraryManager,
     playback: PlaybackController,
+    customHomeTitle: String,
     bottomContentPadding: androidx.compose.ui.unit.Dp,
     onOpenSettings: () -> Unit,
     onOpenFolderPicker: () -> Unit,
     onOpenImportFile: () -> Unit,
-    onOpenAllTracks: () -> Unit
+    onOpenAllTracks: () -> Unit,
+    onOpenPlaylist: (title: String, tracks: List<Track>) -> Unit
 ) {
+    val s = LocalStrings.current
     val tracks by library.tracks.collectAsState()
     val scanProgress by library.scanProgress.collectAsState()
+
     val dailyMix = remember(tracks) { library.dailyMixTracks(tracks) }
     val topArtist = remember(tracks) { library.topArtistMix(tracks) }
+    val randomMix1 = remember(tracks) { library.randomMixTracks(tracks, maxTracks = 14) }
+    val randomMix2 = remember(tracks, randomMix1) {
+        library.randomMixTracks(tracks, excludeIds = randomMix1.mapTo(HashSet()) { it.id }, maxTracks = 14)
+    }
+    val topArtists = remember(tracks) { library.topArtistsList(tracks, maxCount = 12) }
     val recent = remember(tracks) { library.recentlyAddedTracks(tracks).take(6) }
     val totalPlays = remember(tracks) { tracks.sumOf { it.playCount } }
+
     var addMenuExpanded by remember { mutableStateOf(false) }
     var shuffleSeed by remember { mutableIntStateOf(0) }
     val quickStartTracks = remember(tracks, shuffleSeed) {
         if (tracks.isEmpty()) emptyList() else tracks.shuffled().take(8)
     }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val headerTitle = customHomeTitle.trim().ifEmpty { s.tabHome }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(PulseTheme.Background)
     ) {
-        // Subtle static crimson radial glow matching the Home screen screenshot
+        // Subtle static crimson radial glow
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -150,24 +162,25 @@ fun HomeScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(14.dp))
 
                     Text(
-                        text = "Главная",
+                        text = headerTitle,
                         fontSize = 30.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
 
-                    Spacer(modifier = Modifier.weight(1f))
-
                     IconButton(onClick = { library.rescan() }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Обновить", tint = PulseTheme.Accent)
+                        Icon(Icons.Rounded.Refresh, contentDescription = s.refresh, tint = PulseTheme.Accent)
                     }
 
                     Box {
                         IconButton(onClick = { addMenuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Добавить", tint = PulseTheme.Accent)
+                            Icon(Icons.Rounded.Add, contentDescription = s.add, tint = PulseTheme.Accent)
                         }
                         DropdownMenu(
                             expanded = addMenuExpanded,
@@ -175,7 +188,7 @@ fun HomeScreen(
                             containerColor = PulseTheme.ElevatedSurface
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Выбрать папку с музыкой", color = Color.White) },
+                                text = { Text(s.pickFolder, color = Color.White) },
                                 leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null, tint = PulseTheme.Accent) },
                                 onClick = {
                                     addMenuExpanded = false
@@ -183,7 +196,7 @@ fun HomeScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Импортировать файл", color = Color.White) },
+                                text = { Text(s.importFile, color = Color.White) },
                                 leadingIcon = { Icon(Icons.Rounded.Add, null, tint = PulseTheme.Accent) },
                                 onClick = {
                                     addMenuExpanded = false
@@ -194,7 +207,7 @@ fun HomeScreen(
                     }
 
                     IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Настройки", tint = PulseTheme.Accent)
+                        Icon(Icons.Rounded.Settings, contentDescription = s.tabSettings, tint = PulseTheme.Accent)
                     }
                 }
             }
@@ -215,176 +228,240 @@ fun HomeScreen(
             }
 
             if (tracks.isEmpty()) {
-            item(key = "empty_library", contentType = "empty") {
-                EmptyLibraryCard(
-                    onPickFolder = onOpenFolderPicker,
-                    onImportFile = onOpenImportFile
-                )
-            }
-        } else {
-            // Section: Начать слушать (Lune Music Player / Apple Music style)
-            item(key = "quick_start", contentType = "section") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Начать слушать",
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .clickable { shuffleSeed++ }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = "Обновить подборку",
-                                tint = PulseTheme.Accent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Обновить",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = PulseTheme.Accent
-                            )
-                        }
-                    }
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(
-                            items = quickStartTracks,
-                            key = { it.id },
-                            contentType = { "track" }
-                        ) { track ->
-                            QuickStartTrackCard(
-                                library = library,
-                                track = track,
-                                onClick = { playback.playTrack(track, quickStartTracks) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            item(key = "for_you", contentType = "section") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Для вас",
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                item(key = "empty_library", contentType = "empty") {
+                    EmptyLibraryCard(
+                        onPickFolder = onOpenFolderPicker,
+                        onImportFile = onOpenImportFile
                     )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        ForYouCollageCard(
-                            library = library,
-                            title = "Ваши дни",
-                            subtitle = "Что вы слушаете чаще · $totalPlays прослушиваний",
-                            tracks = dailyMix,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                dailyMix.firstOrNull()?.let { playback.playTrack(it, dailyMix) }
-                            }
-                        )
-
-                        if (topArtist != null) {
-                            ForYouCollageCard(
-                                library = library,
-                                title = "Микс:\n${topArtist.artist}",
-                                subtitle = "Вокруг: ${topArtist.artist} · ${topArtist.totalPlays} прослушиваний",
-                                tracks = topArtist.tracks,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    topArtist.tracks.firstOrNull()?.let {
-                                        playback.playTrack(it, topArtist.tracks)
-                                    }
-                                }
-                            )
-                        } else {
-                            ForYouCollageCard(
-                                library = library,
-                                title = "Случайный микс",
-                                subtitle = "${tracks.size} треков на устройстве",
-                                tracks = tracks,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    tracks.randomOrNull()?.let {
-                                        playback.playTrack(it, tracks, startShuffled = true)
-                                    }
-                                }
-                            )
-                        }
-                    }
                 }
-            }
-
-            item(key = "recently_added", contentType = "section") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Недавно добавленные",
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
+            } else {
+                // 1. Quick Start
+                item(key = "quick_start", contentType = "section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenAllTracks)
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Показать все",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PulseTheme.SecondaryText
+                                text = s.quickStart,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = PulseTheme.SecondaryText,
-                                modifier = Modifier.size(18.dp)
+                            Spacer(modifier = Modifier.weight(1f))
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .clickable { shuffleSeed++ }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = s.refresh,
+                                    tint = PulseTheme.Accent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = s.refresh,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PulseTheme.Accent
+                                )
+                            }
+                        }
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(
+                                items = quickStartTracks,
+                                key = { it.id },
+                                contentType = { "track" }
+                            ) { track ->
+                                QuickStartTrackCard(
+                                    library = library,
+                                    track = track,
+                                    onClick = { playback.playTrack(track, quickStartTracks) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 2. For You (4 cards, max 15 tracks each, opens full playlist view)
+                item(key = "for_you", contentType = "section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = s.forYou,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            ForYouCollageCard(
+                                library = library,
+                                title = s.yourDays,
+                                subtitle = s.yourDaysSub(totalPlays),
+                                tracks = dailyMix,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    onOpenPlaylist(s.yourDays, dailyMix)
+                                }
+                            )
+
+                            if (topArtist != null) {
+                                val mixTitle = "${s.mixPrefix}\n${topArtist.artist}"
+                                val openTitle = "${s.mixPrefix} ${topArtist.artist}"
+                                ForYouCollageCard(
+                                    library = library,
+                                    title = mixTitle,
+                                    subtitle = s.mixArtistSub(topArtist.artist, topArtist.totalPlays),
+                                    tracks = topArtist.tracks,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        onOpenPlaylist(openTitle, topArtist.tracks)
+                                    }
+                                )
+                            } else {
+                                val fallback = remember(tracks) { library.randomMixTracks(tracks, maxTracks = 15) }
+                                val cleanTitle = s.discoveryMix.replace('\n', ' ')
+                                ForYouCollageCard(
+                                    library = library,
+                                    title = s.discoveryMix,
+                                    subtitle = s.discoveryMixSub(fallback.size),
+                                    tracks = fallback,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        onOpenPlaylist(cleanTitle, fallback)
+                                    }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            val title1 = s.discoveryMix.replace('\n', ' ')
+                            val title2 = s.freshMix.replace('\n', ' ')
+                            ForYouCollageCard(
+                                library = library,
+                                title = s.discoveryMix,
+                                subtitle = s.discoveryMixSub(randomMix1.size),
+                                tracks = randomMix1,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    onOpenPlaylist(title1, randomMix1)
+                                }
+                            )
+
+                            ForYouCollageCard(
+                                library = library,
+                                title = s.freshMix,
+                                subtitle = s.freshMixSub(randomMix2.size),
+                                tracks = randomMix2,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    onOpenPlaylist(title2, randomMix2)
+                                }
                             )
                         }
                     }
+                }
 
-                    val rows = recent.chunked(2)
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        rows.forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
+                // 3. Top Artists (Circular avatars)
+                if (topArtists.isNotEmpty()) {
+                    item(key = "top_artists", contentType = "section") {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = s.topArtists,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+
+                            LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                pair.forEach { track ->
-                                    RecentTrackCard(
+                                items(
+                                    items = topArtists,
+                                    key = { it.artist },
+                                    contentType = { "artist" }
+                                ) { artistMix ->
+                                    TopArtistCircleCard(
                                         library = library,
-                                        track = track,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { playback.playTrack(track, recent) }
+                                        artistMix = artistMix,
+                                        onClick = {
+                                            onOpenPlaylist(artistMix.artist, artistMix.tracks)
+                                        }
                                     )
                                 }
-                                if (pair.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                // 4. Recently Added (always at the very bottom)
+                item(key = "recently_added", contentType = "section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = s.recentlyAdded,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onOpenAllTracks)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = s.showAll,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PulseTheme.SecondaryText
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = PulseTheme.SecondaryText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        val rows = recent.chunked(2)
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            rows.forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    pair.forEach { track ->
+                                        RecentTrackCard(
+                                            library = library,
+                                            track = track,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { playback.playTrack(track, recent) }
+                                        )
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
@@ -394,6 +471,39 @@ fun HomeScreen(
         }
     }
 }
+
+@Composable
+private fun TopArtistCircleCard(
+    library: LibraryManager,
+    artistMix: ArtistMix,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(96.dp)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ArtworkImage(
+            library = library,
+            track = artistMix.avatarTrack ?: artistMix.tracks.firstOrNull(),
+            cornerRadius = 48.dp,
+            modifier = Modifier
+                .size(92.dp)
+                .clip(CircleShape)
+        )
+        Text(
+            text = artistMix.artist,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = 16.sp
+        )
+    }
 }
 
 @Composable
@@ -491,23 +601,6 @@ private fun ForYouCollageCard(
                     )
             )
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
             Text(
                 text = title,
                 fontSize = 18.sp,
@@ -594,6 +687,7 @@ private fun EmptyLibraryCard(
     onPickFolder: () -> Unit,
     onImportFile: () -> Unit
 ) {
+    val s = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -610,13 +704,13 @@ private fun EmptyLibraryCard(
             modifier = Modifier.size(44.dp)
         )
         Text(
-            text = "Медиатека пуста",
+            text = s.emptyLibraryTitle,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White
         )
         Text(
-            text = "Выберите папку с музыкой (FLAC, MP3, M4A, AAC, OGG, Opus, WAV) или скопируйте треки в Music/PulseDSP.",
+            text = s.emptyLibraryDesc,
             fontSize = 14.sp,
             color = PulseTheme.SecondaryText,
             textAlign = TextAlign.Center
@@ -627,14 +721,14 @@ private fun EmptyLibraryCard(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = PulseTheme.Accent)
             ) {
-                Text("Выбрать папку", fontWeight = FontWeight.Bold)
+                Text(s.addFolderAction, fontWeight = FontWeight.Bold)
             }
             Button(
                 onClick = onImportFile,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = PulseTheme.ElevatedSurface)
             ) {
-                Text("Импорт файла", color = PulseTheme.Accent, fontWeight = FontWeight.Bold)
+                Text(s.importLabel, color = PulseTheme.Accent, fontWeight = FontWeight.Bold)
             }
         }
     }

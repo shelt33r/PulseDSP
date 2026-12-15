@@ -1,5 +1,11 @@
 package dev.shelt33r.pulsedsp.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,41 +23,65 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ScreenLockPortrait
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.shelt33r.pulsedsp.BuildConfig
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
+import dev.shelt33r.pulsedsp.ui.theme.AppLanguage
+import dev.shelt33r.pulsedsp.ui.theme.LocalAppLanguage
+import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseFontOption
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import dev.shelt33r.pulsedsp.ui.theme.UiPreferencesManager
+import dev.shelt33r.pulsedsp.ui.theme.localizedSubtitle
+import dev.shelt33r.pulsedsp.ui.theme.localizedTitle
 import dev.shelt33r.pulsedsp.ui.theme.toFontFamily
 import java.util.Locale
 
@@ -68,7 +98,20 @@ fun SettingsSheet(
     val folders by library.folders.collectAsState()
     val tracks by library.tracks.collectAsState()
     val diag by playback.diagnostics.collectAsState()
+
     val selectedFont by uiPreferences.fontOption.collectAsState()
+    val language by uiPreferences.language.collectAsState()
+    val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
+    val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
+    val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
+    val s = LocalStrings.current
+
+    var appearanceExpanded by rememberSaveable { mutableStateOf(true) }
+    var fontPickerExpanded by rememberSaveable { mutableStateOf(false) }
+    var displayExpanded by rememberSaveable { mutableStateOf(false) }
+    var libraryExpanded by rememberSaveable { mutableStateOf(false) }
+    var engineExpanded by rememberSaveable { mutableStateOf(false) }
+    var aboutExpanded by rememberSaveable { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -93,18 +136,18 @@ fun SettingsSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
+                    .padding(top = 6.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Настройки", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(s.settingsTitle, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "Готово",
+                    text = s.done,
                     color = PulseTheme.Accent,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -114,25 +157,235 @@ fun SettingsSheet(
                 )
             }
 
-            // Font Switcher
-            SettingsCard(title = "Шрифт") {
-                PulseFontOption.entries.forEachIndexed { index, option ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            color = PulseTheme.DividerColor,
-                            modifier = Modifier.padding(start = 16.dp)
-                        )
-                    }
-                    FontOptionRow(
-                        option = option,
-                        isSelected = option == selectedFont,
-                        onSelect = { uiPreferences.setFontOption(option) }
+            // 1. Appearance (Language, Custom Home Title, Fonts)
+            ExpandableSettingsSection(
+                icon = Icons.Rounded.Palette,
+                title = s.settingsAppearance,
+                summary = "${language.displayName} · ${selectedFont.localizedTitle(language)}",
+                expanded = appearanceExpanded,
+                onToggle = { appearanceExpanded = !appearanceExpanded }
+            ) {
+                // Language selector (RU / EN)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Language, null, tint = PulseTheme.Accent, modifier = Modifier.size(19.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = s.settingsLanguage,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
                     )
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AppLanguage.entries.forEach { lang ->
+                            val selected = lang == language
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (selected) PulseTheme.Accent else Color.Transparent)
+                                    .clickable { uiPreferences.setLanguage(lang) }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = lang.code.uppercase(),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color.White else PulseTheme.SecondaryText
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                // Custom Home Header Title
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = s.settingsHomeTitle,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (customHomeTitle.isNotEmpty()) {
+                            Text(
+                                text = s.reset,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PulseTheme.Accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { uiPreferences.setCustomHomeTitle("") }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.07f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicTextField(
+                            value = customHomeTitle,
+                            onValueChange = { uiPreferences.setCustomHomeTitle(it) },
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.copy(
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            cursorBrush = SolidColor(PulseTheme.Accent),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                if (customHomeTitle.isEmpty()) {
+                                    Text(
+                                        text = s.settingsHomeTitleHint,
+                                        color = PulseTheme.TertiaryText,
+                                        fontSize = 14.5.sp
+                                    )
+                                }
+                                inner()
+                            }
+                        )
+                        if (customHomeTitle.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = s.clear,
+                                tint = PulseTheme.SecondaryText,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { uiPreferences.setCustomHomeTitle("") }
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                // Expandable Font Sub-item
+                val fontChevronRot by animateFloatAsState(
+                    targetValue = if (fontPickerExpanded) 180f else 0f,
+                    label = "fontChevron"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { fontPickerExpanded = !fontPickerExpanded }
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.FontDownload, null, tint = PulseTheme.Accent, modifier = Modifier.size(19.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = s.settingsFont,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = selectedFont.localizedTitle(language),
+                        fontSize = 13.5.sp,
+                        color = PulseTheme.SecondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = PulseTheme.SecondaryText,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(fontChevronRot)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = fontPickerExpanded,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White.copy(alpha = 0.03f))
+                    ) {
+                        PulseFontOption.entries.forEach { option ->
+                            HorizontalDivider(
+                                color = PulseTheme.DividerColor,
+                                modifier = Modifier.padding(start = 16.dp)
+                            )
+                            FontOptionRow(
+                                option = option,
+                                language = language,
+                                isSelected = option == selectedFont,
+                                onSelect = { uiPreferences.setFontOption(option) }
+                            )
+                        }
+                    }
                 }
             }
 
-            // Library & Folders
-            SettingsCard(title = "Медиатека и папки") {
+            // 2. Display / Keep Screen On
+            val displaySummary = when {
+                keepScreenOnPlayer && keepScreenOnLyrics -> if (s.isEnglish) "Player & Lyrics" else "Плеер и Текст"
+                keepScreenOnPlayer -> if (s.isEnglish) "Fullscreen Player" else "Плеер"
+                keepScreenOnLyrics -> if (s.isEnglish) "Lyrics" else "Текст песни"
+                else -> if (s.isEnglish) "Off" else "Выкл."
+            }
+            ExpandableSettingsSection(
+                icon = Icons.Rounded.ScreenLockPortrait,
+                title = s.settingsDisplay,
+                summary = displaySummary,
+                expanded = displayExpanded,
+                onToggle = { displayExpanded = !displayExpanded }
+            ) {
+                KeepScreenOnRow(
+                    title = s.keepScreenOnPlayer,
+                    subtitle = s.keepScreenOnPlayerSub,
+                    checked = keepScreenOnPlayer,
+                    onCheckedChange = { uiPreferences.setKeepScreenOnPlayer(it) }
+                )
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+                KeepScreenOnRow(
+                    title = s.keepScreenOnLyrics,
+                    subtitle = s.keepScreenOnLyricsSub,
+                    checked = keepScreenOnLyrics,
+                    onCheckedChange = { uiPreferences.setKeepScreenOnLyrics(it) }
+                )
+            }
+
+            // 3. Library & Folders
+            ExpandableSettingsSection(
+                icon = Icons.Rounded.Folder,
+                title = s.settingsLibraryAndFolders,
+                summary = "${folders.size} · ${tracks.size}",
+                expanded = libraryExpanded,
+                onToggle = { libraryExpanded = !libraryExpanded }
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -142,7 +395,7 @@ fun SettingsSheet(
                 ) {
                     Icon(Icons.Rounded.CreateNewFolder, null, tint = PulseTheme.Accent, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text("Добавить папку с музыкой (SAF)", fontSize = 15.5.sp, color = PulseTheme.Accent, fontWeight = FontWeight.Bold)
+                    Text(s.addMusicFolderSaf, fontSize = 15.sp, color = PulseTheme.Accent, fontWeight = FontWeight.Bold)
                 }
 
                 folders.forEach { folder ->
@@ -157,7 +410,7 @@ fun SettingsSheet(
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(folder.displayName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
                         IconButton(onClick = { library.removeMusicFolder(folder.treeUri) }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Убрать", tint = PulseTheme.TertiaryText, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = s.remove, tint = PulseTheme.TertiaryText, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -173,7 +426,7 @@ fun SettingsSheet(
                 ) {
                     Icon(Icons.Rounded.Refresh, null, tint = Color.White, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text("Пересканировать медиатеку", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(s.rescanLibrary, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
 
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 48.dp))
@@ -187,28 +440,43 @@ fun SettingsSheet(
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFF87171), modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text("Очистить кэш обложек", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF87171))
+                    Text(s.clearArtworkCache, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF87171))
                 }
             }
 
-            // Engine Diagnostics
-            SettingsCard(title = "Аудиодвижок (C++17 CoreDSP + Oboe)") {
-                val apiName = if (diag.activeAudioApi == 1) "OpenSL ES (Legacy)" else "AAudio (Auto)"
-                InfoRow("Движок", "Google Oboe + NDK AMediaCodec")
+            // 4. Engine Diagnostics
+            val apiName = if (diag.activeAudioApi == 1) "OpenSL ES" else "AAudio"
+            ExpandableSettingsSection(
+                icon = Icons.Rounded.Tune,
+                title = s.settingsAudioEngine,
+                summary = "$apiName · ${diag.hardwareSampleRate.toInt()} Hz",
+                expanded = engineExpanded,
+                onToggle = { engineExpanded = !engineExpanded }
+            ) {
+                val fullApiName = if (diag.activeAudioApi == 1) "OpenSL ES (Legacy)" else "AAudio (Auto)"
+                val msUnit = if (s.isEnglish) "ms" else "мс"
+                InfoRow(s.engineLabel, "Google Oboe + NDK AMediaCodec")
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
-                InfoRow("Аудио-бэкенд", apiName)
+                InfoRow(s.audioBackendLabel, fullApiName)
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
-                InfoRow("Частота вывода", "${diag.hardwareSampleRate.toInt()} Hz")
+                InfoRow(s.outputRateLabel, "${diag.hardwareSampleRate.toInt()} Hz")
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
-                InfoRow("Текущий буфер I/O", String.format(Locale.US, "%.1f мс", diag.actualBufferMs))
+                InfoRow(s.ioBufferLabel, String.format(Locale.US, "%.1f %s", diag.actualBufferMs, msUnit))
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
                 InfoRow("AudioSessionId", "${diag.audioSessionId}")
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
-                InfoRow("Треков в базе Room", "${tracks.size}")
+                InfoRow(s.roomTracksLabel, "${tracks.size}")
             }
 
-            SettingsCard(title = "О приложении") {
-                InfoRow("Версия", "PulseDSP ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            // 5. About
+            ExpandableSettingsSection(
+                icon = Icons.Rounded.Info,
+                title = s.settingsAbout,
+                summary = BuildConfig.VERSION_NAME,
+                expanded = aboutExpanded,
+                onToggle = { aboutExpanded = !aboutExpanded }
+            ) {
+                InfoRow(s.versionLabel, "PulseDSP ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
                 InfoRow("Application ID", BuildConfig.APPLICATION_ID)
             }
@@ -217,16 +485,119 @@ fun SettingsSheet(
 }
 
 @Composable
+private fun ExpandableSettingsSection(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "sectionChevron"
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF1E1E22))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, null, tint = PulseTheme.Accent, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!expanded && summary.isNotBlank()) {
+                    Text(
+                        text = summary,
+                        fontSize = 12.5.sp,
+                        color = PulseTheme.SecondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = PulseTheme.SecondaryText,
+                modifier = Modifier
+                    .size(22.dp)
+                    .rotate(rotation)
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = PulseTheme.DividerColor)
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeepScreenOnRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(subtitle, fontSize = 12.5.sp, color = PulseTheme.SecondaryText)
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = PulseTheme.Accent
+            )
+        )
+    }
+}
+
+@Composable
 private fun FontOptionRow(
     option: PulseFontOption,
+    language: AppLanguage,
     isSelected: Boolean,
     onSelect: () -> Unit
 ) {
     val previewFamily = remember(option) { option.toFontFamily() }
-    val sampleText = remember(previewFamily) {
+    val sampleLabel = if (language == AppLanguage.EN) "Home" else "Главная"
+    val sampleText = remember(previewFamily, sampleLabel) {
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f))) {
-                append("Главная")
+                append(sampleLabel)
             }
             withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.55f))) {
                 append(" · red dawn · 02:08")
@@ -238,7 +609,7 @@ private fun FontOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect)
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
@@ -246,16 +617,16 @@ private fun FontOptionRow(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = option.title,
+                text = option.localizedTitle(language),
                 fontFamily = previewFamily,
-                fontSize = 15.5.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isSelected) PulseTheme.Accent else Color.White
             )
             Text(
-                text = option.subtitle,
+                text = option.localizedSubtitle(language),
                 fontFamily = previewFamily,
-                fontSize = 12.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Normal,
                 color = PulseTheme.SecondaryText
             )
@@ -274,27 +645,6 @@ private fun FontOptionRow(
                 unselectedColor = PulseTheme.TertiaryText
             )
         )
-    }
-}
-
-@Composable
-private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = PulseTheme.SecondaryText,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1E1E22))
-        ) {
-            content()
-        }
     }
 }
 

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
@@ -62,8 +63,11 @@ import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.library.TrackSortOrder
 import dev.shelt33r.pulsedsp.ui.components.ScanProgressCard
 import dev.shelt33r.pulsedsp.ui.components.TrackRow
+import dev.shelt33r.pulsedsp.ui.theme.LocalAppLanguage
+import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseBaseTextStyle
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+import dev.shelt33r.pulsedsp.ui.theme.localizedTitle
 
 @Composable
 fun LibraryScreen(
@@ -72,11 +76,15 @@ fun LibraryScreen(
     bottomContentPadding: Dp,
     onOpenOnDevice: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenFolders: () -> Unit,
     onOpenFolderPicker: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
     onOpenDSP: () -> Unit
 ) {
+    val s = LocalStrings.current
+    val lang = LocalAppLanguage.current
     val tracks by library.tracks.collectAsState()
+    val folders by library.folders.collectAsState()
     val scanProgress by library.scanProgress.collectAsState()
     val sortOrder by library.sortOrder.collectAsState()
     val currentTrack by playback.currentTrack.collectAsState()
@@ -111,7 +119,7 @@ fun LibraryScreen(
     ) {
         item(key = "lib_header", contentType = "header") {
             Text(
-                text = "Медиатека",
+                text = s.tabLibrary,
                 fontSize = 32.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -145,7 +153,7 @@ fun LibraryScreen(
                     modifier = Modifier.weight(1f),
                     decorationBox = { inner ->
                         if (searchQuery.isEmpty()) {
-                            Text("Поиск по трекам, артистам, альбомам", color = PulseTheme.SecondaryText, fontSize = 15.sp)
+                            Text(s.searchPlaceholder, color = PulseTheme.SecondaryText, fontSize = 15.sp)
                         }
                         inner()
                     }
@@ -153,7 +161,7 @@ fun LibraryScreen(
                 if (searchQuery.isNotEmpty()) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Очистить",
+                        contentDescription = s.clear,
                         tint = PulseTheme.SecondaryText,
                         modifier = Modifier
                             .size(18.dp)
@@ -189,7 +197,7 @@ fun LibraryScreen(
                 ) {
                     LibraryCategoryRow(
                         icon = Icons.Rounded.PhoneAndroid,
-                        title = "На этом устройстве",
+                        title = s.onThisDevice,
                         countText = tracks.size.toString(),
                         onClick = onOpenOnDevice
                     )
@@ -199,7 +207,7 @@ fun LibraryScreen(
                     )
                     LibraryCategoryRow(
                         icon = Icons.Rounded.Favorite,
-                        title = "Избранное",
+                        title = s.favorites,
                         countText = favorites.size.toString(),
                         onClick = onOpenFavorites
                     )
@@ -208,8 +216,18 @@ fun LibraryScreen(
                         modifier = Modifier.padding(start = 52.dp)
                     )
                     LibraryCategoryRow(
+                        icon = Icons.Rounded.Folder,
+                        title = s.folders,
+                        countText = folders.size.toString(),
+                        onClick = onOpenFolders
+                    )
+                    HorizontalDivider(
+                        color = PulseTheme.DividerColor,
+                        modifier = Modifier.padding(start = 52.dp)
+                    )
+                    LibraryCategoryRow(
                         icon = Icons.Rounded.CreateNewFolder,
-                        title = "Выбрать папку с музыкой",
+                        title = s.pickFolder,
                         countText = null,
                         onClick = onOpenFolderPicker
                     )
@@ -226,7 +244,7 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (searchQuery.isBlank()) "Треки" else "Найдено: ${displayedTracks.size}",
+                        text = if (searchQuery.isBlank()) s.tracksSection else s.foundCount(displayedTracks.size),
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -248,7 +266,7 @@ fun LibraryScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = sortOrder.displayTitle,
+                                text = sortOrder.localizedTitle(lang),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PulseTheme.Accent
@@ -264,7 +282,7 @@ fun LibraryScreen(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            order.displayTitle,
+                                            order.localizedTitle(lang),
                                             color = Color.White,
                                             fontWeight = if (order == sortOrder) FontWeight.Bold else FontWeight.Normal
                                         )
