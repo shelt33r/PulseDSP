@@ -8,9 +8,12 @@ import dev.shelt33r.pulsedsp.audio.AudioEffectSessionManager
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.lyrics.LyricsManager
+import dev.shelt33r.pulsedsp.ui.theme.UiPreferencesManager
 
 class PulseDSPApplication : Application() {
 
+    lateinit var uiPreferences: UiPreferencesManager
+        private set
     lateinit var libraryManager: LibraryManager
         private set
     lateinit var audioEffectSessionManager: AudioEffectSessionManager
@@ -23,6 +26,7 @@ class PulseDSPApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
+        uiPreferences = UiPreferencesManager(this)
         libraryManager = LibraryManager(this)
         audioEffectSessionManager = AudioEffectSessionManager(this)
         playbackController = PlaybackController(this, libraryManager, audioEffectSessionManager)

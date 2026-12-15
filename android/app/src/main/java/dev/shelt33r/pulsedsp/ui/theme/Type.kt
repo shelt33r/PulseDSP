@@ -1,47 +1,311 @@
 package dev.shelt33r.pulsedsp.ui.theme
 
+import android.content.Context
+import android.graphics.Typeface as AndroidTypeface
+import android.graphics.fonts.Font as NativeFont
+import android.graphics.fonts.FontFamily as NativeFontFamily
+import android.graphics.fonts.FontStyle as NativeFontStyle
+import android.os.Build
+import androidx.annotation.FontRes
+import androidx.annotation.RequiresApi
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.AndroidFont
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontLoadingStrategy
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import dev.shelt33r.pulsedsp.R
+import java.util.concurrent.ConcurrentHashMap
 
-/** Inter (SIL OFL) — closest open analogue of iOS SF Pro. */
-val PulseFontFamily = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal),
-    Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold),
-    Font(R.font.inter_bold, FontWeight.Bold)
+/**
+ * Nunito (SIL OFL) variable font with explicit weight axis settings so
+ * every weight renders accurately instead of defaulting to ExtraLight (200).
+ */
+val NunitoFontFamily: FontFamily = FontFamily(
+    Font(
+        resId = R.font.nunito_variable,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.nunito_variable,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.nunito_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        resId = R.font.nunito_variable,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    ),
+    Font(
+        resId = R.font.nunito_variable,
+        weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(800))
+    )
 )
+
+/**
+ * Composite font family: Quicksand (from Lune) for Latin & digits,
+ * falling back to Nunito for Cyrillic and missing glyphs on API 29+.
+ */
+val NunitoQuicksandFontFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    FontFamily(
+        CompositeQuicksandNunitoFont(
+            quicksandResId = R.font.quicksand_regular,
+            weight = FontWeight.Normal,
+            nunitoWeight = 400
+        ),
+        CompositeQuicksandNunitoFont(
+            quicksandResId = R.font.quicksand_regular,
+            weight = FontWeight.Medium,
+            nunitoWeight = 400
+        ),
+        CompositeQuicksandNunitoFont(
+            quicksandResId = R.font.quicksand_bold,
+            weight = FontWeight.SemiBold,
+            nunitoWeight = 700
+        ),
+        CompositeQuicksandNunitoFont(
+            quicksandResId = R.font.quicksand_bold,
+            weight = FontWeight.Bold,
+            nunitoWeight = 700
+        ),
+        CompositeQuicksandNunitoFont(
+            quicksandResId = R.font.quicksand_bold,
+            weight = FontWeight.ExtraBold,
+            nunitoWeight = 700
+        )
+    )
+} else {
+    FontFamily(
+        Font(R.font.quicksand_regular, FontWeight.Normal),
+        Font(R.font.quicksand_regular, FontWeight.Medium),
+        Font(R.font.quicksand_bold, FontWeight.SemiBold),
+        Font(R.font.quicksand_bold, FontWeight.Bold)
+    )
+}
+
+@RequiresApi(Build.VERSION_CODES.Q)
+private class CompositeQuicksandNunitoFont(
+    @FontRes val quicksandResId: Int,
+    override val weight: FontWeight,
+    val nunitoWeight: Int
+) : AndroidFont(
+    loadingStrategy = FontLoadingStrategy.Blocking,
+    typefaceLoader = CompositeTypefaceLoader,
+    variationSettings = FontVariation.Settings()
+) {
+    override val style: FontStyle = FontStyle.Normal
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is CompositeQuicksandNunitoFont) return false
+        return quicksandResId == other.quicksandResId &&
+            weight == other.weight &&
+            nunitoWeight == other.nunitoWeight
+    }
+
+    override fun hashCode(): Int {
+        var result = quicksandResId
+        result = 31 * result + weight.hashCode()
+        result = 31 * result + nunitoWeight
+        return result
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.Q)
+private object CompositeTypefaceLoader : AndroidFont.TypefaceLoader {
+
+    private val cache = ConcurrentHashMap<String, AndroidTypeface>()
+
+    override fun loadBlocking(context: Context, font: AndroidFont): AndroidTypeface? {
+        val f = font as? CompositeQuicksandNunitoFont ?: return null
+        val key = "${f.quicksandResId}_${f.weight.weight}_${f.nunitoWeight}"
+        cache[key]?.let { return it }
+
+        return try {
+            val res = context.resources
+            val primaryFont = NativeFont.Builder(res, f.quicksandResId)
+                .setWeight(f.weight.weight)
+                .setSlant(NativeFontStyle.FONT_SLANT_UPRIGHT)
+                .build()
+            val primaryFamily = NativeFontFamily.Builder(primaryFont).build()
+
+            val fallbackFont = NativeFont.Builder(res, R.font.nunito_variable)
+                .setFontVariationSettings("'wght' ${f.nunitoWeight}")
+                .setWeight(f.weight.weight)
+                .setSlant(NativeFontStyle.FONT_SLANT_UPRIGHT)
+                .build()
+            val fallbackFamily = NativeFontFamily.Builder(fallbackFont).build()
+
+            val typeface = AndroidTypeface.CustomFallbackBuilder(primaryFamily)
+                .addCustomFallback(fallbackFamily)
+                .setStyle(NativeFontStyle(f.weight.weight, NativeFontStyle.FONT_SLANT_UPRIGHT))
+                .build()
+            cache.putIfAbsent(key, typeface) ?: typeface
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    override suspend fun awaitLoad(context: Context, font: AndroidFont): AndroidTypeface? =
+        loadBlocking(context, font)
+}
+
+fun PulseFontOption.toFontFamily(): FontFamily = when (this) {
+    PulseFontOption.SYSTEM -> FontFamily.Default
+    PulseFontOption.NUNITO -> NunitoFontFamily
+    PulseFontOption.NUNITO_QUICKSAND -> NunitoQuicksandFontFamily
+}
+
+val LocalPulseFontFamily = staticCompositionLocalOf<FontFamily> { NunitoFontFamily }
 
 @Suppress("DEPRECATION")
 val PulsePlatformStyle = PlatformTextStyle(includeFontPadding = false)
 
-val PulseBaseTextStyle: TextStyle = TextStyle(
-    fontFamily = PulseFontFamily,
-    platformStyle = PulsePlatformStyle
-)
+val PulseBaseTextStyle: TextStyle
+    @Composable
+    get() = TextStyle(
+        fontFamily = LocalPulseFontFamily.current,
+        platformStyle = PulsePlatformStyle
+    )
 
-private fun base(): TextStyle = PulseBaseTextStyle
-
-private val Default = Typography()
-
-val PulseTypography = Typography(
-    displayLarge = Default.displayLarge.merge(base()),
-    displayMedium = Default.displayMedium.merge(base()),
-    displaySmall = Default.displaySmall.merge(base()),
-    headlineLarge = Default.headlineLarge.merge(base()),
-    headlineMedium = Default.headlineMedium.merge(base()),
-    headlineSmall = Default.headlineSmall.merge(base()),
-    titleLarge = Default.titleLarge.merge(base()),
-    titleMedium = Default.titleMedium.merge(base()),
-    titleSmall = Default.titleSmall.merge(base()),
-    bodyLarge = Default.bodyLarge.merge(base()),
-    bodyMedium = Default.bodyMedium.merge(base()),
-    bodySmall = Default.bodySmall.merge(base()),
-    labelLarge = Default.labelLarge.merge(base()),
-    labelMedium = Default.labelMedium.merge(base()),
-    labelSmall = Default.labelSmall.merge(base())
-)
+/**
+ * Material 3 typography scale adapted from Lune's Type.kt.
+ */
+fun createPulseTypography(fontFamily: FontFamily): Typography {
+    return Typography(
+        displayLarge = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Normal,
+            fontSize = 57.sp,
+            lineHeight = 64.sp,
+            letterSpacing = (-0.25).sp
+        ),
+        displayMedium = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Normal,
+            fontSize = 45.sp,
+            lineHeight = 52.sp,
+            letterSpacing = 0.sp
+        ),
+        displaySmall = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Normal,
+            fontSize = 36.sp,
+            lineHeight = 44.sp,
+            letterSpacing = 0.sp
+        ),
+        headlineLarge = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Normal,
+            fontSize = 32.sp,
+            lineHeight = 40.sp,
+            letterSpacing = 0.sp
+        ),
+        headlineMedium = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Normal,
+            fontSize = 28.sp,
+            lineHeight = 36.sp,
+            letterSpacing = 0.sp
+        ),
+        headlineSmall = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Normal,
+            fontSize = 24.sp,
+            lineHeight = 32.sp,
+            letterSpacing = 0.sp
+        ),
+        titleLarge = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Normal,
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            letterSpacing = 0.sp
+        ),
+        titleMedium = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Medium,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            letterSpacing = 0.15.sp
+        ),
+        titleSmall = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.1.sp
+        ),
+        bodyLarge = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Normal,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            letterSpacing = 0.5.sp
+        ),
+        bodyMedium = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Normal,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.25.sp
+        ),
+        bodySmall = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.4.sp
+        ),
+        labelLarge = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.1.sp
+        ),
+        labelMedium = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.5.sp
+        ),
+        labelSmall = TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle,
+            fontWeight = FontWeight.Medium,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.5.sp
+        )
+    )
+}

@@ -901,7 +901,7 @@ private fun EmptyLyricsView(
             modifier = Modifier.size(42.dp)
         )
         Spacer(modifier = Modifier.height(12.dp))
-        Text(message, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.85f))
+        Text(message, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f))
         Spacer(modifier = Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
@@ -909,14 +909,14 @@ private fun EmptyLyricsView(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.16f))
             ) {
-                Text("Повторить поиск", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Повторить поиск", color = Color.White, fontWeight = FontWeight.Bold)
             }
             Button(
                 onClick = onOpenEditor,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = PulseTheme.Accent)
             ) {
-                Text("Редактор .lrc", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Редактор .lrc", color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -970,7 +970,7 @@ private fun QueueModeContent(
                         Text(
                             text = item.title,
                             fontSize = 16.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1121,19 +1121,19 @@ private fun PlayerControlsBar(
             ) {
                 Text(
                     text = Track.formatDuration(shownTime),
-                    style = PulseTheme.TechMonoStyle,
+                    style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
                     color = Color.White.copy(alpha = 0.75f)
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = techLabel,
-                    style = PulseTheme.TechMonoStyle,
+                    style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
                     color = Color.White.copy(alpha = 0.65f)
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = Track.formatRemaining(totalDuration - shownTime),
-                    style = PulseTheme.TechMonoStyle,
+                    style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
                     color = Color.White.copy(alpha = 0.75f)
                 )
             }

@@ -62,7 +62,8 @@ class MainActivity : ComponentActivity() {
         val app = application as PulseDSPApplication
 
         setContent {
-            PulseDSPTheme {
+            val fontOption by app.uiPreferences.fontOption.collectAsState()
+            PulseDSPTheme(fontOption = fontOption) {
                 val lifecycleOwner = LocalLifecycleOwner.current
                 val isPlaying by app.playbackController.isPlaying.collectAsState()
 
@@ -80,7 +81,8 @@ class MainActivity : ComponentActivity() {
                 RootScreen(
                     library = app.libraryManager,
                     playback = app.playbackController,
-                    lyricsManager = app.lyricsManager
+                    lyricsManager = app.lyricsManager,
+                    uiPreferences = app.uiPreferences
                 )
             }
         }

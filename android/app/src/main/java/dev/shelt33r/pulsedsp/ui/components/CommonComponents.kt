@@ -354,7 +354,7 @@ fun ScanProgressCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = progress.stageTitle,
-                    style = PulseTheme.TechMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                    style = PulseTheme.TechMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

@@ -254,7 +254,7 @@ fun HomeScreen(
                             Text(
                                 text = "Обновить",
                                 fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 color = PulseTheme.Accent
                             )
                         }
@@ -436,7 +436,7 @@ private fun QuickStartTrackCard(
         Text(
             text = track.title,
             fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -574,7 +574,7 @@ private fun RecentTrackCard(
         Text(
             text = if (track.album != LibraryManager.UNKNOWN_ALBUM) track.album else track.title,
             fontSize = 14.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -627,14 +627,14 @@ private fun EmptyLibraryCard(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = PulseTheme.Accent)
             ) {
-                Text("Выбрать папку", fontWeight = FontWeight.SemiBold)
+                Text("Выбрать папку", fontWeight = FontWeight.Bold)
             }
             Button(
                 onClick = onImportFile,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = PulseTheme.ElevatedSurface)
             ) {
-                Text("Импорт файла", color = PulseTheme.Accent, fontWeight = FontWeight.SemiBold)
+                Text("Импорт файла", color = PulseTheme.Accent, fontWeight = FontWeight.Bold)
             }
         }
     }

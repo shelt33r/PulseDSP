@@ -646,7 +646,7 @@ private fun DspSection(
         Text(
             text = title,
             fontSize = 14.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             color = PulseTheme.SecondaryText,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
@@ -681,7 +681,7 @@ private fun StepPill(label: String, onClick: () -> Unit) {
     ) {
         Text(
             text = label,
-            style = PulseTheme.TechMonoStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            style = PulseTheme.TechMonoStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
             color = PulseTheme.Accent
         )
     }
@@ -698,6 +698,6 @@ private fun androidx.compose.foundation.layout.RowScope.EqPresetChip(title: Stri
             .padding(vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        Text(title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
     }
 }

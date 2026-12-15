@@ -216,12 +216,11 @@ struct MiniPlayerView: View {
             }
             .frame(height: 2.5)
         }
-        .background(.ultraThinMaterial)
-        .background(Color.black.opacity(0.45))
+        .background(Color.black)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+                .stroke(Color.white.opacity(0.10), lineWidth: 0.5)
         )
         .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
         .contentShape(Rectangle())
@@ -259,11 +258,10 @@ struct CapsuleTabBar: View {
             }
         }
         .padding(5)
-        .background(.ultraThinMaterial)
-        .background(Color.black.opacity(0.55))
+        .background(Color.black)
         .clipShape(Capsule())
         .overlay(
-            Capsule().stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+            Capsule().stroke(Color.white.opacity(0.10), lineWidth: 0.5)
         )
         .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
     }

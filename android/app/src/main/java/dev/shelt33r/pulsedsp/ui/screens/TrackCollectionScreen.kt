@@ -142,7 +142,7 @@ fun TrackCollectionScreen(
                         ) {
                             Icon(Icons.Rounded.PlayArrow, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Воспроизвести", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PulseTheme.Accent)
+                            Text("Воспроизвести", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PulseTheme.Accent)
                         }
 
                         Row(
@@ -159,7 +159,7 @@ fun TrackCollectionScreen(
                         ) {
                             Icon(Icons.Rounded.Shuffle, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Перемешать", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PulseTheme.Accent)
+                            Text("Перемешать", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PulseTheme.Accent)
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -211,7 +211,7 @@ fun TrackCollectionScreen(
             Text(
                 text = title,
                 fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = Color.White
             )
 
@@ -236,7 +236,13 @@ fun TrackCollectionScreen(
                     ) {
                         TrackSortOrder.entries.forEach { order ->
                             DropdownMenuItem(
-                                text = { Text(order.displayTitle, color = Color.White) },
+                                text = {
+                                    Text(
+                                        order.displayTitle,
+                                        color = Color.White,
+                                        fontWeight = if (order == sortOrder) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
                                 trailingIcon = {
                                     if (order == sortOrder) {
                                         Icon(Icons.Rounded.Check, null, tint = PulseTheme.Accent)

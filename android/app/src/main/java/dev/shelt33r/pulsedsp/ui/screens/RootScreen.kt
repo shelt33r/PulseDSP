@@ -61,6 +61,7 @@ import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.lyrics.LyricsManager
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+import dev.shelt33r.pulsedsp.ui.theme.UiPreferencesManager
 
 enum class AppTab(val title: String, val icon: ImageVector) {
     HOME("Главная", Icons.Rounded.Home),
@@ -78,7 +79,8 @@ enum class LibraryCollection {
 fun RootScreen(
     library: LibraryManager,
     playback: PlaybackController,
-    lyricsManager: LyricsManager
+    lyricsManager: LyricsManager,
+    uiPreferences: UiPreferencesManager
 ) {
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     var activeCollection by remember { mutableStateOf(LibraryCollection.NONE) }
@@ -131,7 +133,7 @@ fun RootScreen(
     }
 
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomContentPadding = navBarBottom + if (currentTrack != null) 128.dp else 72.dp
+    val bottomContentPadding = navBarBottom + if (currentTrack != null) 154.dp else 84.dp
 
     Box(
         modifier = Modifier
@@ -196,13 +198,13 @@ fun RootScreen(
         }
 
       }
-        // Floating MiniPlayer + Capsule Tab Bar (Screenshots 1 & 7)
+        // Floating MiniPlayer + Capsule Tab Bar (OLED, matched to iOS proportions)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             currentTrack?.let { track ->
                 val totalDur = maxOf(0.1, if (duration > 0.0) duration else track.durationSec)
@@ -262,6 +264,7 @@ fun RootScreen(
         SettingsSheet(
             library = library,
             playback = playback,
+            uiPreferences = uiPreferences,
             onOpenFolderPicker = { folderPickerLauncher.launch(null) },
             onDismiss = { isSettingsOpen = false }
         )
@@ -291,58 +294,62 @@ private fun MiniPlayerCapsule(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
-            .shadow(14.dp, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xE61B1B1F))
-            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .shadow(14.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black)
+            .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ArtworkImage(
                 library = library,
                 track = track,
-                cornerRadius = 7.dp,
-                modifier = Modifier.size(36.dp)
+                cornerRadius = 8.dp,
+                modifier = Modifier.size(42.dp)
             )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
                     text = track.title,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = track.artist,
-                    fontSize = 11.5.sp,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Normal,
                     color = PulseTheme.SecondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(34.dp)) {
+            Spacer(modifier = Modifier.width(8.dp))
+            IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) "Пауза" else "Играть",
                     tint = Color.White,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
-            IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
+            Spacer(modifier = Modifier.width(4.dp))
+            IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.FastForward,
                     contentDescription = "Вперёд",
                     tint = Color.White,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
@@ -350,13 +357,13 @@ private fun MiniPlayerCapsule(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.dp)
+                .height(2.5.dp)
                 .background(Color.White.copy(alpha = 0.12f))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(progress.coerceAtLeast(0.01f))
-                    .height(2.dp)
+                    .height(2.5.dp)
                     .background(PulseTheme.Accent)
             )
         }
@@ -371,12 +378,11 @@ private fun CapsuleTabBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
             .shadow(14.dp, CircleShape)
             .clip(CircleShape)
-            .background(Color(0xEB1A1A1E))
-            .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-            .padding(4.dp),
+            .background(Color.Black)
+            .border(0.5.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+            .padding(5.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -388,20 +394,22 @@ private fun CapsuleTabBar(
                     .clip(CircleShape)
                     .background(if (selected) PulseTheme.Accent.copy(alpha = 0.18f) else Color.Transparent)
                     .clickable { onSelectTab(tab) }
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Icon(
                     imageVector = tab.icon,
                     contentDescription = tab.title,
                     tint = if (selected) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(22.dp)
                 )
                 Text(
                     text = tab.title,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = 10.5.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
                     color = if (selected) PulseTheme.Accent else Color.White.copy(alpha = 0.75f)
                 )
             }

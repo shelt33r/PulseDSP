@@ -2,11 +2,12 @@ package dev.shelt33r.pulsedsp.ui.theme
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -14,7 +15,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -33,49 +33,71 @@ object PulseTheme {
     val TertiaryText = Color.White.copy(alpha = 0.45f)
     val DividerColor = Color.White.copy(alpha = 0.08f)
 
-    val ListTitleStyle = TextStyle(
-        fontFamily = PulseFontFamily,
-        platformStyle = PulsePlatformStyle,
-        fontSize = 17.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = Color.White
-    )
+    val ListTitleStyle: TextStyle
+        @Composable
+        get() = TextStyle(
+            fontFamily = LocalPulseFontFamily.current,
+            platformStyle = PulsePlatformStyle,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
 
-    val ListSubtitleStyle = TextStyle(
-        fontFamily = PulseFontFamily,
-        platformStyle = PulsePlatformStyle,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Normal,
-        color = SecondaryText
-    )
+    val ListSubtitleStyle: TextStyle
+        @Composable
+        get() = TextStyle(
+            fontFamily = LocalPulseFontFamily.current,
+            platformStyle = PulsePlatformStyle,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Normal,
+            color = SecondaryText
+        )
 
-    val PlayerTitleStyle = TextStyle(
-        fontFamily = PulseFontFamily,
-        platformStyle = PulsePlatformStyle,
-        fontSize = 22.sp,
-        fontWeight = FontWeight.Bold,
-        color = Color.White
-    )
+    val PlayerTitleStyle: TextStyle
+        @Composable
+        get() = TextStyle(
+            fontFamily = LocalPulseFontFamily.current,
+            platformStyle = PulsePlatformStyle,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
 
-    val PlayerSubtitleStyle = TextStyle(
-        fontFamily = PulseFontFamily,
-        platformStyle = PulsePlatformStyle,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Normal,
-        color = SecondaryText
-    )
+    val PlayerSubtitleStyle: TextStyle
+        @Composable
+        get() = TextStyle(
+            fontFamily = LocalPulseFontFamily.current,
+            platformStyle = PulsePlatformStyle,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Normal,
+            color = SecondaryText
+        )
 
-    val TechMonoStyle = TextStyle(
-        fontFamily = PulseFontFamily,
-        platformStyle = PulsePlatformStyle,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
-        fontFeatureSettings = "tnum"
-    )
+    val TechMonoStyle: TextStyle
+        @Composable
+        get() = TextStyle(
+            fontFamily = LocalPulseFontFamily.current,
+            platformStyle = PulsePlatformStyle,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            fontFeatureSettings = "tnum"
+        )
 }
 
 @Composable
-fun PulseDSPTheme(content: @Composable () -> Unit) {
+fun PulseDSPTheme(
+    fontOption: PulseFontOption = PulseFontOption.NUNITO,
+    content: @Composable () -> Unit
+) {
+    val fontFamily = remember(fontOption) { fontOption.toFontFamily() }
+    val typography = remember(fontFamily) { createPulseTypography(fontFamily) }
+    val baseStyle = remember(fontFamily) {
+        TextStyle(
+            fontFamily = fontFamily,
+            platformStyle = PulsePlatformStyle
+        )
+    }
+
     val colors = darkColorScheme(
         primary = PulseTheme.Accent,
         background = PulseTheme.Background,
@@ -84,14 +106,16 @@ fun PulseDSPTheme(content: @Composable () -> Unit) {
         onBackground = Color.White,
         onSurface = Color.White
     )
-    MaterialTheme(
-        colorScheme = colors,
-        typography = PulseTypography
-    ) {
-        CompositionLocalProvider(
-            LocalTextStyle provides LocalTextStyle.current.merge(PulseBaseTextStyle)
+    CompositionLocalProvider(LocalPulseFontFamily provides fontFamily) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = typography
         ) {
-            content()
+            CompositionLocalProvider(
+                LocalTextStyle provides LocalTextStyle.current.merge(baseStyle)
+            ) {
+                content()
+            }
         }
     }
 }

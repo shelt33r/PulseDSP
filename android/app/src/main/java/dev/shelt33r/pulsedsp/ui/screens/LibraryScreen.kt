@@ -250,7 +250,7 @@ fun LibraryScreen(
                             Text(
                                 text = sortOrder.displayTitle,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.Bold,
                                 color = PulseTheme.Accent
                             )
                         }
@@ -262,7 +262,13 @@ fun LibraryScreen(
                         ) {
                             TrackSortOrder.entries.forEach { order ->
                                 DropdownMenuItem(
-                                    text = { Text(order.displayTitle, color = Color.White) },
+                                    text = {
+                                        Text(
+                                            order.displayTitle,
+                                            color = Color.White,
+                                            fontWeight = if (order == sortOrder) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
                                     trailingIcon = {
                                         if (order == sortOrder) {
                                             Icon(Icons.Rounded.Check, null, tint = PulseTheme.Accent)
@@ -327,7 +333,7 @@ private fun LibraryCategoryRow(
         Text(
             text = title,
             fontSize = 17.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.Bold,
             color = Color.White,
             modifier = Modifier.weight(1f)
         )
