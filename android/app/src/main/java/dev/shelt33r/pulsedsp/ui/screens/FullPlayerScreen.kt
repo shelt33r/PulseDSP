@@ -459,6 +459,7 @@ private fun ArtworkModeContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 4.dp)
                 .padding(bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -472,7 +473,9 @@ private fun ArtworkModeContent(
                     textAlign = TextAlign.Start,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset(x = (-1).dp)
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
