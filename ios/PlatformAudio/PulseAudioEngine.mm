@@ -563,34 +563,40 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                                               !eofReached &&
                                               (avail < kLowWatermarkFrames);
                     if (!needMoreData) {
-                        auto wakePred = [this]() {
-                            const bool eofDone = _eofReached.load(std::memory_order_relaxed) &&
-                                                 _trackFinishedDispatched.load(std::memory_order_relaxed);
-                            return _hasPendingCmd ||
-                                   (_isPlaying.load(std::memory_order_relaxed) && _extFile != nullptr && !eofDone);
+                        bool *hasPendingPtr = &_hasPendingCmd;
+                        std::atomic<bool> *isPlayingPtr = &_isPlaying;
+                        std::atomic<bool> *eofReachedPtr = &_eofReached;
+                        std::atomic<bool> *trackFinishedPtr = &_trackFinishedDispatched;
+                        ExtAudioFileRef *extFilePtr = &_extFile;
+
+                        auto wakePred = [hasPendingPtr, isPlayingPtr, eofReachedPtr, trackFinishedPtr, extFilePtr]() {
+                            const bool eofDone = eofReachedPtr->load(std::memory_order_relaxed) &&
+                                                 trackFinishedPtr->load(std::memory_order_relaxed);
+                            return *hasPendingPtr ||
+                                   (isPlayingPtr->load(std::memory_order_relaxed) && (*extFilePtr != nullptr) && !eofDone);
                         };
+                        auto playOrCmdPred = [hasPendingPtr, isPlayingPtr]() {
+                            return *hasPendingPtr || !isPlayingPtr->load(std::memory_order_relaxed);
+                        };
+
                         if (!isPlaying || _extFile == nullptr || eofAndDispatched) {
                             _cmdCV.wait(lock, wakePred);
                         } else if (eofReached) {
                             const double hwSr = std::max(8000.0, _hardwareSampleRate.load(std::memory_order_relaxed));
                             const double rate = std::max(0.5, static_cast<double>(_pipeline.speed()));
                             const size_t drainFrames = avail > 256 ? (avail - 256) : 0;
-                            const int64_t waitMs = std::clamp(
+                            const int64_t waitMs = std::clamp<int64_t>(
                                 static_cast<int64_t>((drainFrames / (hwSr * rate)) * 1000.0),
-                                40LL, 1000LL);
-                            _cmdCV.wait_for(lock, std::chrono::milliseconds(waitMs), [this]() {
-                                return _hasPendingCmd || !_isPlaying.load(std::memory_order_relaxed);
-                            });
+                                40, 1000);
+                            _cmdCV.wait_for(lock, std::chrono::milliseconds(waitMs), playOrCmdPred);
                         } else {
                             const double hwSr = std::max(8000.0, _hardwareSampleRate.load(std::memory_order_relaxed));
                             const double rate = std::max(0.5, static_cast<double>(_pipeline.speed()));
                             const size_t headroom = avail > kLowWatermarkFrames ? (avail - kLowWatermarkFrames) : 0;
-                            const int64_t waitMs = std::clamp(
+                            const int64_t waitMs = std::clamp<int64_t>(
                                 static_cast<int64_t>((headroom / (hwSr * rate)) * 1000.0),
-                                150LL, 1500LL);
-                            _cmdCV.wait_for(lock, std::chrono::milliseconds(waitMs), [this]() {
-                                return _hasPendingCmd || !_isPlaying.load(std::memory_order_relaxed);
-                            });
+                                150, 1500);
+                            _cmdCV.wait_for(lock, std::chrono::milliseconds(waitMs), playOrCmdPred);
                         }
                         if (_hasPendingCmd) {
                             cmd = _pendingCmd;
