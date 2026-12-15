@@ -490,7 +490,7 @@ private fun ArtworkModeContent(
 ) {
     val s = LocalStrings.current
     val scale by animateFloatAsState(
-        targetValue = if (isPlaying) 1.0f else 0.88f,
+        targetValue = if (isPlaying) 1.0f else 0.95f,
         animationSpec = spring(
             dampingRatio = 0.78f,
             stiffness = Spring.StiffnessMediumLow
@@ -513,7 +513,7 @@ private fun ArtworkModeContent(
             .padding(horizontal = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.weight(0.28f))
+        Spacer(modifier = Modifier.height(10.dp))
 
         ArtworkImage(
             library = library,
@@ -521,7 +521,7 @@ private fun ArtworkModeContent(
             cornerRadius = 16.dp,
             thumbnail = false,
             modifier = Modifier
-                .widthIn(max = 390.dp)
+                .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .scale(scale)

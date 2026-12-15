@@ -265,36 +265,36 @@ struct FullPlayerView: View {
         let shadowOpacity: Double = playback.isPlaying ? 0.48 : 0.26
 
         return VStack(spacing: 18) {
-            Spacer(minLength: 4)
-
-            Group {
-                if let uiImage = library.artworkImage(for: track) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-                } else {
-                    ZStack {
-                        LinearGradient(
-                            colors: [Color(white: 0.18), Color(white: 0.10)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                        Image(systemName: "music.note")
-                            .font(.system(size: 84, weight: .medium))
-                            .foregroundColor(.white.opacity(0.35))
+            Color.clear
+                .aspectRatio(1.0, contentMode: .fit)
+                .overlay {
+                    if let uiImage = library.artworkImage(for: track) {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        ZStack {
+                            LinearGradient(
+                                colors: [Color(white: 0.18), Color(white: 0.10)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                            Image(systemName: "music.note")
+                                .font(.system(size: 84, weight: .medium))
+                                .foregroundColor(.white.opacity(0.35))
+                        }
                     }
-                    .aspectRatio(1.0, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 }
-            }
-            .frame(maxWidth: 360, maxHeight: 360)
-            .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: playback.isPlaying ? 12 : 6)
-            .scaleEffect(playback.isPlaying ? 1.0 : 0.88)
-            .animation(.spring(response: 0.35, dampingFraction: 0.78), value: playback.isPlaying)
-            .padding(.horizontal, 18)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                .frame(maxWidth: 420)
+                .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: playback.isPlaying ? 12 : 6)
+                .scaleEffect(playback.isPlaying ? 1.0 : 0.95)
+                .animation(.spring(response: 0.35, dampingFraction: 0.78), value: playback.isPlaying)
+                .padding(.horizontal, 22)
+                .padding(.top, 10)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 12)
 
             // Title, Artist + Heart & ••• buttons (matching Android FullPlayerScreen.kt)
             HStack(alignment: .center, spacing: 12) {
