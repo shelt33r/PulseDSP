@@ -1135,7 +1135,9 @@ private fun PlayerControlsBar(
                 Text(
                     text = techLabel,
                     style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White.copy(alpha = 0.65f)
+                    color = Color.White.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(

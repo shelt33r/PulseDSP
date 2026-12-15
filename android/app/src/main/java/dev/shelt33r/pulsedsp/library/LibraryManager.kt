@@ -854,6 +854,7 @@ class LibraryManager(private val context: Context) {
         var trackNumber = candidate.msTrackNumber.coerceAtLeast(0)
         var durationSec = candidate.msDurationSec
         var sampleRateHz = 44100
+        var bitrateKbps = 0
         var artworkFileName: String? = null
 
         val mmr = MediaMetadataRetriever()
@@ -881,6 +882,9 @@ class LibraryManager(private val context: Context) {
             mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull()?.let { durationSec = it / 1000.0 }
 
+            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                ?.toLongOrNull()?.takeIf { it > 0L }?.let { bitrateKbps = ((it + 500L) / 1000L).toInt() }
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
                     ?.toIntOrNull()?.takeIf { it > 0 }?.let { sampleRateHz = it }
@@ -897,8 +901,8 @@ class LibraryManager(private val context: Context) {
             }
         }
 
-        // Exact sample rate fallback via MediaExtractor on API 28-30 or if MMR missed it
-        if (sampleRateHz == 44100 || durationSec <= 0.0) {
+        // Exact sample rate / bitrate fallback via MediaExtractor on API 28-30 or if MMR missed it
+        if (sampleRateHz == 44100 || durationSec <= 0.0 || bitrateKbps <= 0) {
             val extractor = MediaExtractor()
             try {
                 if (uri.scheme == "content") {
@@ -918,6 +922,10 @@ class LibraryManager(private val context: Context) {
                         }
                         if (durationSec <= 0.0 && fmt.containsKey(MediaFormat.KEY_DURATION)) {
                             durationSec = fmt.getLong(MediaFormat.KEY_DURATION) / 1_000_000.0
+                        }
+                        if (bitrateKbps <= 0 && fmt.containsKey(MediaFormat.KEY_BIT_RATE)) {
+                            val br = fmt.getInteger(MediaFormat.KEY_BIT_RATE)
+                            if (br > 0) bitrateKbps = (br + 500) / 1000
                         }
                         break
                     }
@@ -952,6 +960,7 @@ class LibraryManager(private val context: Context) {
             durationSec = durationSec,
             formatLabel = formatLabel,
             sampleRateHz = sampleRateHz,
+            bitrateKbps = bitrateKbps,
             fileSize = candidate.fileSize,
             dateAddedMs = candidate.dateAddedMs,
             modifiedMs = candidate.modifiedMs,

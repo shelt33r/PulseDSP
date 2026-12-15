@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "tracks")
 data class TrackEntity(
@@ -25,6 +27,7 @@ data class TrackEntity(
     val durationSec: Double,
     val formatLabel: String,
     val sampleRateHz: Int,
+    val bitrateKbps: Int = 0,
     val fileSize: Long,
     val dateAddedMs: Long,
     val modifiedMs: Long,
@@ -46,6 +49,7 @@ data class TrackEntity(
         durationSec = durationSec,
         formatLabel = formatLabel,
         sampleRateHz = sampleRateHz,
+        bitrateKbps = bitrateKbps,
         fileSize = fileSize,
         dateAddedMs = dateAddedMs,
         modifiedMs = modifiedMs,
@@ -69,6 +73,7 @@ data class TrackEntity(
             durationSec = t.durationSec,
             formatLabel = t.formatLabel,
             sampleRateHz = t.sampleRateHz,
+            bitrateKbps = t.bitrateKbps,
             fileSize = t.fileSize,
             dateAddedMs = t.dateAddedMs,
             modifiedMs = t.modifiedMs,
@@ -125,7 +130,7 @@ interface MusicFolderDao {
 
 @Database(
     entities = [TrackEntity::class, MusicFolderEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class PulseDatabase : RoomDatabase() {
@@ -136,6 +141,12 @@ abstract class PulseDatabase : RoomDatabase() {
         @Volatile
         private var instance: PulseDatabase? = null
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN bitrateKbps INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): PulseDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -143,6 +154,7 @@ abstract class PulseDatabase : RoomDatabase() {
                     PulseDatabase::class.java,
                     "pulsedsp_library.db"
                 )
+                    .addMigrations(MIGRATION_2_3)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }

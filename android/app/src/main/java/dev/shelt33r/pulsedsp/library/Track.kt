@@ -28,6 +28,7 @@ data class Track(
     val durationSec: Double,
     val formatLabel: String,     // MP3, FLAC, M4A, AAC, OGG, OPUS, WAV
     val sampleRateHz: Int,
+    val bitrateKbps: Int = 0,
     val fileSize: Long,
     val dateAddedMs: Long,
     val modifiedMs: Long,
@@ -41,9 +42,18 @@ data class Track(
 
     val formattedDuration: String = formatDuration(durationSec)
 
+    val effectiveBitrateKbps: Int
+        get() = when {
+            bitrateKbps > 0 -> bitrateKbps
+            fileSize > 0L && durationSec > 1.0 ->
+                ((fileSize * 8.0) / (durationSec * 1000.0)).toInt().coerceAtLeast(1)
+            else -> 0
+        }
+
     val technicalSummary: String = buildTechnicalSummary()
 
     private fun buildTechnicalSummary(): String {
+        val parts = mutableListOf(formatLabel)
         if (sampleRateHz > 0) {
             val khz = sampleRateHz / 1000.0
             val khzStr = if (khz % 1.0 == 0.0) {
@@ -51,9 +61,12 @@ data class Track(
             } else {
                 String.format(Locale.US, "%.1f kHz", khz)
             }
-            return "$formatLabel • $khzStr"
+            parts.add(khzStr)
         }
-        return formatLabel
+        if (effectiveBitrateKbps > 0) {
+            parts.add("$effectiveBitrateKbps kbps")
+        }
+        return parts.joinToString(" • ")
     }
 
     companion object {
