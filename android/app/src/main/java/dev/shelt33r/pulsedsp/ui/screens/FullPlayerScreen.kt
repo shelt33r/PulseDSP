@@ -255,7 +255,7 @@ fun FullPlayerScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Spacer(modifier = Modifier.size(48.dp))
+                Spacer(modifier = Modifier.size(width = 48.dp, height = 36.dp))
 
                 Spacer(modifier = Modifier.weight(1f))
 
@@ -325,7 +325,7 @@ fun FullPlayerScreen(
                         }
                     }
                 } else {
-                    Spacer(modifier = Modifier.size(48.dp))
+                    Spacer(modifier = Modifier.size(width = 48.dp, height = 36.dp))
                 }
             }
 
@@ -436,10 +436,10 @@ private fun ArtworkModeContent(
                     onDragCancel = onSwipeDownEnd
                 )
             }
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.weight(0.28f))
 
         ArtworkImage(
             library = library,
@@ -447,7 +447,7 @@ private fun ArtworkModeContent(
             cornerRadius = 16.dp,
             thumbnail = false,
             modifier = Modifier
-                .widthIn(max = 340.dp)
+                .widthIn(max = 390.dp)
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .scale(scale)
@@ -929,11 +929,18 @@ private fun QueueModeContent(
 ) {
     val queue by playback.queue.collectAsState()
     val currentIndex by playback.currentIndex.collectAsState()
-    val listState = rememberLazyListState()
+    val initialIndex = remember {
+        currentIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+    }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialIndex
+    )
+    var lastScrolledIndex by remember { mutableIntStateOf(initialIndex) }
 
-    LaunchedEffect(Unit) {
-        if (currentIndex in queue.indices) {
-            listState.scrollToItem(currentIndex)
+    LaunchedEffect(currentIndex) {
+        if (currentIndex != lastScrolledIndex && currentIndex in queue.indices) {
+            lastScrolledIndex = currentIndex
+            listState.animateScrollToItem(currentIndex)
         }
     }
 
