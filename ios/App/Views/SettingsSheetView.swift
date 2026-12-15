@@ -83,9 +83,13 @@ struct SettingsSheetView: View {
     }
 
     private var appVersionLabel: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        return "PulseDSP \(short) (\(build))"
+        let info = Bundle.main.infoDictionary
+        let display = (info?["PulseDSPDisplayVersion"] as? String)
+            .flatMap { $0.isEmpty ? nil : $0 }
+            ?? (info?["CFBundleShortVersionString"] as? String)
+            ?? "1.0.0-local"
+        let build = info?["CFBundleVersion"] as? String ?? "1"
+        return "PulseDSP \(display) (\(build))"
     }
 
     private var auv3Label: String {

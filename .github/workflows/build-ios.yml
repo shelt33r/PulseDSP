@@ -32,19 +32,41 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Resolve iOS build version
+        env:
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_BUILD_NUMBER: ${{ github.event.inputs.build_number }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
+          TRIMMED_BUILD=$(printf '%s' "$INPUT_BUILD_NUMBER" | tr -d '[:space:]')
+          TRIMMED_VERSION=$(printf '%s' "$INPUT_VERSION_NAME" | tr -d '[:space:]')
+
+          BUILD_NUMBER="${TRIMMED_BUILD:-$RUN_NUM}"
+          if [ -n "$TRIMMED_VERSION" ]; then
+            SHORT_VERSION="$TRIMMED_VERSION"
+            DISPLAY_VERSION="$TRIMMED_VERSION"
+          else
+            SHORT_VERSION="1.0.${RUN_NUM}"
+            DISPLAY_VERSION="1.0.${RUN_NUM}-${SHORT_SHA}"
+          fi
+
+          echo "PULSEDSP_SHORT_VERSION=$SHORT_VERSION" >> "$GITHUB_ENV"
+          echo "PULSEDSP_BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+          echo "PULSEDSP_DISPLAY_VERSION=$DISPLAY_VERSION" >> "$GITHUB_ENV"
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $SHORT_VERSION" ios/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" ios/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :PulseDSPDisplayVersion $DISPLAY_VERSION" ios/App/Info.plist
+          echo "Resolved iOS version: short=$SHORT_VERSION build=$BUILD_NUMBER display=$DISPLAY_VERSION"
+
       - name: Generate Xcode project
         run: |
           cd ios
           xcodegen generate
 
       - name: Build unsigned iOS .app
-        env:
-          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
-          INPUT_BUILD_NUMBER: ${{ github.event.inputs.build_number }}
         run: |
-          BUILD_NUMBER="${INPUT_BUILD_NUMBER:-$GITHUB_RUN_NUMBER}"
-          VERSION_NAME="${INPUT_VERSION_NAME:-1.0.$GITHUB_RUN_NUMBER}"
-          echo "Building PulseDSP iOS version $VERSION_NAME ($BUILD_NUMBER)"
           xcodebuild \
             -project ios/PulseDSP.xcodeproj \
             -scheme PulseDSP \
@@ -52,8 +74,9 @@ jobs:
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
             -derivedDataPath build/DerivedData \
-            MARKETING_VERSION="$VERSION_NAME" \
-            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            MARKETING_VERSION="$PULSEDSP_SHORT_VERSION" \
+            CURRENT_PROJECT_VERSION="$PULSEDSP_BUILD_NUMBER" \
+            PULSEDSP_DISPLAY_VERSION="$PULSEDSP_DISPLAY_VERSION" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -62,6 +85,17 @@ jobs:
 
       - name: Package PulseDSP.ipa
         run: |
+          APP_PLIST="build/DerivedData/Build/Products/Release-iphoneos/PulseDSP.app/Info.plist"
+          BUILT_SHORT=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PLIST")
+          BUILT_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP_PLIST")
+          BUILT_DISPLAY=$(/usr/libexec/PlistBuddy -c "Print :PulseDSPDisplayVersion" "$APP_PLIST")
+          echo "Packaged app plist: short=$BUILT_SHORT build=$BUILT_BUILD display=$BUILT_DISPLAY"
+          if [ "$BUILT_SHORT" != "$PULSEDSP_SHORT_VERSION" ] || [ "$BUILT_BUILD" != "$PULSEDSP_BUILD_NUMBER" ] || [ "$BUILT_DISPLAY" != "$PULSEDSP_DISPLAY_VERSION" ]; then
+            echo "ERROR: Packaged Info.plist version mismatch!"
+            exit 1
+          fi
+          echo "iOS build version: **PulseDSP $BUILT_DISPLAY ($BUILT_BUILD)** (CFBundleShortVersionString=$BUILT_SHORT)" >> "$GITHUB_STEP_SUMMARY"
+
           mkdir -p build/Payload
           cp -R build/DerivedData/Build/Products/Release-iphoneos/PulseDSP.app build/Payload/
           cd build
