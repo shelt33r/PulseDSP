@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -59,6 +62,7 @@ import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.library.TrackSortOrder
 import dev.shelt33r.pulsedsp.ui.components.ScanProgressCard
 import dev.shelt33r.pulsedsp.ui.components.TrackRow
+import dev.shelt33r.pulsedsp.ui.theme.PulseBaseTextStyle
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
 @Composable
@@ -92,6 +96,8 @@ fun LibraryScreen(
         }
     }
 
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -99,11 +105,11 @@ fun LibraryScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 12.dp,
+            top = statusBarTop + 12.dp,
             bottom = bottomContentPadding
         )
     ) {
-        item {
+        item(key = "lib_header", contentType = "header") {
             Text(
                 text = "Медиатека",
                 fontSize = 32.sp,
@@ -113,7 +119,7 @@ fun LibraryScreen(
             )
         }
 
-        item {
+        item(key = "lib_search", contentType = "search") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -134,7 +140,7 @@ fun LibraryScreen(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                    textStyle = PulseBaseTextStyle.copy(color = Color.White, fontSize = 16.sp),
                     cursorBrush = SolidColor(PulseTheme.Accent),
                     modifier = Modifier.weight(1f),
                     decorationBox = { inner ->
@@ -157,7 +163,7 @@ fun LibraryScreen(
             }
         }
 
-        item {
+        item(key = "lib_scan", contentType = "scan_progress") {
             AnimatedVisibility(
                 visible = scanProgress != null,
                 enter = fadeIn() + expandVertically(),
@@ -174,7 +180,7 @@ fun LibraryScreen(
         }
 
         if (searchQuery.isBlank()) {
-            item {
+            item(key = "lib_categories", contentType = "categories") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -212,7 +218,7 @@ fun LibraryScreen(
         }
 
         if (displayedTracks.isNotEmpty()) {
-            item {
+            item(key = "lib_sort_header", contentType = "section_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -273,7 +279,11 @@ fun LibraryScreen(
                 }
             }
 
-            items(displayedTracks, key = { it.id }) { track ->
+            items(
+                items = displayedTracks,
+                key = { it.id },
+                contentType = { "track" }
+            ) { track ->
                 TrackRow(
                     library = library,
                     track = track,

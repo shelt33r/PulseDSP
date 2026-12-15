@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -41,6 +42,7 @@ import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.ui.components.TrackRow
+import dev.shelt33r.pulsedsp.ui.theme.PulseBaseTextStyle
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
 @Composable
@@ -77,7 +79,9 @@ fun SearchScreen(
             fontSize = 32.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
         )
 
         Row(
@@ -95,7 +99,7 @@ fun SearchScreen(
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                textStyle = PulseBaseTextStyle.copy(color = Color.White, fontSize = 16.sp),
                 cursorBrush = SolidColor(PulseTheme.Accent),
                 modifier = Modifier.weight(1f),
                 decorationBox = { inner ->
@@ -126,7 +130,11 @@ fun SearchScreen(
                 bottom = bottomContentPadding
             )
         ) {
-            items(filtered, key = { it.id }) { track ->
+            items(
+                items = filtered,
+                key = { it.id },
+                contentType = { "track" }
+            ) { track ->
                 TrackRow(
                     library = library,
                     track = track,

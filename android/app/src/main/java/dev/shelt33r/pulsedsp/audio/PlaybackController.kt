@@ -3,6 +3,7 @@ package dev.shelt33r.pulsedsp.audio
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import kotlinx.coroutines.CoroutineScope
@@ -34,12 +35,26 @@ data class AudioDiagnostics(
     val audioSessionId: Int = 0
 )
 
+data class PlaybackAnchor(
+    val positionMs: Long = 0L,
+    val anchorNanos: Long = System.nanoTime(),
+    val isPlaying: Boolean = false,
+    val playbackRate: Float = 1.0f,
+    val trackId: String? = null
+)
+
 class PlaybackController(
     private val context: Context,
     private val library: LibraryManager,
     private val sessionManager: AudioEffectSessionManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private val wakeLock: PowerManager.WakeLock? = powerManager?.newWakeLock(
+        PowerManager.PARTIAL_WAKE_LOCK,
+        "PulseDSP::PlaybackWakeLock"
+    )?.apply { setReferenceCounted(false) }
 
     private val _dspSettings = MutableStateFlow(DSPSettings.load(context))
     val dspSettings: StateFlow<DSPSettings> = _dspSettings.asStateFlow()
@@ -84,6 +99,9 @@ class PlaybackController(
     )
     val diagnostics: StateFlow<AudioDiagnostics> = _diagnostics.asStateFlow()
 
+    private val _playbackAnchor = MutableStateFlow(PlaybackAnchor())
+    val playbackAnchor: StateFlow<PlaybackAnchor> = _playbackAnchor.asStateFlow()
+
     private var originalQueueBeforeShuffle: List<Track> = emptyList()
     var onMediaSessionStateChanged: (() -> Unit)? = null
     var onTrackChangedForLyrics: ((Track?) -> Unit)? = null
@@ -92,10 +110,43 @@ class PlaybackController(
         engine.onTrackFinished = { handleTrackFinished() }
         engine.onError = { _ ->
             _isPlaying.value = false
+            releaseWakeLock()
+            updateAnchor(playing = false)
             notifyMediaSession()
         }
         applyDspToEngine(_dspSettings.value)
         refreshDiagnostics()
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock?.isHeld == false) {
+                wakeLock.acquire(4 * 60 * 60 * 1000L)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock.release()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun updateAnchor(
+        positionMs: Long = currentPositionMs(),
+        playing: Boolean = _isPlaying.value
+    ) {
+        _playbackAnchor.value = PlaybackAnchor(
+            positionMs = positionMs.coerceAtLeast(0L),
+            anchorNanos = System.nanoTime(),
+            isPlaying = playing,
+            playbackRate = _dspSettings.value.speed,
+            trackId = _currentTrack.value?.id
+        )
     }
 
     fun openAudioEffectSession() {
@@ -109,6 +160,9 @@ class PlaybackController(
     fun setAppInBackground(isBackground: Boolean) {
         engine.setBackgroundMode(isBackground)
         refreshDiagnostics()
+        if (!isBackground) {
+            updateAnchor()
+        }
     }
 
     fun samplePositionNow() {
@@ -218,14 +272,18 @@ class PlaybackController(
         sessionManager.openSession()
         focusAndNoisy.requestFocus()
         focusAndNoisy.registerNoisyReceiver()
+        acquireWakeLock()
         engine.play()
         _isPlaying.value = true
+        updateAnchor(playing = true)
         notifyMediaSession()
     }
 
     fun pause() {
         engine.pause()
         _isPlaying.value = false
+        releaseWakeLock()
+        updateAnchor(playing = false)
         focusAndNoisy.unregisterNoisyReceiver()
         notifyMediaSession()
     }
@@ -234,6 +292,8 @@ class PlaybackController(
         engine.stop()
         _isPlaying.value = false
         _currentTimeSec.value = 0.0
+        releaseWakeLock()
+        updateAnchor(positionMs = 0L, playing = false)
         focusAndNoisy.unregisterNoisyReceiver()
         focusAndNoisy.abandonFocus()
         notifyMediaSession()
@@ -283,6 +343,7 @@ class PlaybackController(
         val clamped = if (dur > 0.0) seconds.coerceIn(0.0, dur) else seconds.coerceAtLeast(0.0)
         engine.seekToSeconds(clamped)
         _currentTimeSec.value = clamped
+        updateAnchor(positionMs = (clamped * 1000.0).toLong())
         notifyMediaSession()
     }
 
@@ -334,11 +395,48 @@ class PlaybackController(
         if (prev.audioBackend != next.audioBackend) {
             engine.setAudioBackend(next.audioBackend == AudioBackendOption.COMPAT_OPENSL_ES)
         }
-        applyDspToEngine(next)
-        refreshDiagnostics()
         if (prev.speed != next.speed) {
+            engine.setSpeed(next.speed)
+            updateAnchor()
             notifyMediaSession()
         }
+        if (prev.compressorPreset != next.compressorPreset) {
+            engine.setCompressorPreset(next.compressorPreset.rawValue)
+        }
+        if (prev.compressorThresholdDb != next.compressorThresholdDb ||
+            prev.compressorRatio != next.compressorRatio ||
+            prev.compressorAttackMs != next.compressorAttackMs ||
+            prev.compressorReleaseMs != next.compressorReleaseMs ||
+            prev.compressorMix != next.compressorMix
+        ) {
+            engine.setCompressorParams(
+                thresholdDb = next.compressorThresholdDb,
+                ratio = next.compressorRatio,
+                attackMs = next.compressorAttackMs,
+                releaseMs = next.compressorReleaseMs,
+                mix = next.compressorMix
+            )
+        }
+        if (prev.compressorBypass != next.compressorBypass) {
+            engine.setCompressorBypass(next.compressorBypass)
+        }
+        if (prev.compressorOutputDb != next.compressorOutputDb) {
+            engine.setCompressorOutputDb(next.compressorOutputDb)
+        }
+        if (prev.eqBypass != next.eqBypass) {
+            engine.setEqBypass(next.eqBypass)
+        }
+        if (prev.eqBands != next.eqBands) {
+            next.eqBands.forEachIndexed { idx, gain ->
+                if (prev.eqBands.getOrNull(idx) != gain) {
+                    engine.setEqBand(idx, gain)
+                }
+            }
+        }
+        if (prev.limiterEnabled != next.limiterEnabled) {
+            engine.setLimiterEnabled(next.limiterEnabled)
+        }
+        refreshDiagnostics()
     }
 
     fun syncFavoriteState(trackId: String, isFavorite: Boolean) {
@@ -388,6 +486,8 @@ class PlaybackController(
             loadAndPlayCurrent()
         } else {
             _isPlaying.value = false
+            releaseWakeLock()
+            updateAnchor(playing = false)
             focusAndNoisy.unregisterNoisyReceiver()
             notifyMediaSession()
         }
@@ -413,6 +513,8 @@ class PlaybackController(
 
         if (pfd == null) {
             _isPlaying.value = false
+            releaseWakeLock()
+            updateAnchor(positionMs = 0L, playing = false)
             notifyMediaSession()
             return
         }
@@ -424,7 +526,9 @@ class PlaybackController(
         val fd = pfd.detachFd()
         val ok = engine.loadFd(fd, 0L, -1L, autoPlay = true)
         if (ok) {
+            acquireWakeLock()
             _isPlaying.value = true
+            updateAnchor(positionMs = 0L, playing = true)
             library.recordPlay(track)
             notifyMediaSession()
 
@@ -435,11 +539,14 @@ class PlaybackController(
                 if (dur > 0.0) {
                     _durationSec.value = dur
                 }
+                updateAnchor()
                 refreshDiagnostics()
                 notifyMediaSession()
             }
         } else {
             _isPlaying.value = false
+            releaseWakeLock()
+            updateAnchor(positionMs = 0L, playing = false)
             notifyMediaSession()
         }
     }
@@ -450,6 +557,7 @@ class PlaybackController(
 
     fun release() {
         onMediaSessionStateChanged = null
+        releaseWakeLock()
         focusAndNoisy.unregisterNoisyReceiver()
         focusAndNoisy.abandonFocus()
         sessionManager.closeSession()

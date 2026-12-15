@@ -80,6 +80,7 @@ void BiquadEQ::updateBandCoeffs(size_t bandIndex) noexcept {
     const float gainDb = gainsDb_[bandIndex];
     if (std::fabs(gainDb) < 0.05f) {
         coeffs_[bandIndex] = Coeffs{};
+        state_[bandIndex] = State{};
         return;
     }
 

@@ -74,6 +74,8 @@ private:
             LoadFd,
             Seek,
             ReconfigureSampleRate,
+            ReconnectStream,
+            ReconfigurePowerMode,
             Stop,
             Quit
         };
@@ -88,6 +90,7 @@ private:
     bool openAndStartStreamIfNeeded();
     void closeStream();
     void reopenStream();
+    void quiesceAudioCallback();
     void decoderThreadMain();
     void refillRingBuffer(std::vector<float>& scratch, size_t targetFrames);
 
@@ -102,6 +105,9 @@ private:
 
     std::atomic<bool> isPlaying_{false};
     std::atomic<bool> audioReady_{false};
+    std::atomic<bool> inAudioCallback_{false};
+    std::atomic<bool> shuttingDown_{false};
+    std::atomic<float> playbackRate_{1.0f};
     std::atomic<double> hardwareSampleRate_{48000.0};
     std::atomic<double> sourceSampleRate_{44100.0};
     std::atomic<double> durationSeconds_{0.0};

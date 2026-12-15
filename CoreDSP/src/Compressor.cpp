@@ -45,11 +45,9 @@ void Compressor::setSampleRate(double sampleRate) noexcept {
 }
 
 void Compressor::setPreset(CompressorPreset preset) noexcept {
-    if (preset != preset_) {
-        preset_ = preset;
-        params_ = paramsForPreset(preset);
-        updateCoefficients();
-    }
+    preset_ = preset;
+    params_ = paramsForPreset(preset);
+    updateCoefficients();
 }
 
 void Compressor::setThresholdDb(float thresholdDb) noexcept {
@@ -63,19 +61,13 @@ void Compressor::setRatio(float ratio) noexcept {
 }
 
 void Compressor::setAttackMs(float attackMs) noexcept {
-    const float clamped = std::clamp(attackMs, 1.0f, 100.0f);
-    if (std::fabs(clamped - params_.attackMs) > 0.05f) {
-        params_.attackMs = clamped;
-        updateCoefficients();
-    }
+    params_.attackMs = std::clamp(attackMs, 1.0f, 100.0f);
+    updateCoefficients();
 }
 
 void Compressor::setReleaseMs(float releaseMs) noexcept {
-    const float clamped = std::clamp(releaseMs, 10.0f, 500.0f);
-    if (std::fabs(clamped - params_.releaseMs) > 0.1f) {
-        params_.releaseMs = clamped;
-        updateCoefficients();
-    }
+    params_.releaseMs = std::clamp(releaseMs, 10.0f, 500.0f);
+    updateCoefficients();
 }
 
 void Compressor::setMix(float mix) noexcept {

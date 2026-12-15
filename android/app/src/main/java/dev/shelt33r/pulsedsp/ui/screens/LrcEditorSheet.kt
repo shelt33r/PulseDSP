@@ -59,6 +59,7 @@ import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.lyrics.LyricLine
 import dev.shelt33r.pulsedsp.lyrics.LyricsManager
+import dev.shelt33r.pulsedsp.ui.theme.PulseBaseTextStyle
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -216,7 +217,7 @@ fun LrcEditorSheet(
                                 selectedIndex = idx
                                 lines[idx] = line.copy(text = updated)
                             },
-                            textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                            textStyle = PulseBaseTextStyle.copy(color = Color.White, fontSize = 15.sp),
                             cursorBrush = SolidColor(PulseTheme.Accent),
                             modifier = Modifier.weight(1f),
                             decorationBox = { inner ->

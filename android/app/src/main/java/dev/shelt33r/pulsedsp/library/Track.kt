@@ -39,19 +39,22 @@ data class Track(
     val baseFileNameWithoutExtension: String
         get() = fileName.substringBeforeLast('.', fileName)
 
-    val technicalSummary: String
-        get() {
-            if (sampleRateHz > 0) {
-                val khz = sampleRateHz / 1000.0
-                val khzStr = if (khz % 1.0 == 0.0) {
-                    String.format(Locale.US, "%.0f kHz", khz)
-                } else {
-                    String.format(Locale.US, "%.1f kHz", khz)
-                }
-                return "$formatLabel • $khzStr"
+    val formattedDuration: String = formatDuration(durationSec)
+
+    val technicalSummary: String = buildTechnicalSummary()
+
+    private fun buildTechnicalSummary(): String {
+        if (sampleRateHz > 0) {
+            val khz = sampleRateHz / 1000.0
+            val khzStr = if (khz % 1.0 == 0.0) {
+                String.format(Locale.US, "%.0f kHz", khz)
+            } else {
+                String.format(Locale.US, "%.1f kHz", khz)
             }
-            return formatLabel
+            return "$formatLabel • $khzStr"
         }
+        return formatLabel
+    }
 
     companion object {
         fun formatDuration(seconds: Double): String {

@@ -27,8 +27,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 import kotlin.coroutines.coroutineContext
 
 data class ArtistMix(
@@ -54,7 +56,14 @@ private data class DiscoveredCandidate(
     val fileSize: Long,
     val dateAddedMs: Long,
     val modifiedMs: Long,
-    val cached: TrackEntity?
+    val cached: TrackEntity?,
+    val msTitle: String? = null,
+    val msArtist: String? = null,
+    val msAlbum: String? = null,
+    val msDurationSec: Double = 0.0,
+    val msDiscNumber: Int = 1,
+    val msTrackNumber: Int = 0,
+    val msDataPath: String? = null
 )
 
 class LibraryManager(private val context: Context) {
@@ -68,6 +77,7 @@ class LibraryManager(private val context: Context) {
     private val artworkDir = File(context.cacheDir, "pulsedsp/artwork").apply { mkdirs() }
     private val importedMusicDir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir, "PulseDSP").apply { mkdirs() }
     private val artworkMemCache = object : LruCache<String, Bitmap>(120) {}
+    private val thumbnailMemCache = object : LruCache<String, Bitmap>(240) {}
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
     val tracks: StateFlow<List<Track>> = _tracks.asStateFlow()
@@ -99,7 +109,7 @@ class LibraryManager(private val context: Context) {
             _folders.value = folderDao.getAll()
             val cached = trackDao.getAll().map { it.toDomain() }
             _tracks.value = sorted(cached, _sortOrder.value)
-            rescan()
+            checkForChangesSilently()
         }
     }
 
@@ -134,7 +144,7 @@ class LibraryManager(private val context: Context) {
                 )
             )
             _folders.value = folderDao.getAll()
-            rescan()
+            rescan(force = true, showProgress = true, userTriggered = true)
         }
     }
 
@@ -142,8 +152,15 @@ class LibraryManager(private val context: Context) {
         scope.launch {
             folderDao.delete(treeUri)
             _folders.value = folderDao.getAll()
-            rescan()
+            rescan(force = true, showProgress = true, userTriggered = true)
         }
+    }
+
+    fun pauseScanningForBackground() {
+        scanJob?.cancel()
+        scanJob = null
+        _isScanning.value = false
+        _scanProgress.value = null
     }
 
     fun cancelScan() {
@@ -153,19 +170,60 @@ class LibraryManager(private val context: Context) {
         _scanProgress.value = null
     }
 
-    fun rescan() {
+    fun checkForChangesSilently() {
         if (scanJob?.isActive == true) return
+        scope.launch {
+            if (scanJob?.isActive == true) return@launch
+            val existing = trackDao.getAll()
+            val hasUnparsed = existing.any { it.modifiedMs < 0L }
+            if (hasUnparsed) {
+                rescan(force = false, showProgress = true, userTriggered = false)
+                return@launch
+            }
+
+            val currentFolders = folderDao.getAll()
+            _folders.value = currentFolders
+
+            val dbCount = existing.size
+            val dbMaxMod = existing.maxOfOrNull { it.modifiedMs } ?: 0L
+
+            val (fsCount, fsMaxMod) = computeQuickLibraryFingerprint(currentFolders)
+            if (fsCount < 0) {
+                // Non-MediaStore SAF provider: fall back to quiet scan only if DB is empty
+                if (dbCount == 0 && currentFolders.isNotEmpty()) {
+                    rescan(force = false, showProgress = true, userTriggered = false)
+                }
+                return@launch
+            }
+
+            if (fsCount != dbCount || fsMaxMod > dbMaxMod + 1000L) {
+                rescan(force = false, showProgress = true, userTriggered = false)
+            }
+        }
+    }
+
+    fun rescan(
+        force: Boolean = true,
+        showProgress: Boolean = true,
+        userTriggered: Boolean = true
+    ) {
+        if (scanJob?.isActive == true) {
+            if (!force) return
+            scanJob?.cancel()
+        }
         scanJob = scope.launch {
             _isScanning.value = true
-            _scanProgress.value = ScanProgress(
-                isScanning = true,
-                processedCount = 0,
-                totalCount = 0,
-                currentFileName = "",
-                stageTitle = "Поиск файлов..."
-            )
+            if (showProgress) {
+                _scanProgress.value = ScanProgress(
+                    isScanning = true,
+                    processedCount = 0,
+                    totalCount = 0,
+                    currentFileName = "",
+                    stageTitle = "Поиск файлов..."
+                )
+            }
             try {
-                performTwoStageScan()
+                performTwoStageScan(showProgress = showProgress, userTriggered = userTriggered)
             } catch (_: CancellationException) {
                 _scanProgress.value = null
             } finally {
@@ -174,22 +232,27 @@ class LibraryManager(private val context: Context) {
         }
     }
 
-    private suspend fun performTwoStageScan() {
+    private suspend fun performTwoStageScan(showProgress: Boolean, userTriggered: Boolean) {
         val existingById = trackDao.getAll().associateBy { it.id }
         val discovered = LinkedHashMap<String, DiscoveredCandidate>()
 
-        // Stage 1: Fast file discovery via DocumentsContract + local folder + MediaStore
+        // Stage 1: Fast file discovery via MediaStore (single SQL query per folder), SAF fallback only if needed
         val currentFolders = folderDao.getAll()
         _folders.value = currentFolders
         for (folder in currentFolders) {
             coroutineContext.ensureActive()
-            val treeUri = Uri.parse(folder.treeUri)
-            val rootDocId = try {
-                DocumentsContract.getTreeDocumentId(treeUri)
-            } catch (_: Throwable) {
-                null
-            } ?: continue
-            scanSafTreeFast(treeUri, rootDocId, folder.treeUri, existingById, discovered)
+            val mediaStoreHits = scanSafFolderViaMediaStore(folder, existingById, discovered)
+            if (mediaStoreHits == 0) {
+                val treeUri = Uri.parse(folder.treeUri)
+                val rootDocId = try {
+                    DocumentsContract.getTreeDocumentId(treeUri)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (rootDocId != null) {
+                    scanSafTreeFast(treeUri, rootDocId, folder.treeUri, existingById, discovered)
+                }
+            }
         }
 
         coroutineContext.ensureActive()
@@ -199,19 +262,19 @@ class LibraryManager(private val context: Context) {
         scanMediaStorePulseDspFolderFast(existingById, discovered)
 
         val candidates = discovered.values.toList()
-        val totalCount = candidates.size
-
-        if (totalCount == 0) {
+        if (candidates.isEmpty()) {
             trackDao.deleteAll()
             _tracks.value = emptyList()
-            _scanProgress.value = ScanProgress(false, 0, 0, "", "Готово: 0 треков")
-            delay(1000L)
+            if (showProgress && userTriggered) {
+                _scanProgress.value = ScanProgress(false, 0, 0, "", "Готово: 0 треков")
+                delay(1000L)
+            }
             _scanProgress.value = null
             return
         }
 
         // Partition into unchanged (skip MediaMetadataRetriever) and new/modified
-        val resultMap = LinkedHashMap<String, TrackEntity>(totalCount)
+        val resultMap = LinkedHashMap<String, TrackEntity>(candidates.size)
         val toParse = mutableListOf<DiscoveredCandidate>()
 
         for (c in candidates) {
@@ -221,31 +284,31 @@ class LibraryManager(private val context: Context) {
                 kotlin.math.abs(cached.modifiedMs - c.modifiedMs) < 1000L &&
                 cached.fileSize == c.fileSize
             ) {
-                resultMap[c.id] = if (cached.lrcUriString != c.lrcUriString) {
+                resultMap[c.id] = if (cached.lrcUriString != c.lrcUriString && c.lrcUriString != null) {
                     cached.copy(lrcUriString = c.lrcUriString)
                 } else {
                     cached
                 }
             } else {
                 toParse.add(c)
-                // Quick placeholder so the track list appears immediately
+                // Quick placeholder populated from MediaStore metadata so list appears immediately in 1-2s
                 val ext = c.fileName.substringAfterLast('.', "").uppercase().ifBlank { "PCM" }
                 resultMap[c.id] = cached ?: TrackEntity(
                     id = c.id,
                     uriString = c.uri.toString(),
                     parentTreeUri = c.parentTreeUri,
                     fileName = c.fileName,
-                    title = c.fileName.substringBeforeLast('.', c.fileName),
-                    artist = UNKNOWN_ARTIST,
-                    album = UNKNOWN_ALBUM,
-                    discNumber = 1,
-                    trackNumber = 0,
-                    durationSec = 0.0,
+                    title = c.msTitle?.takeIf { it.isNotBlank() } ?: c.fileName.substringBeforeLast('.', c.fileName),
+                    artist = c.msArtist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: UNKNOWN_ARTIST,
+                    album = c.msAlbum?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: UNKNOWN_ALBUM,
+                    discNumber = c.msDiscNumber,
+                    trackNumber = c.msTrackNumber,
+                    durationSec = c.msDurationSec,
                     formatLabel = ext,
                     sampleRateHz = 44100,
                     fileSize = c.fileSize,
                     dateAddedMs = c.dateAddedMs,
-                    modifiedMs = -1L, // Mark unparsed so resume/rescan finishes tags if cancelled
+                    modifiedMs = -1L, // Mark unparsed so Stage 2 / resume finishes ID3 + artwork
                     artworkFileName = null,
                     lrcUriString = c.lrcUriString,
                     isFavorite = false,
@@ -254,20 +317,25 @@ class LibraryManager(private val context: Context) {
             }
         }
 
-        // Batch-upsert initial list & prune deleted tracks so UI updates immediately
+        // Batch-upsert initial list & prune deleted tracks (chunked to stay well under SQLite 999 bind limit)
         val initialEntities = resultMap.values.toList()
+        val insertedCount = initialEntities.size
         trackDao.upsertAll(initialEntities)
-        trackDao.deleteNotIn(initialEntities.map { it.id })
+        val activeIdsSet = initialEntities.mapTo(HashSet(insertedCount)) { it.id }
+        val staleIds = existingById.keys.filter { it !in activeIdsSet }
+        for (chunk in staleIds.chunked(400)) {
+            trackDao.deleteByIds(chunk)
+        }
         _tracks.value = sorted(initialEntities.map { it.toDomain() }, _sortOrder.value)
 
-        // Stage 2: Background metadata & artwork extraction for new/changed files
+        // Stage 2: Background ID3 metadata & artwork extraction for new/changed files
         val parseTotal = toParse.size
         if (parseTotal > 0) {
             val pendingBatch = mutableListOf<TrackEntity>()
             for ((idx, c) in toParse.withIndex()) {
                 coroutineContext.ensureActive()
                 val processed = idx + 1
-                if (idx == 0 || processed % 5 == 0 || processed == parseTotal) {
+                if (showProgress && (idx == 0 || processed % 5 == 0 || processed == parseTotal)) {
                     _scanProgress.value = ScanProgress(
                         isScanning = true,
                         processedCount = processed,
@@ -278,21 +346,14 @@ class LibraryManager(private val context: Context) {
                 }
 
                 val parsed = extractTrackMetadata(
-                    id = c.id,
-                    uri = c.uri,
-                    parentTreeUri = c.parentTreeUri,
-                    lrcUriString = c.lrcUriString,
-                    fileName = c.fileName,
-                    fileSize = c.fileSize,
-                    dateAddedMs = c.dateAddedMs,
-                    modifiedMs = c.modifiedMs,
+                    candidate = c,
                     isFavorite = c.cached?.isFavorite ?: false,
                     playCount = c.cached?.playCount ?: 0
                 )
                 resultMap[c.id] = parsed
                 pendingBatch.add(parsed)
 
-                if (pendingBatch.size >= 8 || processed == parseTotal) {
+                if (pendingBatch.size >= 12 || processed == parseTotal) {
                     trackDao.upsertAll(pendingBatch.toList())
                     pendingBatch.clear()
                     _tracks.value = sorted(resultMap.values.map { it.toDomain() }, _sortOrder.value)
@@ -300,15 +361,264 @@ class LibraryManager(private val context: Context) {
             }
         }
 
-        _scanProgress.value = ScanProgress(
-            isScanning = false,
-            processedCount = totalCount,
-            totalCount = totalCount,
-            currentFileName = "",
-            stageTitle = "Готово: $totalCount треков"
-        )
-        delay(1000L)
+        if (showProgress && (insertedCount > 0 || userTriggered)) {
+            _scanProgress.value = ScanProgress(
+                isScanning = false,
+                processedCount = insertedCount,
+                totalCount = insertedCount,
+                currentFileName = "",
+                stageTitle = "Готово: $insertedCount треков"
+            )
+            delay(1000L)
+        }
         _scanProgress.value = null
+    }
+
+    private fun parseTreeDocId(treeUriStr: String): Pair<String, String>? {
+        val treeUri = Uri.parse(treeUriStr)
+        val docId = try {
+            DocumentsContract.getTreeDocumentId(treeUri)
+        } catch (_: Throwable) {
+            return null
+        } ?: return null
+        val colonIdx = docId.indexOf(':')
+        if (colonIdx < 0) return null
+        val volumeId = docId.substring(0, colonIdx)
+        val relPath = docId.substring(colonIdx + 1).trim('/')
+        return volumeId to relPath
+    }
+
+    private fun computeQuickLibraryFingerprint(folders: List<MusicFolderEntity>): Pair<Int, Long> {
+        var totalCount = 0
+        var maxModMs = 0L
+
+        // Local app folder
+        fun walkLocal(dir: File) {
+            val files = dir.listFiles() ?: return
+            for (f in files) {
+                if (f.isDirectory) walkLocal(f)
+                else if (f.isFile && f.extension.lowercase() in SUPPORTED_EXTENSIONS) {
+                    totalCount++
+                    if (f.lastModified() > maxModMs) maxModMs = f.lastModified()
+                }
+            }
+        }
+        walkLocal(importedMusicDir)
+
+        // MediaStore Music/PulseDSP
+        val pulseStats = queryMediaStoreFolderStats("primary", "Music/PulseDSP")
+        if (pulseStats != null) {
+            totalCount += pulseStats.first
+            if (pulseStats.second > maxModMs) maxModMs = pulseStats.second
+        }
+
+        for (folder in folders) {
+            val parsed = parseTreeDocId(folder.treeUri) ?: return -1 to 0L
+            val stats = queryMediaStoreFolderStats(parsed.first, parsed.second)
+            if (stats == null || stats.first == 0) {
+                // Folder may only be accessible via SAF (e.g. .nomedia or custom provider)
+                return -1 to 0L
+            }
+            totalCount += stats.first
+            if (stats.second > maxModMs) maxModMs = stats.second
+        }
+        return totalCount to maxModMs
+    }
+
+    private fun queryMediaStoreFolderStats(volumeId: String, relPrefix: String): Pair<Int, Long>? {
+        val selParts = mutableListOf<String>()
+        val selArgs = mutableListOf<String>()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val volName = if (volumeId.equals("primary", ignoreCase = true)) {
+                MediaStore.VOLUME_EXTERNAL_PRIMARY
+            } else {
+                volumeId.lowercase(Locale.ROOT)
+            }
+            selParts.add("${MediaStore.Audio.Media.VOLUME_NAME} = ?")
+            selArgs.add(volName)
+            if (relPrefix.isNotEmpty()) {
+                selParts.add("(${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} = ?)")
+                selArgs.add("$relPrefix/%")
+                selArgs.add("$relPrefix/")
+            }
+        } else {
+            val base = if (volumeId.equals("primary", ignoreCase = true)) {
+                Environment.getExternalStorageDirectory().absolutePath
+            } else {
+                "/storage/$volumeId"
+            }
+            val fullPrefix = if (relPrefix.isNotEmpty()) "$base/$relPrefix/" else "$base/"
+            selParts.add("${MediaStore.Audio.Media.DATA} LIKE ?")
+            selArgs.add("$fullPrefix%")
+        }
+
+        val projection = arrayOf(
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.DATE_MODIFIED
+        )
+
+        var count = 0
+        var maxModMs = 0L
+        return try {
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selParts.joinToString(" AND "),
+                selArgs.toTypedArray(),
+                null
+            )?.use { cursor ->
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                val modCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameCol) ?: continue
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    if (ext !in SUPPORTED_EXTENSIONS) continue
+                    count++
+                    val modMs = cursor.getLong(modCol) * 1000L
+                    if (modMs > maxModMs) maxModMs = modMs
+                }
+            }
+            count to maxModMs
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun scanSafFolderViaMediaStore(
+        folder: MusicFolderEntity,
+        existingById: Map<String, TrackEntity>,
+        out: MutableMap<String, DiscoveredCandidate>
+    ): Int {
+        val parsed = parseTreeDocId(folder.treeUri) ?: return 0
+        val (volumeId, relPrefix) = parsed
+        val selParts = mutableListOf<String>()
+        val selArgs = mutableListOf<String>()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val volName = if (volumeId.equals("primary", ignoreCase = true)) {
+                MediaStore.VOLUME_EXTERNAL_PRIMARY
+            } else {
+                volumeId.lowercase(Locale.ROOT)
+            }
+            selParts.add("${MediaStore.Audio.Media.VOLUME_NAME} = ?")
+            selArgs.add(volName)
+            if (relPrefix.isNotEmpty()) {
+                selParts.add("(${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} = ?)")
+                selArgs.add("$relPrefix/%")
+                selArgs.add("$relPrefix/")
+            }
+        } else {
+            val base = if (volumeId.equals("primary", ignoreCase = true)) {
+                Environment.getExternalStorageDirectory().absolutePath
+            } else {
+                "/storage/$volumeId"
+            }
+            val fullPrefix = if (relPrefix.isNotEmpty()) "$base/$relPrefix/" else "$base/"
+            selParts.add("${MediaStore.Audio.Media.DATA} LIKE ?")
+            selArgs.add("$fullPrefix%")
+        }
+
+        val projectionList = mutableListOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.DATA
+        )
+
+        var addedCount = 0
+        try {
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projectionList.toTypedArray(),
+                selParts.joinToString(" AND "),
+                selArgs.toTypedArray(),
+                null
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+                val durCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+                val addedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val modCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+                val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+
+                while (cursor.moveToNext()) {
+                    val mediaId = cursor.getLong(idCol)
+                    val fileName = cursor.getString(nameCol) ?: continue
+                    val ext = fileName.substringAfterLast('.', "").lowercase()
+                    if (ext !in SUPPORTED_EXTENSIONS) continue
+
+                    val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, mediaId)
+                    val id = uri.toString()
+                    val size = cursor.getLong(sizeCol)
+                    val addedMs = cursor.getLong(addedCol) * 1000L
+                    val modMs = cursor.getLong(modCol) * 1000L
+                    val cached = existingById[id]
+
+                    val msTitle = if (titleCol >= 0) cursor.getString(titleCol) else null
+                    val msArtist = if (artistCol >= 0) cursor.getString(artistCol) else null
+                    val msAlbum = if (albumCol >= 0) cursor.getString(albumCol) else null
+                    val rawTrack = if (trackCol >= 0 && !cursor.isNull(trackCol)) cursor.getInt(trackCol) else 0
+                    val discNum = if (rawTrack >= 1000) (rawTrack / 1000).coerceAtLeast(1) else 1
+                    val trackNum = if (rawTrack >= 1000) rawTrack % 1000 else rawTrack.coerceAtLeast(0)
+                    val durMs = if (durCol >= 0 && !cursor.isNull(durCol)) cursor.getLong(durCol) else 0L
+                    val dataPath = if (dataCol >= 0) cursor.getString(dataCol) else null
+
+                    var lrcUri = cached?.lrcUriString
+                    if (lrcUri == null && !dataPath.isNullOrBlank()) {
+                        val audioFile = File(dataPath)
+                        val baseName = audioFile.nameWithoutExtension
+                        val parent = audioFile.parentFile
+                        if (parent != null) {
+                            val lrcFile = File(parent, "$baseName.lrc")
+                            val txtFile = File(parent, "$baseName.txt")
+                            if (lrcFile.exists() && lrcFile.isFile) {
+                                lrcUri = Uri.fromFile(lrcFile).toString()
+                            } else if (txtFile.exists() && txtFile.isFile) {
+                                lrcUri = Uri.fromFile(txtFile).toString()
+                            }
+                        }
+                    }
+
+                    out[id] = DiscoveredCandidate(
+                        id = id,
+                        uri = uri,
+                        parentTreeUri = folder.treeUri,
+                        lrcUriString = lrcUri,
+                        fileName = fileName,
+                        fileSize = size,
+                        dateAddedMs = cached?.dateAddedMs ?: addedMs,
+                        modifiedMs = modMs,
+                        cached = cached,
+                        msTitle = msTitle,
+                        msArtist = msArtist,
+                        msAlbum = msAlbum,
+                        msDurationSec = durMs / 1000.0,
+                        msDiscNumber = discNum,
+                        msTrackNumber = trackNum,
+                        msDataPath = dataPath
+                    )
+                    addedCount++
+                }
+            }
+        } catch (_: SecurityException) {
+            return 0
+        } catch (_: Throwable) {
+            return 0
+        }
+        return addedCount
     }
 
     private suspend fun scanSafTreeFast(
@@ -441,6 +751,11 @@ class LibraryManager(private val context: Context) {
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.DATE_MODIFIED,
@@ -471,6 +786,11 @@ class LibraryManager(private val context: Context) {
             )?.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+                val durCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
                 val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
                 val addedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 val modCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
@@ -489,6 +809,10 @@ class LibraryManager(private val context: Context) {
                     val addedMs = cursor.getLong(addedCol) * 1000L
                     val modMs = cursor.getLong(modCol) * 1000L
                     val cached = existingById[id]
+                    val rawTrack = if (trackCol >= 0 && !cursor.isNull(trackCol)) cursor.getInt(trackCol) else 0
+                    val discNum = if (rawTrack >= 1000) (rawTrack / 1000).coerceAtLeast(1) else 1
+                    val trackNum = if (rawTrack >= 1000) rawTrack % 1000 else rawTrack.coerceAtLeast(0)
+                    val durMs = if (durCol >= 0 && !cursor.isNull(durCol)) cursor.getLong(durCol) else 0L
 
                     out[id] = DiscoveredCandidate(
                         id = id,
@@ -499,7 +823,13 @@ class LibraryManager(private val context: Context) {
                         fileSize = size,
                         dateAddedMs = cached?.dateAddedMs ?: addedMs,
                         modifiedMs = modMs,
-                        cached = cached
+                        cached = cached,
+                        msTitle = if (titleCol >= 0) cursor.getString(titleCol) else null,
+                        msArtist = if (artistCol >= 0) cursor.getString(artistCol) else null,
+                        msAlbum = if (albumCol >= 0) cursor.getString(albumCol) else null,
+                        msDurationSec = durMs / 1000.0,
+                        msDiscNumber = discNum,
+                        msTrackNumber = trackNum
                     )
                 }
             }
@@ -509,24 +839,20 @@ class LibraryManager(private val context: Context) {
     }
 
     private fun extractTrackMetadata(
-        id: String,
-        uri: Uri,
-        parentTreeUri: String?,
-        lrcUriString: String?,
-        fileName: String,
-        fileSize: Long,
-        dateAddedMs: Long,
-        modifiedMs: Long,
+        candidate: DiscoveredCandidate,
         isFavorite: Boolean,
         playCount: Int
     ): TrackEntity {
+        val id = candidate.id
+        val uri = candidate.uri
+        val fileName = candidate.fileName
         val ext = fileName.substringAfterLast('.', "").lowercase()
-        var title = fileName.substringBeforeLast('.', fileName)
-        var artist = UNKNOWN_ARTIST
-        var album = UNKNOWN_ALBUM
-        var discNumber = 1
-        var trackNumber = 0
-        var durationSec = 0.0
+        var title = candidate.msTitle?.takeIf { it.isNotBlank() } ?: fileName.substringBeforeLast('.', fileName)
+        var artist = candidate.msArtist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: UNKNOWN_ARTIST
+        var album = candidate.msAlbum?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: UNKNOWN_ALBUM
+        var discNumber = candidate.msDiscNumber.coerceAtLeast(1)
+        var trackNumber = candidate.msTrackNumber.coerceAtLeast(0)
+        var durationSec = candidate.msDurationSec
         var sampleRateHz = 44100
         var artworkFileName: String? = null
 
@@ -616,7 +942,7 @@ class LibraryManager(private val context: Context) {
         return TrackEntity(
             id = id,
             uriString = uri.toString(),
-            parentTreeUri = parentTreeUri,
+            parentTreeUri = candidate.parentTreeUri,
             fileName = fileName,
             title = title,
             artist = artist,
@@ -626,11 +952,11 @@ class LibraryManager(private val context: Context) {
             durationSec = durationSec,
             formatLabel = formatLabel,
             sampleRateHz = sampleRateHz,
-            fileSize = fileSize,
-            dateAddedMs = dateAddedMs,
-            modifiedMs = modifiedMs,
+            fileSize = candidate.fileSize,
+            dateAddedMs = candidate.dateAddedMs,
+            modifiedMs = candidate.modifiedMs,
             artworkFileName = artworkFileName,
-            lrcUriString = lrcUriString,
+            lrcUriString = candidate.lrcUriString,
             isFavorite = isFavorite,
             playCount = playCount
         )
@@ -732,6 +1058,57 @@ class LibraryManager(private val context: Context) {
         }
     }
 
+    fun cachedThumbnail(artworkFileName: String?): Bitmap? =
+        artworkFileName?.let { thumbnailMemCache.get(it) }
+
+    fun cachedArtwork(artworkFileName: String?): Bitmap? =
+        artworkFileName?.let { artworkMemCache.get(it) }
+
+    suspend fun loadThumbnail128(artworkFileName: String?): Bitmap? {
+        val name = artworkFileName ?: return null
+        thumbnailMemCache.get(name)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            thumbnailMemCache.get(name)?.let { return@withContext it }
+            val file = File(artworkDir, name)
+            if (!file.exists()) return@withContext null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            var sampleSize = 1
+            while ((maxDim / (sampleSize * 2)) >= 128) {
+                sampleSize *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return@withContext null
+            val bmp = if (maxOf(decoded.width, decoded.height) > 128) {
+                val scale = 128f / maxOf(decoded.width, decoded.height).toFloat()
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * scale).toInt().coerceAtLeast(1),
+                    (decoded.height * scale).toInt().coerceAtLeast(1),
+                    true
+                ).also { decoded.recycle() }
+            } else {
+                decoded
+            }
+            thumbnailMemCache.put(name, bmp)
+            bmp
+        }
+    }
+
+    suspend fun loadFullArtwork(artworkFileName: String?): Bitmap? {
+        val name = artworkFileName ?: return null
+        artworkMemCache.get(name)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            artworkMemCache.get(name)?.let { return@withContext it }
+            val file = File(artworkDir, name)
+            if (!file.exists()) return@withContext null
+            val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return@withContext null
+            artworkMemCache.put(name, bmp)
+            bmp
+        }
+    }
+
     fun artworkBitmap(track: Track?): Bitmap? {
         val name = track?.artworkFileName ?: return null
         artworkMemCache.get(name)?.let { return it }
@@ -744,10 +1121,11 @@ class LibraryManager(private val context: Context) {
 
     fun clearArtworkCache() {
         artworkMemCache.evictAll()
+        thumbnailMemCache.evictAll()
         scope.launch {
             artworkDir.listFiles()?.forEach { it.delete() }
             trackDao.deleteAll()
-            rescan()
+            rescan(force = true, showProgress = true, userTriggered = true)
         }
     }
 

@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,12 +14,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -53,11 +57,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.shelt33r.pulsedsp.R
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
@@ -77,15 +84,16 @@ fun HomeScreen(
 ) {
     val tracks by library.tracks.collectAsState()
     val scanProgress by library.scanProgress.collectAsState()
-    val dailyMix = library.dailyMixTracks(tracks)
-    val topArtist = library.topArtistMix(tracks)
-    val recent = library.recentlyAddedTracks(tracks).take(6)
-    val totalPlays = tracks.sumOf { it.playCount }
+    val dailyMix = remember(tracks) { library.dailyMixTracks(tracks) }
+    val topArtist = remember(tracks) { library.topArtistMix(tracks) }
+    val recent = remember(tracks) { library.recentlyAddedTracks(tracks).take(6) }
+    val totalPlays = remember(tracks) { tracks.sumOf { it.playCount } }
     var addMenuExpanded by remember { mutableStateOf(false) }
     var shuffleSeed by remember { mutableIntStateOf(0) }
     val quickStartTracks = remember(tracks, shuffleSeed) {
         if (tracks.isEmpty()) emptyList() else tracks.shuffled().take(8)
     }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     Box(
         modifier = Modifier
@@ -113,32 +121,32 @@ fun HomeScreen(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 12.dp,
+                top = statusBarTop + 12.dp,
                 bottom = bottomContentPadding
             ),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            item {
+            item(key = "home_header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFFC6A9FF), Color(0xFF7C5CFF), Color(0xFF23D9FF))
-                                )
-                            ),
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF0E0E12)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher_foreground),
+                            contentDescription = "PulseDSP",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = 1.72f
+                                    scaleY = 1.72f
+                                }
                         )
                     }
 
@@ -191,7 +199,7 @@ fun HomeScreen(
                 }
             }
 
-            item {
+            item(key = "scan_progress", contentType = "scan_progress") {
                 AnimatedVisibility(
                     visible = scanProgress != null,
                     enter = fadeIn() + expandVertically(),
@@ -207,7 +215,7 @@ fun HomeScreen(
             }
 
             if (tracks.isEmpty()) {
-            item {
+            item(key = "empty_library", contentType = "empty") {
                 EmptyLibraryCard(
                     onPickFolder = onOpenFolderPicker,
                     onImportFile = onOpenImportFile
@@ -215,7 +223,7 @@ fun HomeScreen(
             }
         } else {
             // Section: Начать слушать (Lune Music Player / Apple Music style)
-            item {
+            item(key = "quick_start", contentType = "section") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -255,7 +263,11 @@ fun HomeScreen(
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(quickStartTracks, key = { it.id }) { track ->
+                        items(
+                            items = quickStartTracks,
+                            key = { it.id },
+                            contentType = { "track" }
+                        ) { track ->
                             QuickStartTrackCard(
                                 library = library,
                                 track = track,
@@ -266,7 +278,7 @@ fun HomeScreen(
                 }
             }
 
-            item {
+            item(key = "for_you", contentType = "section") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Для вас",
@@ -321,7 +333,7 @@ fun HomeScreen(
                 }
             }
 
-            item {
+            item(key = "recently_added", contentType = "section") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

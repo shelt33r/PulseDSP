@@ -167,6 +167,77 @@ void testLrcParser() {
     pulse_lrc_free(cdoc);
 }
 
+void testDSPPipelineControls() {
+    pulsedsp::DSPPipeline pipe;
+    pipe.setSampleRate(48000.0);
+    assert(std::fabs(pipe.speed() - 1.0f) < 1e-6f);
+
+    constexpr size_t kFrames = 1024;
+    std::vector<float> src(kFrames * 2);
+    for (size_t i = 0; i < kFrames; ++i) {
+        const float v = 0.5f * std::sin(2.0f * static_cast<float>(kPi) * 200.0f * static_cast<float>(i) / 48000.0f);
+        src[i * 2] = v;
+        src[i * 2 + 1] = v;
+    }
+
+    // 1) Bypassed compressor + flat EQ + limiter off -> unity after 64-sample fade-in
+    pipe.setCompressorBypass(true);
+    pipe.setEQBypass(true);
+    pipe.setLimiterEnabled(false);
+    pipe.ringBuffer().write(src.data(), kFrames);
+    std::vector<float> out(kFrames * 2, 0.0f);
+    double consumed = 0.0;
+    const size_t n = pipe.processFull(out.data(), kFrames, consumed);
+    assert(n == kFrames);
+    for (size_t i = 128; i < kFrames * 2; ++i) {
+        assert(std::fabs(out[i] - src[i]) < 1e-5f);
+    }
+
+    // 2) Active compressor with custom params & output gain measurably changes output
+    pipe.setCompressorBypass(false);
+    pipe.setCompressorParams(-28.0f, 8.0f, 2.0f, 40.0f, 1.0f);
+    pipe.setCompressorOutputGainDb(6.0f);
+    pipe.ringBuffer().clear();
+    pipe.resetDSPState();
+    pipe.ringBuffer().write(src.data(), kFrames);
+    std::vector<float> compOut(kFrames * 2, 0.0f);
+    pipe.processFull(compOut.data(), kFrames, consumed);
+    double diffEnergy = 0.0;
+    for (size_t i = 128; i < kFrames * 2; ++i) {
+        const double d = static_cast<double>(compOut[i]) - static_cast<double>(src[i]);
+        diffEnergy += d * d;
+    }
+    assert(diffEnergy > 0.1);
+
+    // 3) Limiter enabled clamps peaks to -0.5 dB even with +12 dB output gain
+    pipe.setLimiterEnabled(true);
+    pipe.setCompressorOutputGainDb(12.0f);
+    pipe.ringBuffer().clear();
+    pipe.resetDSPState();
+    pipe.ringBuffer().write(src.data(), kFrames);
+    pipe.processFull(compOut.data(), kFrames, consumed);
+    for (float v : compOut) {
+        assert(std::fabs(v) <= pulsedsp::PeakLimiter::kCeilingLinear + 1e-5f);
+    }
+
+    // 4) EQ band gain triggers dirty recalculation
+    pipe.setCompressorBypass(true);
+    pipe.setLimiterEnabled(false);
+    pipe.setEQBypass(false);
+    pipe.setEQBandGain(2, 9.0f);
+    pipe.ringBuffer().clear();
+    pipe.resetDSPState();
+    pipe.ringBuffer().write(src.data(), kFrames);
+    std::vector<float> eqOut(kFrames * 2, 0.0f);
+    pipe.processFull(eqOut.data(), kFrames, consumed);
+    double eqDiff = 0.0;
+    for (size_t i = 128; i < kFrames * 2; ++i) {
+        const double d = static_cast<double>(eqOut[i]) - static_cast<double>(src[i]);
+        eqDiff += d * d;
+    }
+    assert(eqDiff > 0.05);
+}
+
 } // namespace
 
 int main() {
@@ -175,6 +246,7 @@ int main() {
     testBiquadEQ();
     testPeakLimiterAndCompressor();
     testLrcParser();
+    testDSPPipelineControls();
     std::printf("All CoreDSP unit tests passed.\n");
     return 0;
 }

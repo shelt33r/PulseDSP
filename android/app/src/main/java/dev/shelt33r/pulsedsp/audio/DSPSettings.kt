@@ -80,8 +80,10 @@ data class DSPSettings(
                 } else {
                     List(10) { 0.0f }
                 }
+                val rawSpeed = obj.optDouble("speed", 1.0).toFloat()
+                val safeSpeed = if (rawSpeed.isFinite()) rawSpeed.coerceIn(0.50f, 2.00f) else 1.0f
                 DSPSettings(
-                    speed = obj.optDouble("speed", 1.0).toFloat().coerceIn(0.50f, 2.00f),
+                    speed = safeSpeed,
                     compressorPreset = preset,
                     compressorBypass = obj.optBoolean("compressorBypass", false),
                     compressorThresholdDb = obj.optDouble("compressorThresholdDb", defaults.thresholdDb.toDouble()).toFloat().coerceIn(-40f, 0f),

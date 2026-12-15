@@ -8,6 +8,8 @@ DSPPipeline::DSPPipeline() noexcept {
     for (auto& g : eqBandGains_) {
         g.store(0.0f, std::memory_order_relaxed);
     }
+    compParamsDirty_.store(true, std::memory_order_relaxed);
+    eqDirty_.store(true, std::memory_order_relaxed);
     resetDSPState();
 }
 
@@ -27,11 +29,17 @@ void DSPPipeline::resetDSPState() noexcept {
     limiter_.reset();
     smoothedOutputGainLin_ = std::pow(10.0f, compressorOutputGainDb_.load(std::memory_order_relaxed) * 0.05f);
     fadeInSamplesRemaining_ = 64;
+    compParamsDirty_.store(true, std::memory_order_release);
+    eqDirty_.store(true, std::memory_order_release);
 }
 
 void DSPPipeline::setSpeed(float speed) noexcept {
-    speed_.store(std::clamp(speed, VarispeedResampler::kMinRate, VarispeedResampler::kMaxRate),
-                 std::memory_order_relaxed);
+    const float safe = std::isfinite(speed) ? speed : 1.0f;
+    float clamped = std::clamp(safe, VarispeedResampler::kMinRate, VarispeedResampler::kMaxRate);
+    if (std::fabs(clamped - 1.0f) < 0.005f) {
+        clamped = 1.0f;
+    }
+    speed_.store(clamped, std::memory_order_relaxed);
 }
 
 void DSPPipeline::setCompressorBypass(bool bypass) noexcept {
@@ -40,7 +48,8 @@ void DSPPipeline::setCompressorBypass(bool bypass) noexcept {
 
 void DSPPipeline::setCompressorPreset(CompressorPreset preset) noexcept {
     compressorPreset_.store(static_cast<int>(preset), std::memory_order_relaxed);
-    compUseCustom_.store(false, std::memory_order_release);
+    compUseCustom_.store(false, std::memory_order_relaxed);
+    compParamsDirty_.store(true, std::memory_order_release);
 }
 
 void DSPPipeline::setCompressorParams(float thresholdDb, float ratio, float attackMs, float releaseMs, float mix) noexcept {
@@ -114,15 +123,16 @@ void DSPPipeline::processBuiltInCompressor(float* interleaved, size_t frames) no
     if (compressorBypass_.load(std::memory_order_relaxed) || frames == 0) {
         return;
     }
-    const auto preset = static_cast<CompressorPreset>(compressorPreset_.load(std::memory_order_relaxed));
-    compressor_.setPreset(preset);
-    if (compUseCustom_.load(std::memory_order_relaxed) &&
-        compParamsDirty_.exchange(false, std::memory_order_acquire)) {
-        compressor_.setThresholdDb(compThresholdDb_.load(std::memory_order_relaxed));
-        compressor_.setRatio(compRatio_.load(std::memory_order_relaxed));
-        compressor_.setAttackMs(compAttackMs_.load(std::memory_order_relaxed));
-        compressor_.setReleaseMs(compReleaseMs_.load(std::memory_order_relaxed));
-        compressor_.setMix(compMix_.load(std::memory_order_relaxed));
+    if (compParamsDirty_.exchange(false, std::memory_order_acquire)) {
+        const auto preset = static_cast<CompressorPreset>(compressorPreset_.load(std::memory_order_relaxed));
+        compressor_.setPreset(preset);
+        if (compUseCustom_.load(std::memory_order_relaxed)) {
+            compressor_.setThresholdDb(compThresholdDb_.load(std::memory_order_relaxed));
+            compressor_.setRatio(compRatio_.load(std::memory_order_relaxed));
+            compressor_.setAttackMs(compAttackMs_.load(std::memory_order_relaxed));
+            compressor_.setReleaseMs(compReleaseMs_.load(std::memory_order_relaxed));
+            compressor_.setMix(compMix_.load(std::memory_order_relaxed));
+        }
     }
     compressor_.process(interleaved, frames);
 }

@@ -66,11 +66,32 @@ fun ArtworkImage(
     library: LibraryManager,
     track: Track?,
     cornerRadius: Dp = 8.dp,
+    thumbnail: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val bmp: Bitmap? = remember(track?.id, track?.artworkFileName) {
-        library.artworkBitmap(track)
+    val artworkName = track?.artworkFileName
+    var bmp by remember(artworkName, thumbnail) {
+        mutableStateOf(
+            if (thumbnail) library.cachedThumbnail(artworkName)
+            else library.cachedArtwork(artworkName)
+        )
     }
+
+    LaunchedEffect(artworkName, thumbnail) {
+        if (artworkName == null) {
+            bmp = null
+            return@LaunchedEffect
+        }
+        if (bmp == null) {
+            bmp = if (thumbnail) {
+                library.loadThumbnail128(artworkName)
+            } else {
+                library.loadFullArtwork(artworkName)
+            }
+        }
+    }
+
+    val imageBitmap = remember(bmp) { bmp?.asImageBitmap() }
 
     Box(
         modifier = modifier
@@ -82,12 +103,12 @@ fun ArtworkImage(
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (bmp != null) {
+        if (imageBitmap != null) {
             Image(
-                bitmap = bmp.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = track?.title,
                 contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.High,
+                filterQuality = FilterQuality.Medium,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -115,7 +136,7 @@ fun StaticBlurredBackdrop(
             onAccentColor(PulseTheme.Accent)
             return@LaunchedEffect
         }
-        val source = library.artworkBitmap(track)
+        val source = library.loadFullArtwork(track.artworkFileName)
         val key = track.artworkFileName ?: track.id
         val res = ArtworkBackdropCache.getOrCreate(key, source)
         backdrop = res
@@ -211,7 +232,7 @@ fun TrackRow(
         Spacer(modifier = Modifier.width(8.dp))
 
         Text(
-            text = Track.formatDuration(track.durationSec),
+            text = track.formattedDuration,
             style = PulseTheme.TechMonoStyle.copy(fontSize = 13.sp),
             color = PulseTheme.SecondaryText
         )

@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -70,10 +73,11 @@ fun TrackCollectionScreen(
     val isPlaying by playback.isPlaying.collectAsState()
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
-    val totalSec = tracks.sumOf { it.durationSec }.toInt()
+    val totalSec = remember(tracks) { tracks.sumOf { it.durationSec }.toInt() }
     val hours = totalSec / 3600
     val mins = (totalSec % 3600) / 60
     val summary = if (hours > 0) "${tracks.size} песен · $hours ч $mins мин" else "${tracks.size} песен · $mins мин"
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     Box(
         modifier = Modifier
@@ -87,11 +91,11 @@ fun TrackCollectionScreen(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 60.dp,
+                top = statusBarTop + 60.dp,
                 bottom = bottomContentPadding
             )
         ) {
-            item {
+            item(key = "collection_hero", contentType = "hero") {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -101,6 +105,7 @@ fun TrackCollectionScreen(
                         library = library,
                         track = tracks.firstOrNull(),
                         cornerRadius = 14.dp,
+                        thumbnail = false,
                         modifier = Modifier
                             .size(190.dp)
                             .shadow(18.dp, RoundedCornerShape(14.dp))
@@ -161,7 +166,11 @@ fun TrackCollectionScreen(
                 }
             }
 
-            items(tracks, key = { it.id }) { track ->
+            items(
+                items = tracks,
+                key = { it.id },
+                contentType = { "track" }
+            ) { track ->
                 TrackRow(
                     library = library,
                     track = track,
@@ -183,7 +192,7 @@ fun TrackCollectionScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(start = 16.dp, end = 16.dp, top = statusBarTop + 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(

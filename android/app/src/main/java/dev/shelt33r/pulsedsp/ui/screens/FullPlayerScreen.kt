@@ -88,6 +88,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -129,7 +130,7 @@ import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.components.StaticBlurredBackdrop
 import dev.shelt33r.pulsedsp.ui.theme.DSPKnobIcon
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -184,10 +185,7 @@ fun FullPlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .padding(top = 8.dp)
             .offset { IntOffset(0, playerDragOffsetY.value.roundToInt()) }
-            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             .background(Color(0xFF101014))
     ) {
         StaticBlurredBackdrop(
@@ -199,6 +197,7 @@ fun FullPlayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
             // Top bar with mode-aware vertical swipe-down gesture & 40dp close button
@@ -446,6 +445,7 @@ private fun ArtworkModeContent(
             library = library,
             track = track,
             cornerRadius = 16.dp,
+            thumbnail = false,
             modifier = Modifier
                 .widthIn(max = 340.dp)
                 .fillMaxWidth()
@@ -686,12 +686,11 @@ private fun createLyricsNestedScrollConnection(
 }
 
 /**
- * 60–120 FPS Apple Music-style synced lyrics view:
- * - Spring physics (dampingRatio = 0.82f, stiffness = 320f) with left-aligned TransformOrigin(0f, 0.5f)
- * - No Modifier.blur() on list items; uses Offscreen vertical gradient fade mask
- * - Binary search polling at 100 ms strictly while RESUMED & visible, updating only when index changes
- * - Pauses auto-scroll for 2.5 s when the user manually scrolls
- * - NestedScrollConnection closes ONLY lyrics (back to artwork) when swiped down from the top
+ * 120 FPS Apple Music-style centered synced lyrics view:
+ * - Zero JNI polling per frame: tracks position via `withFrameNanos` from `PlaybackAnchor`
+ * - Strictly centered (`TextAlign.Center`, `Alignment.CenterHorizontally`, `TransformOrigin(0.5f, 0.5f)`)
+ * - Scale & alpha animated inside `graphicsLayer` without triggering text relayout/recomposition
+ * - Auto-centers active line via `animateScrollToItem` using half-viewport offset
  */
 @Composable
 private fun SyncedLyricsList(
@@ -705,6 +704,10 @@ private fun SyncedLyricsList(
     val listState = rememberLazyListState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val anchor by playback.playbackAnchor.collectAsState()
+    val density = LocalDensity.current
+    val defaultItemHeightPx = with(density) { 52.dp.roundToPx() }
+
     val nestedConn = remember(listState, lyricsDismissThresholdPx) {
         createLyricsNestedScrollConnection(
             isAtTop = { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 },
@@ -727,113 +730,133 @@ private fun SyncedLyricsList(
         }
     }
 
-    // Binary search polling at 100 ms ONLY while Activity is RESUMED and Lyrics tab is visible
-    LaunchedEffect(lifecycleOwner, trackId, lines) {
+    // 120 FPS frame-synced position extrapolation (strictly stopped when paused or in background)
+    LaunchedEffect(lifecycleOwner, anchor, lines) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                val posMs = playback.currentPositionMs()
-                val nextIndex = findActiveLyricIndexBinary(lines, posMs)
-                if (nextIndex != activeLineIndex) {
-                    activeLineIndex = nextIndex
-                }
-                delay(100L)
+            val initialIdx = findActiveLyricIndexBinary(lines, anchor.positionMs)
+            if (initialIdx != activeLineIndex) {
+                activeLineIndex = initialIdx
             }
-        }
-    }
+            if (!anchor.isPlaying) return@repeatOnLifecycle
 
-    // Smooth auto-scroll to upper third / center when activeLineIndex changes
-    LaunchedEffect(activeLineIndex) {
-        if (activeLineIndex < 0 || activeLineIndex >= lines.size) return@LaunchedEffect
-        val now = System.currentTimeMillis()
-        if (now < userScrollPauseUntilMs || listState.isScrollInProgress) return@LaunchedEffect
-
-        val layoutInfo = listState.layoutInfo
-        val viewportHeight = layoutInfo.viewportSize.height
-        val targetY = (viewportHeight * 0.30f).roundToInt()
-        val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeLineIndex }
-
-        if (visibleItem != null) {
-            val delta = (visibleItem.offset - targetY).toFloat()
-            if (abs(delta) > 8f) {
-                listState.animateScrollBy(
-                    value = delta,
-                    animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
-                )
-            }
-        } else {
-            listState.animateScrollToItem(index = activeLineIndex, scrollOffset = -targetY)
-        }
-    }
-
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(nestedConn)
-            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.00f to Color.Transparent,
-                        0.09f to Color.Black,
-                        0.88f to Color.Black,
-                        1.00f to Color.Transparent
-                    ),
-                    blendMode = BlendMode.DstIn
-                )
-            },
-        contentPadding = PaddingValues(top = 64.dp, bottom = 140.dp, start = 24.dp, end = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
-    ) {
-        itemsIndexed(lines, key = { idx, item -> "${idx}_${item.id}" }) { index, line ->
-            val isActive = index == activeLineIndex
-            val distance = if (activeLineIndex >= 0) abs(index - activeLineIndex) else 2
-            val targetScale = if (isActive) 1.0f else 0.93f
-            val targetAlpha = when {
-                isActive -> 1.0f
-                distance == 1 -> 0.45f
-                else -> 0.25f
-            }
-
-            val animScale by animateFloatAsState(
-                targetValue = targetScale,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
-                label = "lyricScale"
-            )
-            val animAlpha by animateFloatAsState(
-                targetValue = targetAlpha,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
-                label = "lyricAlpha"
-            )
-
-            Text(
-                text = line.text.ifBlank { "•••" },
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                textAlign = TextAlign.Start,
-                lineHeight = 31.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        scaleX = animScale
-                        scaleY = animScale
-                        alpha = animAlpha
-                        transformOrigin = TransformOrigin(0f, 0.5f)
+            while (isActive) {
+                withFrameNanos { nowNs ->
+                    val elapsedMs = ((nowNs - anchor.anchorNanos).coerceAtLeast(0L) / 1_000_000.0) * anchor.playbackRate
+                    val posMs = anchor.positionMs + elapsedMs.toLong()
+                    val nextIndex = findActiveLyricIndexBinary(lines, posMs)
+                    if (nextIndex != activeLineIndex) {
+                        activeLineIndex = nextIndex
                     }
-                    .clickable {
+                }
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val viewportHeightPx = constraints.maxHeight
+        val verticalPad = (maxHeight * 0.42f).coerceAtLeast(120.dp)
+
+        // Smooth auto-scroll centering active line in the middle of the viewport
+        LaunchedEffect(activeLineIndex, viewportHeightPx) {
+            if (activeLineIndex < 0 || activeLineIndex >= lines.size || viewportHeightPx <= 0) return@LaunchedEffect
+            val now = System.currentTimeMillis()
+            if (now < userScrollPauseUntilMs || listState.isScrollInProgress) return@LaunchedEffect
+
+            val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeLineIndex }
+            val itemHeight = visibleItem?.size ?: defaultItemHeightPx
+            val centerOffset = -((viewportHeightPx - itemHeight) / 2).coerceAtLeast(0)
+            listState.animateScrollToItem(index = activeLineIndex, scrollOffset = centerOffset)
+        }
+
+        LazyColumn(
+            state = listState,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(nestedConn)
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.10f to Color.Black,
+                            0.88f to Color.Black,
+                            1.00f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                },
+            contentPadding = PaddingValues(top = verticalPad, bottom = verticalPad, start = 24.dp, end = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
+        ) {
+            itemsIndexed(
+                items = lines,
+                key = { index, line -> "${index}_${line.timeMs ?: -1L}" },
+                contentType = { _, _ -> "lyric_line" }
+            ) { index, line ->
+                val isActive = index == activeLineIndex
+                val distance = if (activeLineIndex >= 0) abs(index - activeLineIndex) else 2
+                CenteredLyricLine(
+                    line = line,
+                    isActive = isActive,
+                    distance = distance,
+                    onClick = {
                         line.timeSeconds?.let { sec ->
                             userScrollPauseUntilMs = 0L
                             playback.seekToSeconds(sec)
-                            scope.launch {
-                                activeLineIndex = index
-                            }
+                            activeLineIndex = index
                         }
                     }
-            )
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun CenteredLyricLine(
+    line: LyricLine,
+    isActive: Boolean,
+    distance: Int,
+    onClick: () -> Unit
+) {
+    val targetScale = if (isActive) 1.0f else 0.90f
+    val targetAlpha = when {
+        isActive -> 1.0f
+        distance == 1 -> 0.45f
+        else -> 0.24f
+    }
+
+    val animScaleState = animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+        label = "lyricScale"
+    )
+    val animAlphaState = animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+        label = "lyricAlpha"
+    )
+
+    Text(
+        text = line.text.ifBlank { "•••" },
+        fontSize = 25.sp,
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+        textAlign = TextAlign.Center,
+        lineHeight = 31.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val s = animScaleState.value
+                scaleX = s
+                scaleY = s
+                alpha = animAlphaState.value
+                transformOrigin = TransformOrigin(0.5f, 0.5f)
+            }
+            .clickable(onClick = onClick)
+    )
 }
 
 private fun findActiveLyricIndexBinary(lines: List<LyricLine>, currentMs: Long): Int {

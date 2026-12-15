@@ -98,6 +98,9 @@ interface TrackDao {
     @Query("DELETE FROM tracks WHERE id NOT IN (:activeIds)")
     suspend fun deleteNotIn(activeIds: List<String>)
 
+    @Query("DELETE FROM tracks WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
+
     @Query("DELETE FROM tracks")
     suspend fun deleteAll()
 

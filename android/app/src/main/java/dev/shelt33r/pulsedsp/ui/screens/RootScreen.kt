@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -128,14 +130,15 @@ fun RootScreen(
         }
     }
 
-    val bottomContentPadding = if (currentTrack != null) 168.dp else 104.dp
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomContentPadding = navBarBottom + if (currentTrack != null) 128.dp else 72.dp
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(PulseTheme.Background)
     ) {
-      Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+      Box(modifier = Modifier.fillMaxSize()) {
         // Main Tab / Collection Content
         if (selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE) {
             val collectionTitle = if (activeCollection == LibraryCollection.ON_DEVICE) "На этом устройстве" else "Избранное"
@@ -198,8 +201,8 @@ fun RootScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             currentTrack?.let { track ->
                 val totalDur = maxOf(0.1, if (duration > 0.0) duration else track.durationSec)
@@ -288,29 +291,31 @@ private fun MiniPlayerCapsule(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(14.dp, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
+            .height(54.dp)
+            .shadow(14.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(Color(0xE61B1B1F))
-            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ArtworkImage(
                 library = library,
                 track = track,
-                cornerRadius = 8.dp,
-                modifier = Modifier.size(42.dp)
+                cornerRadius = 7.dp,
+                modifier = Modifier.size(36.dp)
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    fontSize = 15.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     maxLines = 1,
@@ -318,26 +323,26 @@ private fun MiniPlayerCapsule(
                 )
                 Text(
                     text = track.artist,
-                    fontSize = 13.sp,
+                    fontSize = 11.5.sp,
                     color = PulseTheme.SecondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) "Пауза" else "Играть",
                     tint = Color.White,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.FastForward,
                     contentDescription = "Вперёд",
                     tint = Color.White,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -345,13 +350,13 @@ private fun MiniPlayerCapsule(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.5.dp)
+                .height(2.dp)
                 .background(Color.White.copy(alpha = 0.12f))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(progress.coerceAtLeast(0.01f))
-                    .height(2.5.dp)
+                    .height(2.dp)
                     .background(PulseTheme.Accent)
             )
         }
@@ -366,12 +371,14 @@ private fun CapsuleTabBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(54.dp)
             .shadow(14.dp, CircleShape)
             .clip(CircleShape)
             .background(Color(0xEB1A1A1E))
             .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-            .padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         AppTab.entries.forEach { tab ->
             val selected = selectedTab == tab
@@ -381,19 +388,19 @@ private fun CapsuleTabBar(
                     .clip(CircleShape)
                     .background(if (selected) PulseTheme.Accent.copy(alpha = 0.18f) else Color.Transparent)
                     .clickable { onSelectTab(tab) }
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Icon(
                     imageVector = tab.icon,
                     contentDescription = tab.title,
                     tint = if (selected) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
                 Text(
                     text = tab.title,
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                     color = if (selected) PulseTheme.Accent else Color.White.copy(alpha = 0.75f)
                 )

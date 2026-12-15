@@ -39,10 +39,11 @@ class PulseDSPApplication : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 playbackController.setAppInBackground(false)
-                libraryManager.rescan()
+                libraryManager.checkForChangesSilently()
             }
 
             override fun onStop(owner: LifecycleOwner) {
+                libraryManager.pauseScanningForBackground()
                 playbackController.setAppInBackground(true)
             }
         })

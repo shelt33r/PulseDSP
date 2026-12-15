@@ -68,7 +68,7 @@ fun DSPSheet(
     val diag by playback.diagnostics.collectAsState()
 
     var showEQDetails by remember { mutableStateOf(false) }
-    var showCompDetails by remember { mutableStateOf(false) }
+    var showCompDetails by remember { mutableStateOf(true) }
     var presetMenuExpanded by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -215,6 +215,7 @@ fun DSPSheet(
                                         playback.updateDspSettings {
                                             it.copy(
                                                 compressorPreset = preset,
+                                                compressorBypass = false,
                                                 compressorThresholdDb = defaults.thresholdDb,
                                                 compressorRatio = defaults.ratio,
                                                 compressorAttackMs = defaults.attackMs,
@@ -270,7 +271,12 @@ fun DSPSheet(
                         value = dsp.compressorOutputDb,
                         onValueChange = { raw ->
                             val snapped = (raw * 2f).roundToInt() / 2f
-                            playback.updateDspSettings { it.copy(compressorOutputDb = snapped.coerceIn(-18f, 12f)) }
+                            playback.updateDspSettings {
+                                it.copy(
+                                    compressorBypass = false,
+                                    compressorOutputDb = snapped.coerceIn(-18f, 12f)
+                                )
+                            }
                         },
                         valueRange = -18.0f..12.0f,
                         colors = SliderDefaults.colors(
@@ -317,7 +323,12 @@ fun DSPSheet(
                             range = -40f..0f
                         ) { raw ->
                             val snapped = (raw * 2f).roundToInt() / 2f
-                            playback.updateDspSettings { it.copy(compressorThresholdDb = snapped.coerceIn(-40f, 0f)) }
+                            playback.updateDspSettings {
+                                it.copy(
+                                    compressorBypass = false,
+                                    compressorThresholdDb = snapped.coerceIn(-40f, 0f)
+                                )
+                            }
                         }
 
                         CompParamSlider(
@@ -327,7 +338,12 @@ fun DSPSheet(
                             range = 1f..20f
                         ) { raw ->
                             val snapped = (raw * 2f).roundToInt() / 2f
-                            playback.updateDspSettings { it.copy(compressorRatio = snapped.coerceIn(1f, 20f)) }
+                            playback.updateDspSettings {
+                                it.copy(
+                                    compressorBypass = false,
+                                    compressorRatio = snapped.coerceIn(1f, 20f)
+                                )
+                            }
                         }
 
                         CompParamSlider(
@@ -336,7 +352,12 @@ fun DSPSheet(
                             value = dsp.compressorAttackMs,
                             range = 1f..100f
                         ) { raw ->
-                            playback.updateDspSettings { it.copy(compressorAttackMs = raw.roundToInt().toFloat().coerceIn(1f, 100f)) }
+                            playback.updateDspSettings {
+                                it.copy(
+                                    compressorBypass = false,
+                                    compressorAttackMs = raw.roundToInt().toFloat().coerceIn(1f, 100f)
+                                )
+                            }
                         }
 
                         CompParamSlider(
@@ -346,7 +367,12 @@ fun DSPSheet(
                             range = 10f..500f
                         ) { raw ->
                             val snapped = ((raw / 5f).roundToInt() * 5f).coerceIn(10f, 500f)
-                            playback.updateDspSettings { it.copy(compressorReleaseMs = snapped) }
+                            playback.updateDspSettings {
+                                it.copy(
+                                    compressorBypass = false,
+                                    compressorReleaseMs = snapped
+                                )
+                            }
                         }
 
                         CompParamSlider(
@@ -356,7 +382,12 @@ fun DSPSheet(
                             range = 0f..100f
                         ) { raw ->
                             val pct = raw.roundToInt().coerceIn(0, 100)
-                            playback.updateDspSettings { it.copy(compressorMix = pct / 100f) }
+                            playback.updateDspSettings {
+                                it.copy(
+                                    compressorBypass = false,
+                                    compressorMix = pct / 100f
+                                )
+                            }
                         }
                     }
                 }
@@ -436,17 +467,17 @@ fun DSPSheet(
                             }
                             EqPresetChip("Bass+") {
                                 playback.updateDspSettings {
-                                    it.copy(eqBands = listOf(5f, 4f, 2.5f, 1f, 0f, 0f, 0f, 0f, 0f, 0f))
+                                    it.copy(eqBypass = false, eqBands = listOf(5f, 4f, 2.5f, 1f, 0f, 0f, 0f, 0f, 0f, 0f))
                                 }
                             }
                             EqPresetChip("Vocal") {
                                 playback.updateDspSettings {
-                                    it.copy(eqBands = listOf(-2f, -1f, 0f, 1.5f, 3f, 3.5f, 2f, 0.5f, 0f, 0f))
+                                    it.copy(eqBypass = false, eqBands = listOf(-2f, -1f, 0f, 1.5f, 3f, 3.5f, 2f, 0.5f, 0f, 0f))
                                 }
                             }
                             EqPresetChip("Club") {
                                 playback.updateDspSettings {
-                                    it.copy(eqBands = listOf(4f, 3f, 1f, 0f, -1f, 0f, 1.5f, 2.5f, 3f, 2f))
+                                    it.copy(eqBypass = false, eqBands = listOf(4f, 3f, 1f, 0f, -1f, 0f, 1.5f, 2.5f, 3f, 2f))
                                 }
                             }
                         }
@@ -469,7 +500,7 @@ fun DSPSheet(
                                         val nextBands = dsp.eqBands.toMutableList().apply {
                                             this[idx] = snapped.coerceIn(-12f, 12f)
                                         }
-                                        playback.updateDspSettings { it.copy(eqBands = nextBands) }
+                                        playback.updateDspSettings { it.copy(eqBypass = false, eqBands = nextBands) }
                                     },
                                     valueRange = -12f..12f,
                                     colors = SliderDefaults.colors(

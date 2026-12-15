@@ -48,8 +48,9 @@ void MediaCodecDecoder::resetResampler() {
 }
 
 void MediaCodecDecoder::setTargetSampleRate(double targetSampleRate) {
-    if (targetSampleRate > 8000.0) {
+    if (targetSampleRate > 8000.0 && std::fabs(targetSampleRate - targetSampleRate_) > 1.0) {
         targetSampleRate_ = targetSampleRate;
+        resetResampler();
     }
 }
 
@@ -399,7 +400,12 @@ size_t MediaCodecDecoder::decodeChunk(float* outInterleavedStereo, size_t maxOut
             if (fmt) {
                 int32_t sr = sourceSampleRate_;
                 if (AMediaFormat_getInt32(fmt, AMEDIAFORMAT_KEY_SAMPLE_RATE, &sr) && sr > 0) {
-                    sourceSampleRate_ = sr;
+                    if (sr != sourceSampleRate_) {
+                        sourceSampleRate_ = sr;
+                        srcStereo_.clear();
+                        srcReadPos_ = 0;
+                        resetResampler();
+                    }
                 }
                 int32_t ch = channelCount_;
                 if (AMediaFormat_getInt32(fmt, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &ch) && ch > 0) {
