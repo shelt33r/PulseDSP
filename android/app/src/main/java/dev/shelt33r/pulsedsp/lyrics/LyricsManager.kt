@@ -2,6 +2,7 @@ package dev.shelt33r.pulsedsp.lyrics
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import androidx.documentfile.provider.DocumentFile
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.EmbeddedTagReader
@@ -77,13 +78,13 @@ class LyricsManager(
         }
         _state.value = LyricsState.Loading
         val lrclibOn = uiPreferences.lyricsOnlineLrclib.value
-        val ovhOn = uiPreferences.lyricsOnlineOvh.value
-        val anyOnlineEnabled = lrclibOn || ovhOn
+        val kugouOn = uiPreferences.lyricsOnlineKugou.value
+        val anyOnlineEnabled = lrclibOn || kugouOn
         val allowNetwork = anyOnlineEnabled && (isForeground || forceNetworkRetry)
 
         activeJob = scope.launch {
             val resolved = withContext(Dispatchers.IO) {
-                resolveLyrics(track, forceNetworkRetry, allowNetwork, lrclibOn, ovhOn)
+                resolveLyrics(track, forceNetworkRetry, allowNetwork, lrclibOn, kugouOn)
             }
             if (currentTrackId == track.id) {
                 if (resolved is LyricsState.NotFound && anyOnlineEnabled && !allowNetwork) {
@@ -101,7 +102,7 @@ class LyricsManager(
         forceNetworkRetry: Boolean,
         allowNetwork: Boolean,
         useLrclib: Boolean,
-        useLyricsOvh: Boolean
+        useKugou: Boolean
     ): LyricsState {
         // Step 1: Fast local priority (pre-indexed SAF .lrc/.txt -> file:// sibling -> local cache -> embedded tags)
         track.lrcUriString?.let { lrcUriStr ->
@@ -188,12 +189,18 @@ class LyricsManager(
             }
         }
 
-        // Step 3: Lyrics.ovh fallback (opt-in)
-        if (useLyricsOvh) {
-            val ovhPlain = fetchFromLyricsOvh(track)
-            if (!ovhPlain.isNullOrBlank()) {
-                saveSiblingOrCache(track, "txt", ovhPlain)
-                return LyricsState.Plain(ovhPlain)
+        // Step 3: KuGou fallback (opt-in)
+        if (useKugou) {
+            val kugouRaw = fetchFromKuGou(track)
+            if (!kugouRaw.isNullOrBlank()) {
+                val parsed = parseLrcWithCoreDSP(kugouRaw)
+                return if (parsed.any { it.timeMs != null }) {
+                    saveSiblingOrCache(track, "lrc", kugouRaw)
+                    LyricsState.Synced(parsed)
+                } else {
+                    saveSiblingOrCache(track, "txt", kugouRaw)
+                    LyricsState.Plain(kugouRaw)
+                }
             }
         }
 
@@ -438,25 +445,50 @@ class LyricsManager(
         return null
     }
 
-    // --- Lyrics.ovh Fallback ---
+    // --- KuGou Fallback ---
 
-    private fun fetchFromLyricsOvh(track: Track): String? {
-        if (isUnknownArtist(track.artist)) return null
-        val cleanArtist = track.artist.trim()
-        val cleanTitle = track.title.trim()
-        if (cleanTitle.isEmpty()) return null
+    private fun fetchFromKuGou(track: Track): String? {
+        val artistQuery = if (isUnknownArtist(track.artist)) "" else track.artist.trim()
+        val titleQuery = track.title.trim()
+        val keyword = if (artistQuery.isEmpty()) titleQuery else "$artistQuery $titleQuery"
+        if (keyword.isBlank()) return null
 
-        val encArtist = Uri.encode(cleanArtist)
-        val encTitle = Uri.encode(cleanTitle)
-        val url = "https://api.lyrics.ovh/v1/$encArtist/$encTitle"
-        val jsonStr = httpGet(url, "PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)") ?: return null
+        val ua = "PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)"
+        val durMs = (track.durationSec * 1000.0).roundToInt()
+        val durParam = if (durMs > 1000) "&duration=$durMs" else ""
+        val searchUrl = "https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=${URLEncoder.encode(keyword, "UTF-8")}$durParam"
+        val searchJson = httpGet(searchUrl, ua) ?: return null
+
+        val candidate = try {
+            val root = JSONObject(searchJson)
+            val candidates = root.optJSONArray("candidates") ?: return null
+            var found: Pair<String, String>? = null
+            for (i in 0 until candidates.length()) {
+                val item = candidates.optJSONObject(i) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() && it != "null" }
+                    ?: item.optLong("id", 0L).takeIf { it > 0L }?.toString()
+                val key = item.optString("accesskey").takeIf { it.isNotBlank() && it != "null" }
+                if (id != null && key != null) {
+                    found = id to key
+                    break
+                }
+            }
+            found
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+
+        val dlUrl = "https://lyrics.kugou.com/download?ver=1&client=pc&id=${URLEncoder.encode(candidate.first, "UTF-8")}&accesskey=${URLEncoder.encode(candidate.second, "UTF-8")}&fmt=lrc&charset=utf8"
+        val dlJson = httpGet(dlUrl, ua) ?: return null
 
         return try {
-            val raw = JSONObject(jsonStr).optString("lyrics")
-            if (raw.isBlank() || raw == "null") {
+            val b64 = JSONObject(dlJson).optString("content")
+            if (b64.isBlank() || b64 == "null") {
                 null
             } else {
-                raw.replace("\r\n", "\n")
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                String(bytes, Charsets.UTF_8)
+                    .replace("\r\n", "\n")
                     .replace("\r", "\n")
                     .trim()
                     .takeIf { it.isNotEmpty() }

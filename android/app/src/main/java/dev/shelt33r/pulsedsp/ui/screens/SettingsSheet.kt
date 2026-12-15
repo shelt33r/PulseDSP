@@ -109,7 +109,7 @@ fun SettingsSheet(
     val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
     val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
-    val lyricsOnlineOvh by uiPreferences.lyricsOnlineOvh.collectAsState()
+    val lyricsOnlineKugou by uiPreferences.lyricsOnlineKugou.collectAsState()
     val s = LocalStrings.current
 
     var appearanceExpanded by rememberSaveable { mutableStateOf(true) }
@@ -467,7 +467,7 @@ fun SettingsSheet(
             // 4. Online Lyrics Search (opt-in, off by default)
             val onlineLyricsSummary = buildList {
                 if (lyricsOnlineLrclib) add("LRCLIB")
-                if (lyricsOnlineOvh) add("Lyrics.ovh")
+                if (lyricsOnlineKugou) add("KuGou")
             }.joinToString(" · ").ifEmpty { s.settingsOnlineLyricsOffSummary }
 
             ExpandableSettingsSection(
@@ -490,11 +490,11 @@ fun SettingsSheet(
                 )
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
                 KeepScreenOnRow(
-                    title = s.lyricsSourceOvh,
-                    subtitle = s.lyricsSourceOvhSub,
-                    checked = lyricsOnlineOvh,
+                    title = s.lyricsSourceKugou,
+                    subtitle = s.lyricsSourceKugouSub,
+                    checked = lyricsOnlineKugou,
                     onCheckedChange = { enabled ->
-                        uiPreferences.setLyricsOnlineOvh(enabled)
+                        uiPreferences.setLyricsOnlineKugou(enabled)
                         if (enabled) {
                             lyricsManager.clearNotFoundCacheAndReload(playback.currentTrack.value)
                         }

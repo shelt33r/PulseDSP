@@ -102,7 +102,7 @@ enum PulseSettingsKeys {
     static let keepScreenOnPlayer = "keep_screen_on_player"
     static let keepScreenOnLyrics = "keep_screen_on_lyrics"
     static let lyricsOnlineLrclibEnabled = "lyrics_online_lrclib_enabled"
-    static let lyricsOnlineOvhEnabled = "lyrics_online_ovh_enabled"
+    static let lyricsOnlineKugouEnabled = "lyrics_online_kugou_enabled"
 }
 
 struct PulseStrings: Sendable {
@@ -173,6 +173,7 @@ struct PulseStrings: Sendable {
     var showAll: String { isEnglish ? "See All" : "Показать все" }
 
     // Library & Folders
+    var searchTitle: String { isEnglish ? "Search" : "Поиск" }
     var searchPlaceholder: String {
         isEnglish ? "Search tracks, artists, albums" : "Поиск по трекам, артистам, альбомам"
     }
@@ -277,11 +278,11 @@ struct PulseStrings: Sendable {
             ? "Synced (.lrc) and plain lyrics, saved locally"
             : "Синхронизированные (.lrc) и обычные тексты с кэшированием"
     }
-    var lyricsSourceOvh: String { "Lyrics.ovh (api.lyrics.ovh)" }
-    var lyricsSourceOvhSub: String {
+    var lyricsSourceKugou: String { "KuGou (lyrics.kugou.com)" }
+    var lyricsSourceKugouSub: String {
         isEnglish
-            ? "Fallback plain lyrics lookup by artist and title"
-            : "Резервный поиск обычного текста по артисту и названию"
+            ? "Fallback synced (.lrc) lyrics lookup"
+            : "Резервный поиск синхронизированных (.lrc) текстов"
     }
     var onlineLyricsDisabledHint: String {
         isEnglish

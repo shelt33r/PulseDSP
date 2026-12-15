@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -424,7 +425,8 @@ fun PulseMainTopBar(
     onRescan: () -> Unit,
     onOpenFolderPicker: () -> Unit,
     onOpenImportFile: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val s = LocalStrings.current
@@ -504,8 +506,14 @@ fun PulseMainTopBar(
                 }
             }
 
-            IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.Settings, contentDescription = s.tabSettings, tint = PulseTheme.Accent)
+            if (onOpenSearch != null) {
+                IconButton(onClick = onOpenSearch, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Search, contentDescription = s.searchTitle, tint = PulseTheme.Accent)
+                }
+            } else if (onOpenSettings != null) {
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Settings, contentDescription = s.tabSettings, tint = PulseTheme.Accent)
+                }
             }
         }
         HorizontalDivider(color = PulseTheme.DividerColor)

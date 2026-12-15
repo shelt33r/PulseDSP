@@ -69,7 +69,7 @@ fun HomeScreen(
     playback: PlaybackController,
     customHomeTitle: String,
     bottomContentPadding: androidx.compose.ui.unit.Dp,
-    onOpenSettings: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenFolderPicker: () -> Unit,
     onOpenImportFile: () -> Unit,
     onOpenAllTracks: () -> Unit,
@@ -122,7 +122,7 @@ fun HomeScreen(
                 onRescan = { library.rescan() },
                 onOpenFolderPicker = onOpenFolderPicker,
                 onOpenImportFile = onOpenImportFile,
-                onOpenSettings = onOpenSettings
+                onOpenSearch = onOpenSearch
             )
 
             LazyColumn(

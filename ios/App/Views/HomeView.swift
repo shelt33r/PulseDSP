@@ -1,8 +1,8 @@
 import SwiftUI
 
-private struct HomePlaylistDestination: Hashable {
-    let title: String
-    let tracks: [Track]
+private enum HomeRoute: Hashable {
+    case playlist(title: String, tracks: [Track])
+    case search
 }
 
 struct HomeView: View {
@@ -23,7 +23,7 @@ struct HomeView: View {
     @State private var quickStartTracks: [Track] = []
     @State private var randomMix1: [Track] = []
     @State private var randomMix2: [Track] = []
-    @State private var navigationPath: [HomePlaylistDestination] = []
+    @State private var navigationPath: [HomeRoute] = []
 
     private let twoColumns = [
         GridItem(.flexible(), spacing: 14),
@@ -81,7 +81,7 @@ struct HomeView: View {
                         onRescan: { library.rescan() },
                         onOpenFolderPicker: onOpenFolderPicker,
                         onOpenImportFiles: onOpenImport,
-                        onOpenSettings: onOpenSettings
+                        onOpenSearch: { navigationPath.append(.search) }
                     )
 
                     ScrollView {
@@ -126,14 +126,22 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationDestination(for: HomePlaylistDestination.self) { dest in
-                OnThisDeviceView(
-                    title: dest.title,
-                    tracks: dest.tracks,
-                    showSortPicker: false,
-                    onOpenLrcEditor: onOpenLrcEditor,
-                    onOpenDSP: onOpenDSP
-                )
+            .navigationDestination(for: HomeRoute.self) { route in
+                switch route {
+                case .playlist(let title, let tracks):
+                    OnThisDeviceView(
+                        title: title,
+                        tracks: tracks,
+                        showSortPicker: false,
+                        onOpenLrcEditor: onOpenLrcEditor,
+                        onOpenDSP: onOpenDSP
+                    )
+                case .search:
+                    HomeSearchView(
+                        onOpenLrcEditor: onOpenLrcEditor,
+                        onOpenDSP: onOpenDSP
+                    )
+                }
             }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -202,7 +210,7 @@ struct HomeView: View {
                     subtitle: strings.yourDaysSub(library.totalPlayCount),
                     tracks: dailyTracks
                 ) {
-                    navigationPath.append(HomePlaylistDestination(title: strings.yourDays, tracks: dailyTracks))
+                    navigationPath.append(.playlist(title: strings.yourDays, tracks: dailyTracks))
                 }
 
                 if let mix = topArtist {
@@ -213,7 +221,7 @@ struct HomeView: View {
                         subtitle: strings.mixArtistSub(mix.artist, mix.totalPlays),
                         tracks: mix.tracks
                     ) {
-                        navigationPath.append(HomePlaylistDestination(title: openTitle, tracks: mix.tracks))
+                        navigationPath.append(.playlist(title: openTitle, tracks: mix.tracks))
                     }
                 } else {
                     let fallback = library.randomMixTracks(maxTracks: 15)
@@ -223,7 +231,7 @@ struct HomeView: View {
                         subtitle: strings.discoveryMixSub(fallback.count),
                         tracks: fallback
                     ) {
-                        navigationPath.append(HomePlaylistDestination(title: openTitle, tracks: fallback))
+                        navigationPath.append(.playlist(title: openTitle, tracks: fallback))
                     }
                 }
 
@@ -233,7 +241,7 @@ struct HomeView: View {
                     subtitle: strings.discoveryMixSub(mix1.count),
                     tracks: mix1
                 ) {
-                    navigationPath.append(HomePlaylistDestination(title: title1, tracks: mix1))
+                    navigationPath.append(.playlist(title: title1, tracks: mix1))
                 }
 
                 let title2 = strings.freshMix.replacingOccurrences(of: "\n", with: " ")
@@ -242,7 +250,7 @@ struct HomeView: View {
                     subtitle: strings.freshMixSub(mix2.count),
                     tracks: mix2
                 ) {
-                    navigationPath.append(HomePlaylistDestination(title: title2, tracks: mix2))
+                    navigationPath.append(.playlist(title: title2, tracks: mix2))
                 }
             }
         }
@@ -259,7 +267,7 @@ struct HomeView: View {
                     ForEach(artists) { artistMix in
                         TopArtistCircleCard(artistMix: artistMix) {
                             navigationPath.append(
-                                HomePlaylistDestination(
+                                .playlist(
                                     title: artistMix.artist,
                                     tracks: artistMix.tracks
                                 )
@@ -512,5 +520,125 @@ private struct EmptyLibraryCard: View {
         .padding(24)
         .frame(maxWidth: .infinity)
         .pulseCardStyle(oled: oledModeEnabled, cornerRadius: 18)
+    }
+}
+
+private struct HomeSearchView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var library: LibraryManager
+    @EnvironmentObject private var playback: PlaybackController
+
+    @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+
+    let onOpenLrcEditor: (Track) -> Void
+    let onOpenDSP: () -> Void
+
+    @State private var query: String = ""
+    @FocusState private var isFocused: Bool
+
+    private var strings: PulseStrings {
+        PulseStrings(languageCode)
+    }
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var filteredTracks: [Track] {
+        guard !trimmedQuery.isEmpty else { return library.tracks }
+        return library.tracks.filter {
+            $0.title.localizedCaseInsensitiveContains(trimmedQuery) ||
+            $0.artist.localizedCaseInsensitiveContains(trimmedQuery) ||
+            $0.album.localizedCaseInsensitiveContains(trimmedQuery) ||
+            $0.fileName.localizedCaseInsensitiveContains(trimmedQuery)
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            PulseTheme.background(oled: oledModeEnabled)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Circle()
+                            .fill(Color.white.opacity(0.12))
+                            .frame(width: 36, height: 36)
+                            .overlay(
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(.white)
+                            )
+                    }
+
+                    Text(strings.searchTitle)
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundColor(.white)
+
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(PulseTheme.secondaryText)
+                    TextField(strings.searchPlaceholder, text: $query)
+                        .foregroundColor(.white)
+                        .autocorrectionDisabled()
+                        .focused($isFocused)
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(PulseTheme.secondaryText)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .pulseCardStyle(oled: oledModeEnabled, cornerRadius: 12)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        if !trimmedQuery.isEmpty {
+                            HStack {
+                                Text(strings.foundCount(filteredTracks.count))
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(PulseTheme.secondaryText)
+                                Spacer()
+                            }
+                            .padding(.vertical, 6)
+                        }
+
+                        ForEach(filteredTracks) { track in
+                            TrackRowView(
+                                track: track,
+                                onTap: { playback.playTrack(track, in: filteredTracks) },
+                                onEditLyrics: { onOpenLrcEditor(track) },
+                                onOpenDSP: onOpenDSP
+                            )
+                            Divider().background(PulseTheme.dividerColor).padding(.leading, 62)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, playback.currentTrack != nil ? 154 : 95)
+                }
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                isFocused = true
+            }
+        }
     }
 }

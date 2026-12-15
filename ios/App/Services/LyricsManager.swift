@@ -15,8 +15,8 @@ final class LyricsManager: ObservableObject {
         UserDefaults.standard.bool(forKey: PulseSettingsKeys.lyricsOnlineLrclibEnabled)
     }
 
-    private nonisolated static var isLyricsOvhEnabled: Bool {
-        UserDefaults.standard.bool(forKey: PulseSettingsKeys.lyricsOnlineOvhEnabled)
+    private nonisolated static var isKugouEnabled: Bool {
+        UserDefaults.standard.bool(forKey: PulseSettingsKeys.lyricsOnlineKugouEnabled)
     }
 
     func setForeground(_ foreground: Bool) {
@@ -62,8 +62,8 @@ final class LyricsManager: ObservableObject {
             deferredNetworkTrack = nil
         }
         let lrclibOn = Self.isLrclibEnabled
-        let ovhOn = Self.isLyricsOvhEnabled
-        let anyOnlineEnabled = lrclibOn || ovhOn
+        let kugouOn = Self.isKugouEnabled
+        let anyOnlineEnabled = lrclibOn || kugouOn
         let allowNetwork = anyOnlineEnabled && (isForeground || forceNetworkRetry)
         let skipNetwork = !allowNetwork || (!forceNetworkRetry && notFoundTrackIDs.contains(track.id))
 
@@ -72,7 +72,7 @@ final class LyricsManager: ObservableObject {
                 for: track,
                 skipNetwork: skipNetwork,
                 useLrclib: lrclibOn,
-                useLyricsOvh: ovhOn
+                useKugou: kugouOn
             )
             guard !Task.isCancelled, self.currentTrackID == track.id else { return }
             if case .notFound = resolved {
@@ -191,13 +191,13 @@ final class LyricsManager: ObservableObject {
         return result
     }
 
-    // MARK: - Background Resolution (Local -> Embedded -> Optional LRCLIB -> Optional Lyrics.ovh)
+    // MARK: - Background Resolution (Local -> Embedded -> Optional LRCLIB -> Optional KuGou)
 
     private nonisolated static func resolveLyrics(
         for track: Track,
         skipNetwork: Bool,
         useLrclib: Bool,
-        useLyricsOvh: Bool
+        useKugou: Bool
     ) async -> LyricsState {
         // Step 1: Local sibling .lrc -> .txt -> cache -> embedded tags
         if let localLrc = try? String(contentsOf: track.lrcURL, encoding: .utf8),
@@ -250,10 +250,15 @@ final class LyricsManager: ObservableObject {
             }
         }
 
-        // Step 3: Lyrics.ovh fallback (opt-in)
-        if useLyricsOvh, let ovhPlain = await fetchFromLyricsOvh(track: track), !ovhPlain.isEmpty {
-            saveLyricsText(ovhPlain, for: track, ext: "txt")
-            return .plain(ovhPlain)
+        // Step 3: KuGou fallback (opt-in)
+        if useKugou, let kugouRaw = await fetchFromKuGou(track: track), !kugouRaw.isEmpty {
+            let parsed = parseLrcWithCoreDSP(kugouRaw)
+            if parsed.contains(where: { $0.timeMs != nil }) {
+                saveLyricsText(kugouRaw, for: track, ext: "lrc")
+                return .synced(parsed)
+            }
+            saveLyricsText(kugouRaw, for: track, ext: "txt")
+            return .plain(kugouRaw)
         }
 
         return .notFound
@@ -396,35 +401,84 @@ final class LyricsManager: ObservableObject {
         return nil
     }
 
-    // MARK: - Lyrics.ovh Public Fallback
+    // MARK: - KuGou Public Fallback
 
-    private struct LyricsOvhResponse: Decodable {
-        let lyrics: String?
+    private struct KuGouSearchResponse: Decodable {
+        struct Candidate: Decodable {
+            let id: String
+            let accesskey: String
+
+            enum CodingKeys: String, CodingKey {
+                case id
+                case accesskey
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                if let strId = try? c.decode(String.self, forKey: .id) {
+                    id = strId
+                } else if let intId = try? c.decode(Int64.self, forKey: .id) {
+                    id = String(intId)
+                } else {
+                    id = ""
+                }
+                accesskey = (try? c.decode(String.self, forKey: .accesskey)) ?? ""
+            }
+        }
+        let candidates: [Candidate]?
     }
 
-    private nonisolated static func encodePathSegment(_ value: String) -> String? {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/?#")
-        return value.addingPercentEncoding(withAllowedCharacters: allowed)
+    private struct KuGouDownloadResponse: Decodable {
+        let content: String?
     }
 
-    private nonisolated static func fetchFromLyricsOvh(track: Track) async -> String? {
-        guard !isUnknownArtist(track.artist) else { return nil }
-        let cleanArtist = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanTitle = track.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanTitle.isEmpty,
-              let encArtist = encodePathSegment(cleanArtist),
-              let encTitle = encodePathSegment(cleanTitle),
-              let url = URL(string: "https://api.lyrics.ovh/v1/\(encArtist)/\(encTitle)") else {
+    private nonisolated static func fetchFromKuGou(track: Track) async -> String? {
+        let artistQuery = isUnknownArtist(track.artist) ? "" : track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let titleQuery = track.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keyword = artistQuery.isEmpty ? titleQuery : "\(artistQuery) \(titleQuery)"
+        guard !keyword.isEmpty else { return nil }
+
+        var searchComps = URLComponents(string: "https://lyrics.kugou.com/search")
+        var queryItems: [URLQueryItem] = [
+            URLQueryItem(name: "ver", value: "1"),
+            URLQueryItem(name: "man", value: "yes"),
+            URLQueryItem(name: "client", value: "pc"),
+            URLQueryItem(name: "keyword", value: keyword)
+        ]
+        if track.duration > 1.0 {
+            queryItems.append(URLQueryItem(name: "duration", value: String(Int((track.duration * 1000.0).rounded()))))
+        }
+        searchComps?.queryItems = queryItems
+        guard let searchURL = searchComps?.url else { return nil }
+
+        var searchReq = URLRequest(url: searchURL, timeoutInterval: 8.0)
+        searchReq.setValue("PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)", forHTTPHeaderField: "User-Agent")
+        guard let (searchData, searchResp) = try? await URLSession.shared.data(for: searchReq),
+              let searchHttp = searchResp as? HTTPURLResponse, searchHttp.statusCode == 200,
+              let searchDecoded = try? JSONDecoder().decode(KuGouSearchResponse.self, from: searchData),
+              let candidate = searchDecoded.candidates?.first(where: { !$0.id.isEmpty && !$0.accesskey.isEmpty }) else {
             return nil
         }
 
-        var req = URLRequest(url: url, timeoutInterval: 8.0)
-        req.setValue("PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)", forHTTPHeaderField: "User-Agent")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse, http.statusCode == 200,
-              let decoded = try? JSONDecoder().decode(LyricsOvhResponse.self, from: data),
-              let raw = decoded.lyrics else {
+        var dlComps = URLComponents(string: "https://lyrics.kugou.com/download")
+        dlComps?.queryItems = [
+            URLQueryItem(name: "ver", value: "1"),
+            URLQueryItem(name: "client", value: "pc"),
+            URLQueryItem(name: "id", value: candidate.id),
+            URLQueryItem(name: "accesskey", value: candidate.accesskey),
+            URLQueryItem(name: "fmt", value: "lrc"),
+            URLQueryItem(name: "charset", value: "utf8")
+        ]
+        guard let dlURL = dlComps?.url else { return nil }
+
+        var dlReq = URLRequest(url: dlURL, timeoutInterval: 8.0)
+        dlReq.setValue("PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)", forHTTPHeaderField: "User-Agent")
+        guard let (dlData, dlResp) = try? await URLSession.shared.data(for: dlReq),
+              let dlHttp = dlResp as? HTTPURLResponse, dlHttp.statusCode == 200,
+              let dlDecoded = try? JSONDecoder().decode(KuGouDownloadResponse.self, from: dlData),
+              let b64 = dlDecoded.content,
+              let decodedData = Data(base64Encoded: b64, options: .ignoreUnknownCharacters),
+              let raw = String(data: decodedData, encoding: .utf8) else {
             return nil
         }
 

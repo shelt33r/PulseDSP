@@ -144,7 +144,8 @@ struct PulseMainTopBar: View {
     let onRescan: () -> Void
     let onOpenFolderPicker: () -> Void
     let onOpenImportFiles: () -> Void
-    let onOpenSettings: () -> Void
+    var onOpenSettings: (() -> Void)? = nil
+    var onOpenSearch: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -180,12 +181,22 @@ struct PulseMainTopBar: View {
                         .contentShape(Rectangle())
                 }
 
-                Button(action: onOpenSettings) {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(PulseTheme.accent)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
+                if let onOpenSearch = onOpenSearch {
+                    Button(action: onOpenSearch) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(PulseTheme.accent)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                } else if let onOpenSettings = onOpenSettings {
+                    Button(action: onOpenSettings) {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(PulseTheme.accent)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
                 }
             }
             .padding(.horizontal, 16)

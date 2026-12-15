@@ -115,6 +115,7 @@ fun RootScreen(
     var activeCollection by remember { mutableStateOf(LibraryCollection.NONE) }
     var selectedFolder by remember { mutableStateOf<FolderSelection?>(null) }
     var activeHomePlaylist by remember { mutableStateOf<HomePlaylistTarget?>(null) }
+    var isHomeSearchOpen by remember { mutableStateOf(false) }
     var isPlayerOpen by remember { mutableStateOf(false) }
     var isDspOpen by remember { mutableStateOf(false) }
     var isSettingsOpen by remember { mutableStateOf(false) }
@@ -130,7 +131,7 @@ fun RootScreen(
     val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
     val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
     val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
-    val lyricsOnlineOvh by uiPreferences.lyricsOnlineOvh.collectAsState()
+    val lyricsOnlineKugou by uiPreferences.lyricsOnlineKugou.collectAsState()
     val importBannerMessage by library.importBannerMessage.collectAsState()
 
     LaunchedEffect(isPlayerOpen, lrcEditorTrack) {
@@ -168,7 +169,7 @@ fun RootScreen(
 
     val canHandleBack = isPlayerOpen ||
         (selectedTab == AppTab.LIBRARY && (selectedFolder != null || activeCollection != LibraryCollection.NONE)) ||
-        (selectedTab == AppTab.HOME && activeHomePlaylist != null)
+        (selectedTab == AppTab.HOME && (activeHomePlaylist != null || isHomeSearchOpen))
 
     BackHandler(enabled = canHandleBack) {
         when {
@@ -177,6 +178,7 @@ fun RootScreen(
             selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE -> {
                 activeCollection = LibraryCollection.NONE
             }
+            selectedTab == AppTab.HOME && isHomeSearchOpen -> isHomeSearchOpen = false
             selectedTab == AppTab.HOME && activeHomePlaylist != null -> activeHomePlaylist = null
         }
     }
@@ -241,6 +243,15 @@ fun RootScreen(
                 }
                 LibraryCollection.NONE -> Unit
             }
+        } else if (selectedTab == AppTab.HOME && isHomeSearchOpen) {
+            SearchScreen(
+                library = library,
+                playback = playback,
+                bottomContentPadding = bottomContentPadding,
+                onBack = { isHomeSearchOpen = false },
+                onOpenLrcEditor = { lrcEditorTrack = it },
+                onOpenDSP = { isDspOpen = true }
+            )
         } else if (selectedTab == AppTab.HOME && activeHomePlaylist != null) {
             val playlist = activeHomePlaylist!!
             val syncedTracks = remember(tracks, playlist) {
@@ -265,7 +276,7 @@ fun RootScreen(
                     playback = playback,
                     customHomeTitle = customHomeTitle,
                     bottomContentPadding = bottomContentPadding,
-                    onOpenSettings = { isSettingsOpen = true },
+                    onOpenSearch = { isHomeSearchOpen = true },
                     onOpenFolderPicker = { folderPickerLauncher.launch(null) },
                     onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
                     onOpenAllTracks = {
@@ -304,7 +315,7 @@ fun RootScreen(
                     playback = playback,
                     customHomeTitle = customHomeTitle,
                     bottomContentPadding = bottomContentPadding,
-                    onOpenSettings = { isSettingsOpen = true },
+                    onOpenSearch = { isHomeSearchOpen = true },
                     onOpenFolderPicker = { folderPickerLauncher.launch(null) },
                     onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
                     onOpenAllTracks = {
@@ -388,6 +399,7 @@ fun RootScreen(
                     }
                     if (tab == AppTab.HOME) {
                         activeHomePlaylist = null
+                        isHomeSearchOpen = false
                     }
                     if (tab == AppTab.LIBRARY) {
                         selectedFolder = null
@@ -417,7 +429,7 @@ fun RootScreen(
                 keepScreenOnPlayer = keepScreenOnPlayer,
                 keepScreenOnLyrics = keepScreenOnLyrics,
                 powerSavingMode = powerSavingMode,
-                onlineLyricsEnabled = lyricsOnlineLrclib || lyricsOnlineOvh,
+                onlineLyricsEnabled = lyricsOnlineLrclib || lyricsOnlineKugou,
                 onDismiss = { isPlayerOpen = false },
                 onOpenDSP = { isDspOpen = true },
                 onOpenLrcEditor = { lrcEditorTrack = it },

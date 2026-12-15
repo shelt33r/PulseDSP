@@ -18,7 +18,7 @@ struct SettingsSheetView: View {
     @AppStorage(PulseSettingsKeys.keepScreenOnPlayer) private var keepScreenOnPlayer: Bool = false
     @AppStorage(PulseSettingsKeys.keepScreenOnLyrics) private var keepScreenOnLyrics: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsOnlineLrclibEnabled) private var lyricsOnlineLrclibEnabled: Bool = false
-    @AppStorage(PulseSettingsKeys.lyricsOnlineOvhEnabled) private var lyricsOnlineOvhEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.lyricsOnlineKugouEnabled) private var lyricsOnlineKugouEnabled: Bool = false
 
     @State private var appearanceExpanded: Bool = true
     @State private var displayExpanded: Bool = false
@@ -339,7 +339,7 @@ struct SettingsSheetView: View {
                         let onlineLyricsSummary: String = {
                             var active: [String] = []
                             if lyricsOnlineLrclibEnabled { active.append("LRCLIB") }
-                            if lyricsOnlineOvhEnabled { active.append("Lyrics.ovh") }
+                            if lyricsOnlineKugouEnabled { active.append("KuGou") }
                             return active.isEmpty ? strings.settingsOnlineLyricsOffSummary : active.joined(separator: " · ")
                         }()
 
@@ -358,9 +358,9 @@ struct SettingsSheetView: View {
                                 )
                                 Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
                                 SettingsToggleRow(
-                                    title: strings.lyricsSourceOvh,
-                                    subtitle: strings.lyricsSourceOvhSub,
-                                    isOn: $lyricsOnlineOvhEnabled
+                                    title: strings.lyricsSourceKugou,
+                                    subtitle: strings.lyricsSourceKugouSub,
+                                    isOn: $lyricsOnlineKugouEnabled
                                 )
                             }
                         }
@@ -369,7 +369,7 @@ struct SettingsSheetView: View {
                                 lyricsManager.clearNotFoundCacheAndReload(for: playback.currentTrack)
                             }
                         }
-                        .onChange(of: lyricsOnlineOvhEnabled) { enabled in
+                        .onChange(of: lyricsOnlineKugouEnabled) { enabled in
                             if enabled {
                                 lyricsManager.clearNotFoundCacheAndReload(for: playback.currentTrack)
                             }

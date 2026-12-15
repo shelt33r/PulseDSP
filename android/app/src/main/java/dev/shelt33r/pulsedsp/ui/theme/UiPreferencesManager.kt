@@ -94,10 +94,10 @@ class UiPreferencesManager(context: Context) {
     )
     val lyricsOnlineLrclib: StateFlow<Boolean> = _lyricsOnlineLrclib.asStateFlow()
 
-    private val _lyricsOnlineOvh = MutableStateFlow(
-        prefs.getBoolean(KEY_LYRICS_ONLINE_OVH, false)
+    private val _lyricsOnlineKugou = MutableStateFlow(
+        prefs.getBoolean(KEY_LYRICS_ONLINE_KUGOU, false)
     )
-    val lyricsOnlineOvh: StateFlow<Boolean> = _lyricsOnlineOvh.asStateFlow()
+    val lyricsOnlineKugou: StateFlow<Boolean> = _lyricsOnlineKugou.asStateFlow()
 
     fun setFontOption(option: PulseFontOption) {
         if (_fontOption.value == option) return
@@ -142,10 +142,10 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putBoolean(KEY_LYRICS_ONLINE_LRCLIB, enabled).apply()
     }
 
-    fun setLyricsOnlineOvh(enabled: Boolean) {
-        if (_lyricsOnlineOvh.value == enabled) return
-        _lyricsOnlineOvh.value = enabled
-        prefs.edit().putBoolean(KEY_LYRICS_ONLINE_OVH, enabled).apply()
+    fun setLyricsOnlineKugou(enabled: Boolean) {
+        if (_lyricsOnlineKugou.value == enabled) return
+        _lyricsOnlineKugou.value = enabled
+        prefs.edit().putBoolean(KEY_LYRICS_ONLINE_KUGOU, enabled).apply()
     }
 
     private companion object {
@@ -157,6 +157,6 @@ class UiPreferencesManager(context: Context) {
         const val KEY_POWER_SAVING_MODE = "power_saving_mode_enabled"
         const val KEY_CUSTOM_HOME_TITLE = "custom_home_title"
         const val KEY_LYRICS_ONLINE_LRCLIB = "lyrics_online_lrclib_enabled"
-        const val KEY_LYRICS_ONLINE_OVH = "lyrics_online_ovh_enabled"
+        const val KEY_LYRICS_ONLINE_KUGOU = "lyrics_online_kugou_enabled"
     }
 }
