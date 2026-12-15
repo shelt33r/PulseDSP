@@ -129,6 +129,8 @@ fun RootScreen(
     val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
     val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
     val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
+    val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
+    val lyricsOnlineOvh by uiPreferences.lyricsOnlineOvh.collectAsState()
     val importBannerMessage by library.importBannerMessage.collectAsState()
 
     LaunchedEffect(isPlayerOpen, lrcEditorTrack) {
@@ -415,6 +417,7 @@ fun RootScreen(
                 keepScreenOnPlayer = keepScreenOnPlayer,
                 keepScreenOnLyrics = keepScreenOnLyrics,
                 powerSavingMode = powerSavingMode,
+                onlineLyricsEnabled = lyricsOnlineLrclib || lyricsOnlineOvh,
                 onDismiss = { isPlayerOpen = false },
                 onOpenDSP = { isDspOpen = true },
                 onOpenLrcEditor = { lrcEditorTrack = it },
@@ -431,6 +434,7 @@ fun RootScreen(
         SettingsSheet(
             library = library,
             playback = playback,
+            lyricsManager = lyricsManager,
             uiPreferences = uiPreferences,
             onOpenFolderPicker = { folderPickerLauncher.launch(null) },
             onDismiss = { isSettingsOpen = false }

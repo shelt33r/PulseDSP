@@ -11,6 +11,14 @@ final class LyricsManager: ObservableObject {
     private var isForeground: Bool = true
     private var deferredNetworkTrack: Track? = nil
 
+    private nonisolated static var isLrclibEnabled: Bool {
+        UserDefaults.standard.bool(forKey: PulseSettingsKeys.lyricsOnlineLrclibEnabled)
+    }
+
+    private nonisolated static var isLyricsOvhEnabled: Bool {
+        UserDefaults.standard.bool(forKey: PulseSettingsKeys.lyricsOnlineOvhEnabled)
+    }
+
     func setForeground(_ foreground: Bool) {
         isForeground = foreground
         guard foreground,
@@ -18,6 +26,14 @@ final class LyricsManager: ObservableObject {
               pending.id == currentTrackID else { return }
         deferredNetworkTrack = nil
         loadLyrics(for: pending, forceNetworkRetry: false)
+    }
+
+    func clearNotFoundCacheAndReload(for track: Track?) {
+        notFoundTrackIDs.removeAll()
+        deferredNetworkTrack = nil
+        if let track, currentTrackID == track.id, case .notFound = state {
+            loadLyrics(for: track, forceNetworkRetry: true)
+        }
     }
 
     private nonisolated static var lyricsCacheDir: URL {
@@ -45,18 +61,28 @@ final class LyricsManager: ObservableObject {
         if deferredNetworkTrack?.id != track.id {
             deferredNetworkTrack = nil
         }
-        let allowNetwork = isForeground || forceNetworkRetry
+        let lrclibOn = Self.isLrclibEnabled
+        let ovhOn = Self.isLyricsOvhEnabled
+        let anyOnlineEnabled = lrclibOn || ovhOn
+        let allowNetwork = anyOnlineEnabled && (isForeground || forceNetworkRetry)
         let skipNetwork = !allowNetwork || (!forceNetworkRetry && notFoundTrackIDs.contains(track.id))
 
         activeTask = Task {
-            let resolved = await Self.resolveLyrics(for: track, skipNetwork: skipNetwork)
+            let resolved = await Self.resolveLyrics(
+                for: track,
+                skipNetwork: skipNetwork,
+                useLrclib: lrclibOn,
+                useLyricsOvh: ovhOn
+            )
             guard !Task.isCancelled, self.currentTrackID == track.id else { return }
             if case .notFound = resolved {
                 if allowNetwork {
                     self.notFoundTrackIDs.insert(track.id)
                     self.deferredNetworkTrack = nil
-                } else {
+                } else if anyOnlineEnabled {
                     self.deferredNetworkTrack = track
+                } else {
+                    self.deferredNetworkTrack = nil
                 }
             } else {
                 self.deferredNetworkTrack = nil
@@ -165,9 +191,14 @@ final class LyricsManager: ObservableObject {
         return result
     }
 
-    // MARK: - Background Resolution (Local -> Embedded -> LRCLIB -> Genius)
+    // MARK: - Background Resolution (Local -> Embedded -> Optional LRCLIB -> Optional Lyrics.ovh)
 
-    private nonisolated static func resolveLyrics(for track: Track, skipNetwork: Bool) async -> LyricsState {
+    private nonisolated static func resolveLyrics(
+        for track: Track,
+        skipNetwork: Bool,
+        useLrclib: Bool,
+        useLyricsOvh: Bool
+    ) async -> LyricsState {
         // Step 1: Local sibling .lrc -> .txt -> cache -> embedded tags
         if let localLrc = try? String(contentsOf: track.lrcURL, encoding: .utf8),
            !localLrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -207,8 +238,8 @@ final class LyricsManager: ObservableObject {
             return .notFound
         }
 
-        // Step 2: LRCLIB
-        if let lrclibResult = await fetchFromLRCLIB(track: track) {
+        // Step 2: LRCLIB (opt-in)
+        if useLrclib, let lrclibResult = await fetchFromLRCLIB(track: track) {
             if let synced = lrclibResult.synced, !synced.isEmpty {
                 saveLyricsText(synced, for: track, ext: "lrc")
                 let parsed = parseLrcWithCoreDSP(synced)
@@ -219,10 +250,10 @@ final class LyricsManager: ObservableObject {
             }
         }
 
-        // Step 3: Genius fallback
-        if let geniusPlain = await fetchFromGenius(track: track), !geniusPlain.isEmpty {
-            saveLyricsText(geniusPlain, for: track, ext: "txt")
-            return .plain(geniusPlain)
+        // Step 3: Lyrics.ovh fallback (opt-in)
+        if useLyricsOvh, let ovhPlain = await fetchFromLyricsOvh(track: track), !ovhPlain.isEmpty {
+            saveLyricsText(ovhPlain, for: track, ext: "txt")
+            return .plain(ovhPlain)
         }
 
         return .notFound
@@ -307,8 +338,16 @@ final class LyricsManager: ObservableObject {
         let plainLyrics: String?
     }
 
+    private nonisolated static func isUnknownArtist(_ artist: String) -> Bool {
+        let trimmed = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty
+            || trimmed == "Неизвестный исполнитель"
+            || trimmed.caseInsensitiveCompare("Unknown Artist") == .orderedSame
+            || trimmed.caseInsensitiveCompare("<unknown>") == .orderedSame
+    }
+
     private nonisolated static func fetchFromLRCLIB(track: Track) async -> (synced: String?, plain: String?)? {
-        let artistQuery = track.artist == "Неизвестный исполнитель" ? "" : track.artist
+        let artistQuery = isUnknownArtist(track.artist) ? "" : track.artist
         var comps = URLComponents(string: "https://lrclib.net/api/get")
         comps?.queryItems = [
             URLQueryItem(name: "track_name", value: track.title),
@@ -357,102 +396,42 @@ final class LyricsManager: ObservableObject {
         return nil
     }
 
-    // MARK: - Genius Public Fallback
+    // MARK: - Lyrics.ovh Public Fallback
 
-    private nonisolated static func fetchFromGenius(track: Track) async -> String? {
-        let artist = track.artist == "Неизвестный исполнитель" ? "" : track.artist
-        let query = artist.isEmpty ? track.title : "\(artist) \(track.title)"
-        var comps = URLComponents(string: "https://genius.com/api/search/multi")
-        comps?.queryItems = [URLQueryItem(name: "q", value: query)]
-        guard let searchURL = comps?.url else { return nil }
-
-        var req = URLRequest(url: searchURL, timeoutInterval: 8.0)
-        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
-
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse, http.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let response = json["response"] as? [String: Any],
-              let sections = response["sections"] as? [[String: Any]] else {
-            return nil
-        }
-
-        var songURLString: String?
-        for section in sections {
-            if let hits = section["hits"] as? [[String: Any]] {
-                for hit in hits {
-                    if (hit["type"] as? String) == "song",
-                       let result = hit["result"] as? [String: Any],
-                       let urlStr = result["url"] as? String {
-                        songURLString = urlStr
-                        break
-                    }
-                }
-            }
-            if songURLString != nil { break }
-        }
-
-        guard let songURLStr = songURLString, let pageURL = URL(string: songURLStr) else {
-            return nil
-        }
-
-        var pageReq = URLRequest(url: pageURL, timeoutInterval: 10.0)
-        pageReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
-        guard let (htmlData, pageResp) = try? await URLSession.shared.data(for: pageReq),
-              let pageHttp = pageResp as? HTTPURLResponse, pageHttp.statusCode == 200,
-              let html = String(data: htmlData, encoding: .utf8) else {
-            return nil
-        }
-
-        return extractLyricsFromGeniusHTML(html)
+    private struct LyricsOvhResponse: Decodable {
+        let lyrics: String?
     }
 
-    private nonisolated static func extractLyricsFromGeniusHTML(_ html: String) -> String? {
-        let marker = "data-lyrics-container=\"true\""
-        var chunks: [String] = []
-        var searchStart = html.startIndex
+    private nonisolated static func encodePathSegment(_ value: String) -> String? {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed)
+    }
 
-        while let markerRange = html.range(of: marker, range: searchStart..<html.endIndex),
-              let openTagEnd = html.range(of: ">", range: markerRange.upperBound..<html.endIndex) {
-            var depth = 1
-            var cursor = openTagEnd.upperBound
-            var endIdx = html.endIndex
-
-            while cursor < html.endIndex && depth > 0 {
-                if let nextOpen = html.range(of: "<div", range: cursor..<html.endIndex),
-                   let nextClose = html.range(of: "</div>", range: cursor..<html.endIndex) {
-                    if nextOpen.lowerBound < nextClose.lowerBound {
-                        depth += 1
-                        cursor = nextOpen.upperBound
-                    } else {
-                        depth -= 1
-                        endIdx = nextClose.lowerBound
-                        cursor = nextClose.upperBound
-                    }
-                } else if let nextClose = html.range(of: "</div>", range: cursor..<html.endIndex) {
-                    depth -= 1
-                    endIdx = nextClose.lowerBound
-                    cursor = nextClose.upperBound
-                } else {
-                    break
-                }
-            }
-
-            let rawChunk = String(html[openTagEnd.upperBound..<endIdx])
-            let cleaned = rawChunk
-                .replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)
-                .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-                .replacingOccurrences(of: "&amp;", with: "&")
-                .replacingOccurrences(of: "&quot;", with: "\"")
-                .replacingOccurrences(of: "&#x27;", with: "'")
-                .replacingOccurrences(of: "&#39;", with: "'")
-                .replacingOccurrences(of: "&lt;", with: "<")
-                .replacingOccurrences(of: "&gt;", with: ">")
-            chunks.append(cleaned.trimmingCharacters(in: .whitespacesAndNewlines))
-            searchStart = cursor
+    private nonisolated static func fetchFromLyricsOvh(track: Track) async -> String? {
+        guard !isUnknownArtist(track.artist) else { return nil }
+        let cleanArtist = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTitle = track.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty,
+              let encArtist = encodePathSegment(cleanArtist),
+              let encTitle = encodePathSegment(cleanTitle),
+              let url = URL(string: "https://api.lyrics.ovh/v1/\(encArtist)/\(encTitle)") else {
+            return nil
         }
 
-        let joined = chunks.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        return joined.isEmpty ? nil : joined
+        var req = URLRequest(url: url, timeoutInterval: 8.0)
+        req.setValue("PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, http.statusCode == 200,
+              let decoded = try? JSONDecoder().decode(LyricsOvhResponse.self, from: data),
+              let raw = decoded.lyrics else {
+            return nil
+        }
+
+        let normalized = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return normalized.isEmpty ? nil : normalized
     }
 }

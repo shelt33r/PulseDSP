@@ -421,7 +421,10 @@ constexpr int kProbeRenderBlockCount = 3;
 
     NSError *allocErr = nil;
     BOOL ok = [unit allocateRenderResourcesAndReturnError:&allocErr];
-    AURenderBlock block = ok ? unit.renderBlock : nil;
+    AURenderBlock block = nil;
+    if (ok) {
+        block = unit.renderBlock;
+    }
 
     if (!ok || allocErr || !block || ![self probeCleanRenderBlocksForBlock:block]) {
         _rtState.useFallbackCompressor.store(true, std::memory_order_release);
@@ -531,7 +534,10 @@ constexpr int kProbeRenderBlockCount = 3;
 
             NSError *allocErr = nil;
             BOOL ok = [audioUnit allocateRenderResourcesAndReturnError:&allocErr];
-            AURenderBlock renderBlock = ok ? audioUnit.renderBlock : nil;
+            AURenderBlock renderBlock = nil;
+            if (ok) {
+                renderBlock = audioUnit.renderBlock;
+            }
 
             if (!ok || allocErr || !renderBlock || ![strongSelf probeCleanRenderBlocksForBlock:renderBlock]) {
                 strongSelf->_consecutiveRestartFailures++;

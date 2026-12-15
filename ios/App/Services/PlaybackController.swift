@@ -13,6 +13,16 @@ enum RepeatMode: Int, CaseIterable {
     }
 }
 
+private struct PersistedPlaybackState: Codable {
+    let queueTrackIds: [String]
+    let originalQueueTrackIds: [String]
+    let currentTrackId: String?
+    let currentIndex: Int
+    let positionSeconds: TimeInterval
+    let isShuffleEnabled: Bool
+    let repeatModeRaw: Int
+}
+
 @MainActor
 final class PlaybackController: ObservableObject {
     @Published private(set) var queue: [Track] = []
@@ -22,7 +32,13 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var currentTime: TimeInterval = 0
     @Published private(set) var duration: TimeInterval = 0
     @Published var isShuffleEnabled: Bool = false
-    @Published var repeatMode: RepeatMode = .off
+    @Published var repeatMode: RepeatMode = .off {
+        didSet {
+            if !isRestoringState {
+                persistStateNow()
+            }
+        }
+    }
 
     @Published var dspSettings: DSPSettings {
         didSet {
@@ -45,6 +61,16 @@ final class PlaybackController: ObservableObject {
     private var isForeground: Bool = true
     private var isHighFreqProgress: Bool = false
     private var originalQueueBeforeShuffle: [Track] = []
+    private var isRestoringState: Bool = false
+    private var hasUserPlaybackAction: Bool = false
+
+    private var playbackStateURL: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let dir = appSupport.appendingPathComponent("PulseDSP", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("playback_state.json")
+    }
 
     init(library: LibraryManager) {
         self.library = library
@@ -101,6 +127,9 @@ final class PlaybackController: ObservableObject {
         engine.updateBufferDuration(forBackground: !isActive)
         refreshDiagnostics()
         updateTimerState()
+        if !isActive {
+            persistStateNow()
+        }
     }
 
     func setHighFrequencyProgressEnabled(_ enabled: Bool) {
@@ -138,6 +167,7 @@ final class PlaybackController: ObservableObject {
     // MARK: - Queue & Transport
 
     func playTrack(_ track: Track, in list: [Track], startShuffled: Bool = false) {
+        hasUserPlaybackAction = true
         if startShuffled {
             isShuffleEnabled = true
             originalQueueBeforeShuffle = list
@@ -162,6 +192,7 @@ final class PlaybackController: ObservableObject {
 
     func jumpToQueueIndex(_ index: Int) {
         guard queue.indices.contains(index) else { return }
+        hasUserPlaybackAction = true
         currentIndex = index
         loadAndPlayCurrent()
     }
@@ -172,6 +203,7 @@ final class PlaybackController: ObservableObject {
         if let activeID = activeID, let newIdx = queue.firstIndex(where: { $0.id == activeID }) {
             currentIndex = newIdx
         }
+        persistStateNow()
     }
 
     func togglePlayPause() {
@@ -201,8 +233,12 @@ final class PlaybackController: ObservableObject {
     func pause() {
         engine.pause()
         isPlaying = false
+        if engine.durationSeconds > 0 {
+            currentTime = engine.currentPositionSeconds
+        }
         updateTimerState()
         publishNowPlayingInfo()
+        persistStateNow()
     }
 
     func nextTrack() {
@@ -246,11 +282,15 @@ final class PlaybackController: ObservableObject {
         currentTime = clamped
         seekRevision &+= 1
         publishNowPlayingInfo()
+        persistStateNow()
     }
 
     func toggleShuffle() {
         isShuffleEnabled.toggle()
-        guard let active = currentTrack else { return }
+        guard let active = currentTrack else {
+            persistStateNow()
+            return
+        }
         if isShuffleEnabled {
             if originalQueueBeforeShuffle.isEmpty {
                 originalQueueBeforeShuffle = queue
@@ -263,6 +303,7 @@ final class PlaybackController: ObservableObject {
             queue = originalQueueBeforeShuffle
             currentIndex = queue.firstIndex(of: active) ?? 0
         }
+        persistStateNow()
     }
 
     private func handleTrackFinished() {
@@ -281,6 +322,7 @@ final class PlaybackController: ObservableObject {
             isPlaying = false
             updateTimerState()
             publishNowPlayingInfo()
+            persistStateNow()
         }
     }
 
@@ -295,7 +337,7 @@ final class PlaybackController: ObservableObject {
         onTrackChangedForLyrics?(track)
 
         do {
-            try engine.load(track.fileURL, startPlaying: true)
+            try engine.load(track.fileURL, initialPositionSeconds: 0.0, startPlaying: true)
             isPlaying = true
             library?.recordPlay(for: track)
             Task { @MainActor [weak self] in
@@ -310,9 +352,95 @@ final class PlaybackController: ObservableObject {
             }
             updateTimerState()
             publishNowPlayingInfo()
+            persistStateNow()
         } catch {
             isPlaying = false
             updateTimerState()
+            persistStateNow()
+        }
+    }
+
+    // MARK: - Queue & Playback State Persistence
+
+    func persistStateNow() {
+        guard !isRestoringState else { return }
+        let livePos: TimeInterval
+        if currentTrack != nil {
+            let enginePos = engine.currentPositionSeconds
+            livePos = (isPlaying || engine.durationSeconds > 0) ? max(0, enginePos) : max(0, currentTime)
+        } else {
+            livePos = 0
+        }
+
+        let snapshot = PersistedPlaybackState(
+            queueTrackIds: queue.map(\.id),
+            originalQueueTrackIds: originalQueueBeforeShuffle.map(\.id),
+            currentTrackId: currentTrack?.id,
+            currentIndex: currentIndex,
+            positionSeconds: livePos,
+            isShuffleEnabled: isShuffleEnabled,
+            repeatModeRaw: repeatMode.rawValue
+        )
+        let url = playbackStateURL
+        if let data = try? JSONEncoder().encode(snapshot) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    func restorePersistedQueue() {
+        guard !hasUserPlaybackAction, currentTrack == nil else { return }
+        guard let data = try? Data(contentsOf: playbackStateURL),
+              let saved = try? JSONDecoder().decode(PersistedPlaybackState.self, from: data),
+              !saved.queueTrackIds.isEmpty else {
+            return
+        }
+
+        let allTracks = library?.tracks ?? []
+        guard !allTracks.isEmpty else { return }
+        let byId = Dictionary(uniqueKeysWithValues: allTracks.map { ($0.id, $0) })
+
+        let restoredQueue = saved.queueTrackIds.compactMap { byId[$0] }
+        guard !restoredQueue.isEmpty else { return }
+
+        let restoredOriginal = saved.originalQueueTrackIds.compactMap { byId[$0] }
+        let matchedTrackIndex = saved.currentTrackId.flatMap { tid in
+            restoredQueue.firstIndex(where: { $0.id == tid })
+        }
+        let resolvedIndex = matchedTrackIndex ?? max(0, min(saved.currentIndex, restoredQueue.count - 1))
+        let track = restoredQueue[resolvedIndex]
+        let restoredPos = (matchedTrackIndex != nil && saved.positionSeconds.isFinite)
+            ? max(0.0, saved.positionSeconds)
+            : 0.0
+
+        isRestoringState = true
+        defer { isRestoringState = false }
+
+        isShuffleEnabled = saved.isShuffleEnabled
+        repeatMode = RepeatMode(rawValue: saved.repeatModeRaw) ?? .off
+        originalQueueBeforeShuffle = restoredOriginal.isEmpty ? restoredQueue : restoredOriginal
+        queue = restoredQueue
+        currentIndex = resolvedIndex
+        currentTrack = track
+        duration = track.duration
+        let clampedPos = track.duration > 0 ? min(restoredPos, track.duration) : restoredPos
+        currentTime = clampedPos
+        activeFormatLabel = track.formatLabel
+        isPlaying = false
+        seekRevision &+= 1
+        onTrackChangedForLyrics?(track)
+
+        _ = try? engine.load(track.fileURL, initialPositionSeconds: clampedPos, startPlaying: false)
+        publishNowPlayingInfo()
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard let self = self, !self.hasUserPlaybackAction, self.currentTrack?.id == track.id else { return }
+            if self.engine.durationSeconds > 0 {
+                self.duration = self.engine.durationSeconds
+            }
+            self.activeFormatLabel = self.engine.sourceFormatLabel
+            self.refreshDiagnostics()
+            self.publishNowPlayingInfo()
         }
     }
 

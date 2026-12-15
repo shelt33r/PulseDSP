@@ -41,6 +41,7 @@ struct PulseDSPApp: App {
         pb.onTrackChangedForLyrics = { [weak lyr] track in
             lyr?.loadLyrics(for: track)
         }
+        pb.restorePersistedQueue()
         _library = StateObject(wrappedValue: lib)
         _playback = StateObject(wrappedValue: pb)
         _lyricsManager = StateObject(wrappedValue: lyr)

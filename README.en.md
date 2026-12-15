@@ -8,7 +8,7 @@
 
 A cross-platform, power-efficient native local audio player for **iOS 16.0+** (`dev.shelt33r.PulseDSP`, SwiftUI + Core Audio) and **Android 9.0+ / API 28+** (`dev.shelt33r.pulsedsp`, Jetpack Compose + Oboe), powered by a shared pure **C++17 DSP core (`CoreDSP`)**.
 
-Completely offline-first (no cloud dependencies, analytics, or third-party SDKs) — fully compatible with iOS sideloading (AltStore / SideStore / GBox) and direct Android APK installation (`arm64-v8a` + `armeabi-v7a`).
+Strictly offline-first by default (no cloud dependencies, analytics, or third-party SDKs; optional online lyrics lookup is disabled by default in Settings) — fully compatible with iOS sideloading (AltStore / SideStore / GBox) and direct Android APK installation (`arm64-v8a` + `armeabi-v7a`).
 
 ---
 
@@ -33,7 +33,7 @@ RingBuffer -> Varispeed Resampler -> Compressor -> 10-Band Biquad EQ -> Peak Lim
 - Sorting **by track number** (`discNumber -> trackNumber -> natural filename sort`), as well as by date added, title, artist, and file size.
 
 ### 120 FPS Synced Lyrics & `.lrc` Editor
-- Strict source priority: local `[TrackName].lrc` / embedded tags -> **LRCLIB** (`lrclib.net`) -> **Genius** (fallback).
+- Source priority: local `[TrackName].lrc` / `.txt` and embedded tags -> optional online search (disabled by default in **Settings**): **LRCLIB** (`lrclib.net`) -> **Lyrics.ovh** (`api.lyrics.ovh`, fallback).
 - 120 FPS synced lyrics: `O(log N)` binary search for the active line, spring animation, tap-to-seek on any line, and swipe-down dismiss without conflicting with scrolling.
 - Built-in `.lrc` editor with file import and one-tap timecode insertion (`[mm:ss.xx]`).
 
@@ -41,6 +41,7 @@ RingBuffer -> Varispeed Resampler -> Compressor -> 10-Band Biquad EQ -> Peak Lim
 - Bottom capsule tab bar with 3 tabs: **Home**, **Library**, **Settings**.
 - Home screen with **Start Listening**, **For You**, and **Recently Added** sections plus a floating mini-player capsule.
 - Full-screen player with quick access to **Lyrics / Editor**, **Audio Output**, **DSP**, and **Queue** sheets.
+- Automatic persistence of the playback queue, active track, playback position, Shuffle, and Repeat modes across full app restarts.
 
 ---
 
@@ -54,7 +55,7 @@ PulseDSP/
 │   └── tests/                                    # Standalone C++17 unit tests
 ├── ios/
 │   ├── PlatformAudio/                            # ExtAudioFile, AudioUnit RemoteIO, AUv3HostViewController (RoughRider3)
-│   ├── App/                                      # SwiftUI interface, media library, LRCLIB/Genius + .lrc editor
+│   ├── App/                                      # SwiftUI interface, media library, lyrics (local + opt-in LRCLIB/Lyrics.ovh) + .lrc editor
 │   └── project.yml                               # XcodeGen configuration
 ├── android/
 │   ├── app/src/main/cpp/                         # OboeAudioEngine (AAudio/OpenSL ES), MediaCodecDecoder (NDK), JNI bridge, CMakeLists.txt

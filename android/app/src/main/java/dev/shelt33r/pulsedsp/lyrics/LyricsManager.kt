@@ -7,6 +7,7 @@ import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.EmbeddedTagReader
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
+import dev.shelt33r.pulsedsp.ui.theme.UiPreferencesManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,7 +27,8 @@ import kotlin.math.roundToInt
 
 class LyricsManager(
     private val context: Context,
-    private val playbackController: PlaybackController
+    private val playbackController: PlaybackController,
+    private val uiPreferences: UiPreferencesManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val localCacheDir = File(context.filesDir, "lyrics_cache").apply { mkdirs() }
@@ -51,6 +53,14 @@ class LyricsManager(
         }
     }
 
+    fun clearNotFoundCacheAndReload(track: Track?) {
+        notFoundTrackIds.clear()
+        deferredNetworkTrack = null
+        if (track != null && track.id == currentTrackId && _state.value is LyricsState.NotFound) {
+            loadLyrics(track, forceNetworkRetry = true)
+        }
+    }
+
     fun loadLyrics(track: Track?, forceNetworkRetry: Boolean = false) {
         activeJob?.cancel()
 
@@ -66,14 +76,17 @@ class LyricsManager(
             deferredNetworkTrack = null
         }
         _state.value = LyricsState.Loading
-        val allowNetwork = isForeground || forceNetworkRetry
+        val lrclibOn = uiPreferences.lyricsOnlineLrclib.value
+        val ovhOn = uiPreferences.lyricsOnlineOvh.value
+        val anyOnlineEnabled = lrclibOn || ovhOn
+        val allowNetwork = anyOnlineEnabled && (isForeground || forceNetworkRetry)
 
         activeJob = scope.launch {
             val resolved = withContext(Dispatchers.IO) {
-                resolveLyrics(track, forceNetworkRetry, allowNetwork)
+                resolveLyrics(track, forceNetworkRetry, allowNetwork, lrclibOn, ovhOn)
             }
             if (currentTrackId == track.id) {
-                if (resolved is LyricsState.NotFound && !allowNetwork) {
+                if (resolved is LyricsState.NotFound && anyOnlineEnabled && !allowNetwork) {
                     deferredNetworkTrack = track
                 } else {
                     deferredNetworkTrack = null
@@ -83,7 +96,13 @@ class LyricsManager(
         }
     }
 
-    private fun resolveLyrics(track: Track, forceNetworkRetry: Boolean, allowNetwork: Boolean): LyricsState {
+    private fun resolveLyrics(
+        track: Track,
+        forceNetworkRetry: Boolean,
+        allowNetwork: Boolean,
+        useLrclib: Boolean,
+        useLyricsOvh: Boolean
+    ): LyricsState {
         // Step 1: Fast local priority (pre-indexed SAF .lrc/.txt -> file:// sibling -> local cache -> embedded tags)
         track.lrcUriString?.let { lrcUriStr ->
             try {
@@ -151,27 +170,31 @@ class LyricsManager(
             return LyricsState.NotFound
         }
 
-        // Step 2: LRCLIB
-        val lrclib = fetchFromLrclib(track)
-        if (lrclib != null) {
-            if (!lrclib.first.isNullOrBlank()) {
-                val synced = lrclib.first!!
-                saveSiblingOrCache(track, "lrc", synced)
-                val parsed = parseLrcWithCoreDSP(synced)
-                return if (parsed.any { it.timeMs != null }) LyricsState.Synced(parsed) else LyricsState.Plain(synced)
-            }
-            if (!lrclib.second.isNullOrBlank()) {
-                val plain = lrclib.second!!
-                saveSiblingOrCache(track, "txt", plain)
-                return LyricsState.Plain(plain)
+        // Step 2: LRCLIB (opt-in)
+        if (useLrclib) {
+            val lrclib = fetchFromLrclib(track)
+            if (lrclib != null) {
+                if (!lrclib.first.isNullOrBlank()) {
+                    val synced = lrclib.first!!
+                    saveSiblingOrCache(track, "lrc", synced)
+                    val parsed = parseLrcWithCoreDSP(synced)
+                    return if (parsed.any { it.timeMs != null }) LyricsState.Synced(parsed) else LyricsState.Plain(synced)
+                }
+                if (!lrclib.second.isNullOrBlank()) {
+                    val plain = lrclib.second!!
+                    saveSiblingOrCache(track, "txt", plain)
+                    return LyricsState.Plain(plain)
+                }
             }
         }
 
-        // Step 3: Genius fallback (only on LRCLIB miss)
-        val genius = fetchFromGenius(track)
-        if (!genius.isNullOrBlank()) {
-            saveSiblingOrCache(track, "txt", genius)
-            return LyricsState.Plain(genius)
+        // Step 3: Lyrics.ovh fallback (opt-in)
+        if (useLyricsOvh) {
+            val ovhPlain = fetchFromLyricsOvh(track)
+            if (!ovhPlain.isNullOrBlank()) {
+                saveSiblingOrCache(track, "txt", ovhPlain)
+                return LyricsState.Plain(ovhPlain)
+            }
         }
 
         notFoundTrackIds.add(track.id)
@@ -364,10 +387,18 @@ class LyricsManager(
         return null
     }
 
+    private fun isUnknownArtist(artist: String): Boolean {
+        val trimmed = artist.trim()
+        return trimmed.isEmpty() ||
+            trimmed == LibraryManager.UNKNOWN_ARTIST ||
+            trimmed.equals("Unknown Artist", ignoreCase = true) ||
+            trimmed.equals("<unknown>", ignoreCase = true)
+    }
+
     // --- LRCLIB API ---
 
     private fun fetchFromLrclib(track: Track): Pair<String?, String?>? {
-        val artistQuery = if (track.artist == LibraryManager.UNKNOWN_ARTIST) "" else track.artist
+        val artistQuery = if (isUnknownArtist(track.artist)) "" else track.artist
         val encTitle = URLEncoder.encode(track.title, "UTF-8")
         val encArtist = URLEncoder.encode(artistQuery, "UTF-8")
         val dur = track.durationSec.roundToInt().coerceAtLeast(0)
@@ -407,90 +438,32 @@ class LyricsManager(
         return null
     }
 
-    // --- Genius Fallback ---
+    // --- Lyrics.ovh Fallback ---
 
-    private fun fetchFromGenius(track: Track): String? {
-        val artist = if (track.artist == LibraryManager.UNKNOWN_ARTIST) "" else track.artist
-        val q = if (artist.isBlank()) track.title else "$artist ${track.title}"
-        val searchUrl = "https://genius.com/api/search/multi?q=${URLEncoder.encode(q, "UTF-8")}"
-        val ua = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    private fun fetchFromLyricsOvh(track: Track): String? {
+        if (isUnknownArtist(track.artist)) return null
+        val cleanArtist = track.artist.trim()
+        val cleanTitle = track.title.trim()
+        if (cleanTitle.isEmpty()) return null
 
-        val jsonStr = httpGet(searchUrl, ua) ?: return null
-        val songUrl = try {
-            val root = JSONObject(jsonStr)
-            val sections = root.getJSONObject("response").getJSONArray("sections")
-            var found: String? = null
-            for (s in 0 until sections.length()) {
-                val hits = sections.getJSONObject(s).optJSONArray("hits") ?: continue
-                for (h in 0 until hits.length()) {
-                    val hit = hits.getJSONObject(h)
-                    if (hit.optString("type") == "song") {
-                        val url = hit.optJSONObject("result")?.optString("url")
-                        if (!url.isNullOrBlank()) {
-                            found = url
-                            break
-                        }
-                    }
-                }
-                if (found != null) break
+        val encArtist = Uri.encode(cleanArtist)
+        val encTitle = Uri.encode(cleanTitle)
+        val url = "https://api.lyrics.ovh/v1/$encArtist/$encTitle"
+        val jsonStr = httpGet(url, "PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)") ?: return null
+
+        return try {
+            val raw = JSONObject(jsonStr).optString("lyrics")
+            if (raw.isBlank() || raw == "null") {
+                null
+            } else {
+                raw.replace("\r\n", "\n")
+                    .replace("\r", "\n")
+                    .trim()
+                    .takeIf { it.isNotEmpty() }
             }
-            found
         } catch (_: Throwable) {
             null
-        } ?: return null
-
-        val html = httpGet(songUrl, ua) ?: return null
-        return extractLyricsFromGeniusHtml(html)
-    }
-
-    private fun extractLyricsFromGeniusHtml(html: String): String? {
-        val marker = "data-lyrics-container=\"true\""
-        val chunks = mutableListOf<String>()
-        var searchStart = 0
-
-        while (true) {
-            val markerIdx = html.indexOf(marker, searchStart)
-            if (markerIdx < 0) break
-            val openTagEnd = html.indexOf('>', markerIdx + marker.length)
-            if (openTagEnd < 0) break
-
-            var depth = 1
-            var cursor = openTagEnd + 1
-            var endIdx = html.length
-
-            while (cursor < html.length && depth > 0) {
-                val nextOpen = html.indexOf("<div", cursor)
-                val nextClose = html.indexOf("</div>", cursor)
-                if (nextClose < 0) break
-                if (nextOpen in 0 until nextClose) {
-                    depth++
-                    cursor = nextOpen + 4
-                } else {
-                    depth--
-                    endIdx = nextClose
-                    cursor = nextClose + 6
-                }
-            }
-
-            val raw = html.substring(openTagEnd + 1, endIdx)
-            val cleaned = raw
-                .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
-                .replace(Regex("<[^>]+>"), "")
-                .replace("&amp;", "&")
-                .replace("&quot;", "\"")
-                .replace("&#x27;", "'")
-                .replace("&#39;", "'")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .trim()
-            if (cleaned.isNotEmpty()) {
-                chunks.add(cleaned)
-            }
-            searchStart = cursor
         }
-
-        val joined = chunks.joinToString("\n\n").trim()
-        return joined.ifEmpty { null }
     }
 
     private fun httpGet(urlStr: String, userAgent: String): String? {

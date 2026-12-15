@@ -156,6 +156,7 @@ fun FullPlayerScreen(
     keepScreenOnPlayer: Boolean = false,
     keepScreenOnLyrics: Boolean = false,
     powerSavingMode: Boolean = false,
+    onlineLyricsEnabled: Boolean = false,
     onDismiss: () -> Unit,
     onOpenDSP: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
@@ -384,6 +385,7 @@ fun FullPlayerScreen(
                     PlayerDisplayMode.LYRICS -> LyricsModeContent(
                         playback = playback,
                         lyricsManager = lyricsManager,
+                        onlineLyricsEnabled = onlineLyricsEnabled,
                         lyricsDragOffsetY = lyricsDragOffsetY,
                         lyricsDismissThresholdPx = lyricsDismissThresholdPx,
                         onCloseLyrics = {
@@ -589,6 +591,7 @@ private fun ArtworkModeContent(
 private fun LyricsModeContent(
     playback: PlaybackController,
     lyricsManager: LyricsManager,
+    onlineLyricsEnabled: Boolean,
     lyricsDragOffsetY: Animatable<Float, *>,
     lyricsDismissThresholdPx: Float,
     onCloseLyrics: () -> Unit,
@@ -658,7 +661,12 @@ private fun LyricsModeContent(
                     )
                 }
             }
-            is LyricsState.NotFound -> EmptyLyricsView(LocalStrings.current.lyricsNotFound, onRetrySearch, onOpenEditor)
+            is LyricsState.NotFound -> EmptyLyricsView(
+                message = LocalStrings.current.lyricsNotFound,
+                hint = if (!onlineLyricsEnabled) LocalStrings.current.onlineLyricsDisabledHint else null,
+                onRetrySearch = onRetrySearch,
+                onOpenEditor = onOpenEditor
+            )
         }
     }
 }
@@ -961,6 +969,7 @@ private fun findActiveLyricIndexBinary(lines: List<LyricLine>, currentMs: Long):
 @Composable
 private fun EmptyLyricsView(
     message: String,
+    hint: String? = null,
     onRetrySearch: () -> Unit,
     onOpenEditor: () -> Unit
 ) {
@@ -979,6 +988,15 @@ private fun EmptyLyricsView(
         )
         Spacer(modifier = Modifier.height(12.dp))
         Text(message, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f))
+        if (!hint.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = hint,
+                fontSize = 13.sp,
+                color = Color.White.copy(alpha = 0.55f),
+                textAlign = TextAlign.Center
+            )
+        }
         Spacer(modifier = Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(

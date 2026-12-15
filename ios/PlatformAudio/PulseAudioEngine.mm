@@ -683,6 +683,14 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                                                 &clientFmt);
                         _extFile = openedFile;
 
+                        double initialPos = 0.0;
+                        if (cmd.seekSeconds > 0.0) {
+                            initialPos = std::clamp(cmd.seekSeconds, 0.0, std::max(0.0, duration));
+                            const SInt64 targetFileFrame = static_cast<SInt64>(initialPos * srcSr);
+                            ExtAudioFileSeek(_extFile, targetFileFrame);
+                        }
+                        _seekBaseSeconds.store(initialPos);
+
                         // Prefill ring buffer before marking ready
                         [self refillRingBufferWithScratch:decodeScratch targetFrames:kHighWatermarkFrames];
                         _audioReady.store(true, std::memory_order_release);
@@ -772,6 +780,13 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 }
 
 - (BOOL)loadURL:(NSURL *)url startPlaying:(BOOL)autoPlay error:(NSError **)error {
+    return [self loadURL:url initialPositionSeconds:0.0 startPlaying:autoPlay error:error];
+}
+
+- (BOOL)loadURL:(NSURL *)url
+initialPositionSeconds:(double)initialPositionSeconds
+   startPlaying:(BOOL)autoPlay
+          error:(NSError **)error {
     if (!url || ![[NSFileManager defaultManager] fileExistsAtPath:url.path]) {
         if (error) {
             *error = [NSError errorWithDomain:@"PulseAudioEngine"
@@ -782,12 +797,15 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     }
 
     _pauseGeneration.fetch_add(1, std::memory_order_relaxed);
-    [self ensureRemoteIOStarted];
+    if (autoPlay) {
+        [self ensureRemoteIOStarted];
+    }
 
     {
         std::lock_guard<std::mutex> lock(_cmdMutex);
         _pendingCmd.type = DecoderCommand::Type::Load;
         _pendingCmd.url = url;
+        _pendingCmd.seekSeconds = std::max(0.0, initialPositionSeconds);
         _pendingCmd.autoPlay = autoPlay;
         _hasPendingCmd = true;
     }

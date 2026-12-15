@@ -40,10 +40,16 @@ class NativeAudioEngine(
         }
     }
 
-    fun loadFd(fd: Int, offset: Long = 0L, length: Long = -1L, autoPlay: Boolean = true): Boolean {
+    fun loadFd(
+        fd: Int,
+        offset: Long = 0L,
+        length: Long = -1L,
+        autoPlay: Boolean = true,
+        initialPositionSec: Double = 0.0
+    ): Boolean {
         val handle = nativeHandle
         if (handle == 0L) return false
-        return nativeLoadFd(handle, fd, offset, length, autoPlay)
+        return nativeLoadFd(handle, fd, offset, length, autoPlay, initialPositionSec)
     }
 
     fun play() {
@@ -188,7 +194,7 @@ class NativeAudioEngine(
     private external fun nativeDestroy(handle: Long)
     private external fun nativeSetCallbackTarget(handle: Long, target: Any?)
 
-    private external fun nativeLoadFd(handle: Long, fd: Int, offset: Long, length: Long, autoPlay: Boolean): Boolean
+    private external fun nativeLoadFd(handle: Long, fd: Int, offset: Long, length: Long, autoPlay: Boolean, initialPositionSec: Double): Boolean
     private external fun nativePlay(handle: Long)
     private external fun nativePause(handle: Long)
     private external fun nativeStop(handle: Long)

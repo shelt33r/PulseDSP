@@ -8,6 +8,8 @@ struct LyricsView: View {
     @AppStorage(PulseSettingsKeys.lyricsFontSize) private var fontSizeRaw: Double = 20.0
     @AppStorage(PulseSettingsKeys.lyricsAlignment) private var alignmentRaw: String = LyricsAlignmentOption.leading.rawValue
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+    @AppStorage(PulseSettingsKeys.lyricsOnlineLrclibEnabled) private var lyricsOnlineLrclibEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.lyricsOnlineOvhEnabled) private var lyricsOnlineOvhEnabled: Bool = false
 
     let onOpenEditor: () -> Void
     let onRetrySearch: () -> Void
@@ -61,12 +63,15 @@ struct LyricsView: View {
                         .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
                 }
             case .notFound:
-                emptyLyricsView(message: strings.lyricsNotFound)
+                emptyLyricsView(
+                    message: strings.lyricsNotFound,
+                    hint: (!lyricsOnlineLrclibEnabled && !lyricsOnlineOvhEnabled) ? strings.onlineLyricsDisabledHint : nil
+                )
             }
         }
     }
 
-    private func emptyLyricsView(message: String) -> some View {
+    private func emptyLyricsView(message: String, hint: String? = nil) -> some View {
         VStack(spacing: 14) {
             Image(systemName: "quote.bubble")
                 .font(.system(size: 38, weight: .light))
@@ -74,6 +79,13 @@ struct LyricsView: View {
             Text(message)
                 .font(.system(size: 17, weight: .bold))
                 .foregroundColor(.white.opacity(0.85))
+            if let hint = hint {
+                Text(hint)
+                    .font(.system(size: 13))
+                    .foregroundColor(.white.opacity(0.55))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 28)
+            }
             HStack(spacing: 12) {
                 Button(action: onRetrySearch) {
                     Text(strings.retryLyricsSearch)

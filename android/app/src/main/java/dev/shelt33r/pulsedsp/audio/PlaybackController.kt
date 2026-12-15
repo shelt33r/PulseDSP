@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 enum class RepeatMode(val rawValue: Int) {
     OFF(0),
@@ -113,6 +117,12 @@ class PlaybackController(
     val playbackAnchor: StateFlow<PlaybackAnchor> = _playbackAnchor.asStateFlow()
 
     private var originalQueueBeforeShuffle: List<Track> = emptyList()
+    private val playbackStateFile = File(context.filesDir, "playback_state.json")
+    private val stateWriteLock = Any()
+    @Volatile
+    private var isRestoringState: Boolean = false
+    @Volatile
+    private var hasUserPlaybackAction: Boolean = false
     var onMediaSessionStateChanged: (() -> Unit)? = null
     var onTrackChangedForLyrics: ((Track?) -> Unit)? = null
 
@@ -189,7 +199,12 @@ class PlaybackController(
     fun setAppInBackground(isBackground: Boolean) {
         engine.setBackgroundMode(isBackground)
         refreshDiagnostics()
-        if (!isBackground) {
+        if (isBackground) {
+            if (_currentTrack.value != null && (_isPlaying.value || engine.durationSeconds > 0.0)) {
+                _currentTimeSec.value = engine.currentPositionSeconds.coerceAtLeast(0.0)
+            }
+            persistStateSync()
+        } else {
             updateAnchor()
         }
     }
@@ -227,6 +242,7 @@ class PlaybackController(
     }
 
     fun playTrack(track: Track, inList: List<Track>, startShuffled: Boolean = false) {
+        hasUserPlaybackAction = true
         val baseList = if (inList.isEmpty()) listOf(track) else inList
         originalQueueBeforeShuffle = baseList
 
@@ -247,6 +263,7 @@ class PlaybackController(
     }
 
     fun playExternalUri(uri: Uri, displayName: String? = null) {
+        hasUserPlaybackAction = true
         val track = Track(
             id = uri.toString(),
             uriString = uri.toString(),
@@ -271,6 +288,7 @@ class PlaybackController(
     fun jumpToQueueIndex(index: Int) {
         val q = _queue.value
         if (index !in q.indices) return
+        hasUserPlaybackAction = true
         _currentIndex.value = index
         loadAndPlayCurrent()
     }
@@ -286,6 +304,7 @@ class PlaybackController(
             _currentIndex.value = q.indexOfFirst { it.id == activeId }.coerceAtLeast(0)
         }
         notifyMediaSession()
+        persistStateAsync()
     }
 
     fun togglePlayPause() {
@@ -316,13 +335,18 @@ class PlaybackController(
     fun pause() {
         engine.pause()
         _isPlaying.value = false
+        if (engine.durationSeconds > 0.0) {
+            _currentTimeSec.value = engine.currentPositionSeconds.coerceAtLeast(0.0)
+        }
         releaseWakeLock()
         updateAnchor(playing = false)
         focusAndNoisy.unregisterNoisyReceiver()
         notifyMediaSession()
+        persistStateAsync()
     }
 
     fun stop() {
+        hasUserPlaybackAction = true
         engine.stop()
         _isPlaying.value = false
         _currentTimeSec.value = 0.0
@@ -332,6 +356,7 @@ class PlaybackController(
         focusAndNoisy.unregisterAudioDeviceCallback()
         focusAndNoisy.abandonFocus()
         notifyMediaSession()
+        persistStateAsync()
     }
 
     fun nextTrack() {
@@ -380,6 +405,7 @@ class PlaybackController(
         _currentTimeSec.value = clamped
         updateAnchor(positionMs = (clamped * 1000.0).toLong())
         notifyMediaSession()
+        persistStateAsync()
     }
 
     fun toggleShuffle() {
@@ -387,6 +413,7 @@ class PlaybackController(
         _isShuffleEnabled.value = nextShuffle
         val active = _currentTrack.value ?: run {
             notifyMediaSession()
+            persistStateAsync()
             return
         }
 
@@ -402,16 +429,19 @@ class PlaybackController(
             _currentIndex.value = originalQueueBeforeShuffle.indexOfFirst { it.id == active.id }.coerceAtLeast(0)
         }
         notifyMediaSession()
+        persistStateAsync()
     }
 
     fun cycleRepeatMode() {
         _repeatMode.value = _repeatMode.value.next()
         notifyMediaSession()
+        persistStateAsync()
     }
 
     fun setRepeatMode(mode: RepeatMode) {
         _repeatMode.value = mode
         notifyMediaSession()
+        persistStateAsync()
     }
 
     fun setShuffleEnabled(enabled: Boolean) {
@@ -533,6 +563,7 @@ class PlaybackController(
             updateAnchor(playing = false)
             focusAndNoisy.unregisterNoisyReceiver()
             notifyMediaSession()
+            persistStateAsync()
         }
     }
 
@@ -559,6 +590,7 @@ class PlaybackController(
             releaseWakeLock()
             updateAnchor(positionMs = 0L, playing = false)
             notifyMediaSession()
+            persistStateAsync()
             return
         }
 
@@ -574,6 +606,7 @@ class PlaybackController(
             updateAnchor(positionMs = 0L, playing = true)
             library.recordPlay(track)
             notifyMediaSession()
+            persistStateAsync()
 
             // One-shot metadata/duration + output latency sync after decoder opens headers (no recurring timer)
             scope.launch {
@@ -592,6 +625,158 @@ class PlaybackController(
             releaseWakeLock()
             updateAnchor(positionMs = 0L, playing = false)
             notifyMediaSession()
+            persistStateAsync()
+        }
+    }
+
+    private fun buildStateJsonString(): String {
+        val curTrack = _currentTrack.value
+        val livePos = if (curTrack != null) {
+            val engPos = engine.currentPositionSeconds
+            if (_isPlaying.value || engine.durationSeconds > 0.0) engPos.coerceAtLeast(0.0) else _currentTimeSec.value.coerceAtLeast(0.0)
+        } else {
+            0.0
+        }
+        val root = JSONObject().apply {
+            put("queueTrackIds", JSONArray(_queue.value.map { it.id }))
+            put("originalQueueTrackIds", JSONArray(originalQueueBeforeShuffle.map { it.id }))
+            put("currentTrackId", curTrack?.id ?: JSONObject.NULL)
+            put("currentIndex", _currentIndex.value)
+            put("positionSeconds", livePos)
+            put("isShuffleEnabled", _isShuffleEnabled.value)
+            put("repeatModeRaw", _repeatMode.value.rawValue)
+        }
+        return root.toString()
+    }
+
+    private fun writeStateJson(jsonStr: String) {
+        synchronized(stateWriteLock) {
+            try {
+                val tmp = File(playbackStateFile.parentFile, "${playbackStateFile.name}.tmp")
+                tmp.writeText(jsonStr, Charsets.UTF_8)
+                if (!tmp.renameTo(playbackStateFile)) {
+                    playbackStateFile.writeText(jsonStr, Charsets.UTF_8)
+                    tmp.delete()
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun persistStateSync() {
+        if (isRestoringState) return
+        writeStateJson(buildStateJsonString())
+    }
+
+    private fun persistStateAsync() {
+        if (isRestoringState) return
+        val jsonStr = buildStateJsonString()
+        scope.launch(Dispatchers.IO) {
+            writeStateJson(jsonStr)
+        }
+    }
+
+    fun restorePersistedState() {
+        scope.launch {
+            val savedJson = withContext(Dispatchers.IO) {
+                try {
+                    if (playbackStateFile.exists()) playbackStateFile.readText(Charsets.UTF_8) else null
+                } catch (_: Throwable) {
+                    null
+                }
+            } ?: return@launch
+
+            library.awaitInitialLoad()
+            if (hasUserPlaybackAction || _currentTrack.value != null) return@launch
+
+            val parsed = try {
+                val obj = JSONObject(savedJson)
+                val qArr = obj.optJSONArray("queueTrackIds") ?: JSONArray()
+                val qIds = List(qArr.length()) { idx -> qArr.optString(idx) }.filter { it.isNotEmpty() }
+                val origArr = obj.optJSONArray("originalQueueTrackIds") ?: JSONArray()
+                val origIds = List(origArr.length()) { idx -> origArr.optString(idx) }.filter { it.isNotEmpty() }
+                val curId = obj.optString("currentTrackId").takeIf { it.isNotBlank() && it != "null" }
+                val curIdx = obj.optInt("currentIndex", -1)
+                val posSec = obj.optDouble("positionSeconds", 0.0).let { if (it.isFinite() && it >= 0.0) it else 0.0 }
+                val shuffle = obj.optBoolean("isShuffleEnabled", false)
+                val repeatRaw = obj.optInt("repeatModeRaw", 0)
+                Triple(Pair(qIds, origIds), Triple(curId, curIdx, posSec), Pair(shuffle, repeatRaw))
+            } catch (_: Throwable) {
+                null
+            } ?: return@launch
+
+            val (lists, curInfo, modeInfo) = parsed
+            val (qIds, origIds) = lists
+            if (qIds.isEmpty()) return@launch
+
+            val tracksById = library.tracks.value.associateBy { it.id }
+            val restoredQueue = qIds.mapNotNull { tracksById[it] }
+            if (restoredQueue.isEmpty()) return@launch
+
+            val restoredOriginal = origIds.mapNotNull { tracksById[it] }
+            val (savedTrackId, savedIndex, savedPos) = curInfo
+            val matchedIndex = savedTrackId?.let { tid -> restoredQueue.indexOfFirst { it.id == tid } }?.takeIf { it >= 0 }
+            val resolvedIndex = matchedIndex ?: savedIndex.coerceIn(0, restoredQueue.lastIndex)
+            val track = restoredQueue[resolvedIndex]
+            val clampedPos = if (matchedIndex != null) {
+                if (track.durationSec > 0.0) savedPos.coerceIn(0.0, track.durationSec) else savedPos
+            } else {
+                0.0
+            }
+
+            isRestoringState = true
+            try {
+                _isShuffleEnabled.value = modeInfo.first
+                _repeatMode.value = RepeatMode.entries.firstOrNull { it.rawValue == modeInfo.second } ?: RepeatMode.OFF
+                originalQueueBeforeShuffle = restoredOriginal.ifEmpty { restoredQueue }
+                _queue.value = restoredQueue
+                _currentIndex.value = resolvedIndex
+                _currentTrack.value = track
+                _durationSec.value = track.durationSec
+                _currentTimeSec.value = clampedPos
+                _isPlaying.value = false
+                updateAnchor(positionMs = (clampedPos * 1000.0).toLong(), playing = false)
+                onTrackChangedForLyrics?.invoke(track)
+            } finally {
+                isRestoringState = false
+            }
+
+            val uri = Uri.parse(track.uriString)
+            val pfd: ParcelFileDescriptor? = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openFileDescriptor(uri, "r")
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+
+            if (hasUserPlaybackAction) {
+                try { pfd?.close() } catch (_: Throwable) {}
+                return@launch
+            }
+
+            if (pfd != null) {
+                val fd = pfd.detachFd()
+                engine.loadFd(fd, 0L, -1L, autoPlay = false, initialPositionSec = clampedPos)
+                notifyMediaSession()
+                delay(180)
+                if (!hasUserPlaybackAction && _currentTrack.value?.id == track.id) {
+                    val dur = engine.durationSeconds
+                    if (dur > 0.0) {
+                        _durationSec.value = dur
+                    }
+                    val latencyMs = engine.refreshOutputLatency()
+                    updateAnchor(
+                        positionMs = (clampedPos * 1000.0).toLong(),
+                        playing = false,
+                        outputLatencyMs = latencyMs
+                    )
+                    refreshDiagnostics()
+                    notifyMediaSession()
+                }
+            } else {
+                notifyMediaSession()
+            }
         }
     }
 

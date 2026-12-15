@@ -34,7 +34,7 @@ public:
     void setErrorCallback(ErrorCallback cb);
 
     // Transport
-    bool loadFd(int fd, int64_t offset, int64_t length, bool autoPlay);
+    bool loadFd(int fd, int64_t offset, int64_t length, bool autoPlay, double initialPositionSec = 0.0);
     void play();
     void pause();
     void stop();

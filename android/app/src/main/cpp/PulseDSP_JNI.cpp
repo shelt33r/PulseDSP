@@ -158,10 +158,10 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCallbackTarget(
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoadFd(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint fd, jlong offset, jlong length, jboolean autoPlay) {
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint fd, jlong offset, jlong length, jboolean autoPlay, jdouble initialPositionSec) {
     auto* wrapper = fromHandle(handle);
     if (!wrapper || !wrapper->engine) return JNI_FALSE;
-    return wrapper->engine->loadFd(fd, offset, length, autoPlay == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
+    return wrapper->engine->loadFd(fd, offset, length, autoPlay == JNI_TRUE, static_cast<double>(initialPositionSec)) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL

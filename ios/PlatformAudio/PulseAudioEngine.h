@@ -39,6 +39,10 @@ typedef NS_ENUM(NSInteger, PulseAUv3Status) {
 - (void)shutdown;
 
 - (BOOL)loadURL:(NSURL *)url startPlaying:(BOOL)autoPlay error:(NSError * _Nullable * _Nullable)error;
+- (BOOL)loadURL:(NSURL *)url
+initialPositionSeconds:(double)initialPositionSeconds
+   startPlaying:(BOOL)autoPlay
+          error:(NSError * _Nullable * _Nullable)error;
 - (void)play;
 - (void)pause;
 - (void)stop;

@@ -124,6 +124,10 @@ class LibraryManager(private val context: Context) {
         }
     }
 
+    suspend fun awaitInitialLoad() {
+        initJob.join()
+    }
+
     fun setSortOrder(order: TrackSortOrder) {
         _sortOrder.value = order
         prefs.edit().putString(KEY_SORT_ORDER, order.rawValue).apply()

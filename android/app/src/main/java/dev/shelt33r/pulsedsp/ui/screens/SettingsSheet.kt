@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import dev.shelt33r.pulsedsp.BuildConfig
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
+import dev.shelt33r.pulsedsp.lyrics.LyricsManager
 import dev.shelt33r.pulsedsp.ui.theme.AppLanguage
 import dev.shelt33r.pulsedsp.ui.theme.LocalAppLanguage
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
@@ -90,6 +92,7 @@ import java.util.Locale
 fun SettingsSheet(
     library: LibraryManager,
     playback: PlaybackController,
+    lyricsManager: LyricsManager,
     uiPreferences: UiPreferencesManager,
     onOpenFolderPicker: () -> Unit,
     onDismiss: () -> Unit
@@ -105,12 +108,15 @@ fun SettingsSheet(
     val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
     val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
+    val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
+    val lyricsOnlineOvh by uiPreferences.lyricsOnlineOvh.collectAsState()
     val s = LocalStrings.current
 
     var appearanceExpanded by rememberSaveable { mutableStateOf(true) }
     var fontPickerExpanded by rememberSaveable { mutableStateOf(false) }
     var displayExpanded by rememberSaveable { mutableStateOf(false) }
     var libraryExpanded by rememberSaveable { mutableStateOf(false) }
+    var onlineLyricsExpanded by rememberSaveable { mutableStateOf(false) }
     var engineExpanded by rememberSaveable { mutableStateOf(false) }
     var aboutExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -458,7 +464,45 @@ fun SettingsSheet(
                 }
             }
 
-            // 4. Engine Diagnostics
+            // 4. Online Lyrics Search (opt-in, off by default)
+            val onlineLyricsSummary = buildList {
+                if (lyricsOnlineLrclib) add("LRCLIB")
+                if (lyricsOnlineOvh) add("Lyrics.ovh")
+            }.joinToString(" · ").ifEmpty { s.settingsOnlineLyricsOffSummary }
+
+            ExpandableSettingsSection(
+                icon = Icons.Rounded.FormatQuote,
+                title = s.settingsOnlineLyrics,
+                summary = onlineLyricsSummary,
+                expanded = onlineLyricsExpanded,
+                onToggle = { onlineLyricsExpanded = !onlineLyricsExpanded }
+            ) {
+                KeepScreenOnRow(
+                    title = s.lyricsSourceLrclib,
+                    subtitle = s.lyricsSourceLrclibSub,
+                    checked = lyricsOnlineLrclib,
+                    onCheckedChange = { enabled ->
+                        uiPreferences.setLyricsOnlineLrclib(enabled)
+                        if (enabled) {
+                            lyricsManager.clearNotFoundCacheAndReload(playback.currentTrack.value)
+                        }
+                    }
+                )
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+                KeepScreenOnRow(
+                    title = s.lyricsSourceOvh,
+                    subtitle = s.lyricsSourceOvhSub,
+                    checked = lyricsOnlineOvh,
+                    onCheckedChange = { enabled ->
+                        uiPreferences.setLyricsOnlineOvh(enabled)
+                        if (enabled) {
+                            lyricsManager.clearNotFoundCacheAndReload(playback.currentTrack.value)
+                        }
+                    }
+                )
+            }
+
+            // 5. Engine Diagnostics
             val apiName = if (diag.activeAudioApi == 1) "OpenSL ES" else "AAudio"
             ExpandableSettingsSection(
                 icon = Icons.Rounded.Tune,

@@ -101,6 +101,8 @@ enum PulseSettingsKeys {
     static let customHomeTitle = "custom_home_title"
     static let keepScreenOnPlayer = "keep_screen_on_player"
     static let keepScreenOnLyrics = "keep_screen_on_lyrics"
+    static let lyricsOnlineLrclibEnabled = "lyrics_online_lrclib_enabled"
+    static let lyricsOnlineOvhEnabled = "lyrics_online_ovh_enabled"
 }
 
 struct PulseStrings: Sendable {
@@ -267,6 +269,25 @@ struct PulseStrings: Sendable {
     var outputRateLabel: String { isEnglish ? "Output rate" : "Частота вывода" }
     var ioBufferLabel: String { isEnglish ? "I/O buffer" : "Текущий буфер I/O" }
     var tracksInDbLabel: String { isEnglish ? "Tracks in library" : "Треков в базе" }
+    var settingsOnlineLyrics: String { isEnglish ? "Online Lyrics Search" : "Онлайн-поиск текстов" }
+    var settingsOnlineLyricsOffSummary: String { isEnglish ? "Off (strictly offline)" : "Выкл. (строгий оффлайн)" }
+    var lyricsSourceLrclib: String { "LRCLIB (lrclib.net)" }
+    var lyricsSourceLrclibSub: String {
+        isEnglish
+            ? "Synced (.lrc) and plain lyrics, saved locally"
+            : "Синхронизированные (.lrc) и обычные тексты с кэшированием"
+    }
+    var lyricsSourceOvh: String { "Lyrics.ovh (api.lyrics.ovh)" }
+    var lyricsSourceOvhSub: String {
+        isEnglish
+            ? "Fallback plain lyrics lookup by artist and title"
+            : "Резервный поиск обычного текста по артисту и названию"
+    }
+    var onlineLyricsDisabledHint: String {
+        isEnglish
+            ? "Online search is disabled in Settings (offline mode)"
+            : "Онлайн-поиск отключён в Настройках (автономный режим)"
+    }
     var settingsAbout: String { isEnglish ? "About" : "О приложении" }
     var versionLabel: String { isEnglish ? "Version" : "Версия" }
 

@@ -454,8 +454,16 @@ void OboeAudioEngine::decoderThreadMain() {
 
                 const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
                 if (decoder_.openFd(cmd.fd, cmd.offset, cmd.length, hwSr)) {
+                    const double dur = decoder_.durationSeconds();
                     sourceSampleRate_.store(decoder_.sourceSampleRate(), std::memory_order_relaxed);
-                    durationSeconds_.store(decoder_.durationSeconds(), std::memory_order_relaxed);
+                    durationSeconds_.store(dur, std::memory_order_relaxed);
+
+                    double initialPos = 0.0;
+                    if (cmd.seekSeconds > 0.0) {
+                        initialPos = std::max(0.0, dur > 0.0 ? std::min(cmd.seekSeconds, dur) : cmd.seekSeconds);
+                        decoder_.seekToSeconds(initialPos);
+                    }
+                    seekBaseSeconds_.store(initialPos, std::memory_order_relaxed);
 
                     refillRingBuffer(decodeScratch, kInitialPreloadFrames);
                     audioReady_.store(true, std::memory_order_release);
@@ -596,10 +604,12 @@ void OboeAudioEngine::refillRingBuffer(std::vector<float>& scratch, size_t targe
     }
 }
 
-bool OboeAudioEngine::loadFd(int fd, int64_t offset, int64_t length, bool autoPlay) {
+bool OboeAudioEngine::loadFd(int fd, int64_t offset, int64_t length, bool autoPlay, double initialPositionSec) {
     if (fd < 0) return false;
     if (autoPlay) {
         isPlaying_.store(true, std::memory_order_release);
+    } else {
+        isPlaying_.store(false, std::memory_order_release);
     }
     openAndStartStreamIfNeeded();
 
@@ -613,6 +623,7 @@ bool OboeAudioEngine::loadFd(int fd, int64_t offset, int64_t length, bool autoPl
         pendingCmd_.fd = fd;
         pendingCmd_.offset = offset;
         pendingCmd_.length = length;
+        pendingCmd_.seekSeconds = std::max(0.0, initialPositionSec);
         pendingCmd_.autoPlay = autoPlay;
         hasPendingCmd_ = true;
     }

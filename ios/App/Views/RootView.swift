@@ -182,6 +182,7 @@ struct RootView: View {
             )
             .environmentObject(library)
             .environmentObject(playback)
+            .environmentObject(lyricsManager)
         }
         .sheet(isPresented: $isDSPPresented) {
             DSPSheetView()

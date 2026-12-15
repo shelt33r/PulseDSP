@@ -53,6 +53,7 @@ class PulsePlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val app = application as PulseDSPApplication
+        app.playbackController.persistStateSync()
         if (!app.playbackController.isPlaying.value) {
             stopSelf()
         }

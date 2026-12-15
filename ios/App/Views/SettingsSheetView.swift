@@ -4,6 +4,7 @@ struct SettingsSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var lyricsManager: LyricsManager
 
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
@@ -16,10 +17,13 @@ struct SettingsSheetView: View {
     @AppStorage(PulseSettingsKeys.customHomeTitle) private var customHomeTitle: String = ""
     @AppStorage(PulseSettingsKeys.keepScreenOnPlayer) private var keepScreenOnPlayer: Bool = false
     @AppStorage(PulseSettingsKeys.keepScreenOnLyrics) private var keepScreenOnLyrics: Bool = false
+    @AppStorage(PulseSettingsKeys.lyricsOnlineLrclibEnabled) private var lyricsOnlineLrclibEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.lyricsOnlineOvhEnabled) private var lyricsOnlineOvhEnabled: Bool = false
 
     @State private var appearanceExpanded: Bool = true
     @State private var displayExpanded: Bool = false
     @State private var libraryExpanded: Bool = false
+    @State private var onlineLyricsExpanded: Bool = false
     @State private var engineExpanded: Bool = false
     @State private var aboutExpanded: Bool = false
 
@@ -331,7 +335,47 @@ struct SettingsSheetView: View {
                             }
                         }
 
-                        // 4. Аудиодвижок
+                        // 4. Онлайн-поиск текстов (опционально, выкл. по умолчанию)
+                        let onlineLyricsSummary: String = {
+                            var active: [String] = []
+                            if lyricsOnlineLrclibEnabled { active.append("LRCLIB") }
+                            if lyricsOnlineOvhEnabled { active.append("Lyrics.ovh") }
+                            return active.isEmpty ? strings.settingsOnlineLyricsOffSummary : active.joined(separator: " · ")
+                        }()
+
+                        ExpandableSettingsSection(
+                            icon: "quote.bubble.fill",
+                            title: strings.settingsOnlineLyrics,
+                            summary: onlineLyricsSummary,
+                            oledModeEnabled: oledModeEnabled,
+                            isExpanded: $onlineLyricsExpanded
+                        ) {
+                            VStack(spacing: 0) {
+                                SettingsToggleRow(
+                                    title: strings.lyricsSourceLrclib,
+                                    subtitle: strings.lyricsSourceLrclibSub,
+                                    isOn: $lyricsOnlineLrclibEnabled
+                                )
+                                Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
+                                SettingsToggleRow(
+                                    title: strings.lyricsSourceOvh,
+                                    subtitle: strings.lyricsSourceOvhSub,
+                                    isOn: $lyricsOnlineOvhEnabled
+                                )
+                            }
+                        }
+                        .onChange(of: lyricsOnlineLrclibEnabled) { enabled in
+                            if enabled {
+                                lyricsManager.clearNotFoundCacheAndReload(for: playback.currentTrack)
+                            }
+                        }
+                        .onChange(of: lyricsOnlineOvhEnabled) { enabled in
+                            if enabled {
+                                lyricsManager.clearNotFoundCacheAndReload(for: playback.currentTrack)
+                            }
+                        }
+
+                        // 5. Аудиодвижок
                         ExpandableSettingsSection(
                             icon: "slider.horizontal.3",
                             title: strings.settingsAudioEngine,

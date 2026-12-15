@@ -31,7 +31,7 @@ class PulseDSPApplication : Application() {
         audioEffectSessionManager = AudioEffectSessionManager(this)
         playbackController = PlaybackController(this, libraryManager, audioEffectSessionManager)
         playbackController.setPowerSavingMode(uiPreferences.powerSavingMode.value)
-        lyricsManager = LyricsManager(this, playbackController)
+        lyricsManager = LyricsManager(this, playbackController, uiPreferences)
 
         // Pre-load local .lrc / embedded lyrics immediately when track starts playing
         playbackController.onTrackChangedForLyrics = { track ->
@@ -40,6 +40,7 @@ class PulseDSPApplication : Application() {
         libraryManager.onFavoriteChanged = { id, fav ->
             playbackController.syncFavoriteState(id, fav)
         }
+        playbackController.restorePersistedState()
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {

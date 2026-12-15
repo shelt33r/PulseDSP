@@ -89,6 +89,16 @@ class UiPreferencesManager(context: Context) {
     )
     val customHomeTitle: StateFlow<String> = _customHomeTitle.asStateFlow()
 
+    private val _lyricsOnlineLrclib = MutableStateFlow(
+        prefs.getBoolean(KEY_LYRICS_ONLINE_LRCLIB, false)
+    )
+    val lyricsOnlineLrclib: StateFlow<Boolean> = _lyricsOnlineLrclib.asStateFlow()
+
+    private val _lyricsOnlineOvh = MutableStateFlow(
+        prefs.getBoolean(KEY_LYRICS_ONLINE_OVH, false)
+    )
+    val lyricsOnlineOvh: StateFlow<Boolean> = _lyricsOnlineOvh.asStateFlow()
+
     fun setFontOption(option: PulseFontOption) {
         if (_fontOption.value == option) return
         _fontOption.value = option
@@ -126,6 +136,18 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putString(KEY_CUSTOM_HOME_TITLE, cleaned).apply()
     }
 
+    fun setLyricsOnlineLrclib(enabled: Boolean) {
+        if (_lyricsOnlineLrclib.value == enabled) return
+        _lyricsOnlineLrclib.value = enabled
+        prefs.edit().putBoolean(KEY_LYRICS_ONLINE_LRCLIB, enabled).apply()
+    }
+
+    fun setLyricsOnlineOvh(enabled: Boolean) {
+        if (_lyricsOnlineOvh.value == enabled) return
+        _lyricsOnlineOvh.value = enabled
+        prefs.edit().putBoolean(KEY_LYRICS_ONLINE_OVH, enabled).apply()
+    }
+
     private companion object {
         const val PREFS_NAME = "pulsedsp_ui_prefs"
         const val KEY_FONT_OPTION = "app_font_option"
@@ -134,5 +156,7 @@ class UiPreferencesManager(context: Context) {
         const val KEY_KEEP_SCREEN_ON_LYRICS = "keep_screen_on_lyrics"
         const val KEY_POWER_SAVING_MODE = "power_saving_mode_enabled"
         const val KEY_CUSTOM_HOME_TITLE = "custom_home_title"
+        const val KEY_LYRICS_ONLINE_LRCLIB = "lyrics_online_lrclib_enabled"
+        const val KEY_LYRICS_ONLINE_OVH = "lyrics_online_ovh_enabled"
     }
 }
