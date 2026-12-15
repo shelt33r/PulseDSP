@@ -6,39 +6,34 @@ struct SettingsSheetView: View {
     @EnvironmentObject private var playback: PlaybackController
 
     var onOpenFolderPicker: (() -> Void)? = nil
+    var onOpenImportFiles: (() -> Void)? = nil
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Медиатека и папки") {
+                Section("Медиатека и папка PulseDSP") {
                     if let onOpenFolderPicker = onOpenFolderPicker {
                         Button {
                             onOpenFolderPicker()
                         } label: {
-                            Label("Добавить папку с музыкой", systemImage: "folder.badge.plus")
+                            Label("Импортировать папку в PulseDSP", systemImage: "folder.badge.plus")
                                 .foregroundColor(PulseTheme.accent)
                         }
                     }
 
-                    ForEach(library.linkedFolders) { folder in
-                        HStack {
-                            Label(folder.displayName, systemImage: "folder.fill")
-                                .foregroundColor(.white)
-                            Spacer()
-                            Button(role: .destructive) {
-                                library.removeMusicFolder(id: folder.id)
-                            } label: {
-                                Image(systemName: "trash")
-                                    .foregroundColor(.red.opacity(0.85))
-                            }
-                            .buttonStyle(.borderless)
+                    if let onOpenImportFiles = onOpenImportFiles {
+                        Button {
+                            onOpenImportFiles()
+                        } label: {
+                            Label("Импортировать файлы в PulseDSP", systemImage: "plus.circle")
+                                .foregroundColor(PulseTheme.accent)
                         }
                     }
 
                     Button {
                         library.openInFilesApp()
                     } label: {
-                        Label("Открыть папку в «Файлах»", systemImage: "folder")
+                        Label("Открыть папку PulseDSP в «Файлах»", systemImage: "folder")
                             .foregroundColor(PulseTheme.accent)
                     }
 

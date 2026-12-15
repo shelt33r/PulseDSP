@@ -97,7 +97,7 @@ struct LibraryView: View {
                             } label: {
                                 LibraryCategoryRow(
                                     icon: "folder.badge.plus",
-                                    title: "Выбрать папку с музыкой",
+                                    title: "Импортировать папку в PulseDSP",
                                     countText: nil
                                 )
                             }

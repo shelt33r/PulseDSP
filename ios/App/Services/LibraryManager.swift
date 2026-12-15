@@ -2,16 +2,11 @@ import Foundation
 import AVFoundation
 import UIKit
 
-private struct ScanRootDescriptor: Sendable {
-    let folderId: String?
-    let url: URL
-}
-
 @MainActor
 final class LibraryManager: ObservableObject {
     @Published private(set) var tracks: [Track] = []
-    @Published private(set) var linkedFolders: [LinkedMusicFolder] = []
     @Published private(set) var isScanning: Bool = false
+    @Published private(set) var isImporting: Bool = false
     @Published var sortOrder: TrackSortOrder = .trackNumber {
         didSet {
             UserDefaults.standard.set(sortOrder.rawValue, forKey: Self.sortOrderKey)
@@ -24,7 +19,26 @@ final class LibraryManager: ObservableObject {
     private static let sortOrderKey = "PulseDSP.SortOrder.v1"
     private let supportedExtensions: Set<String> = ["mp3", "flac", "m4a", "aac", "wav", "aiff", "aif", "alac"]
     private let artworkMemCache = NSCache<NSString, UIImage>()
-    private var activeFolderURLs: [String: URL] = [:]
+    private var pendingRescan: Bool = false
+
+    /// App's own `Documents/` directory (shown in iOS Files app as "На iPhone → PulseDSP").
+    nonisolated static var documentsURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
+    }
+
+    /// Ensures `Documents/` exists and is non-empty (creates an empty `.keep` file if needed)
+    /// so iOS immediately shows the `PulseDSP` folder under "На iPhone" in the Files app.
+    nonisolated static func ensureDocumentsFolderVisible() {
+        let fm = FileManager.default
+        let docs = documentsURL
+        try? fm.createDirectory(at: docs, withIntermediateDirectories: true)
+        let contents = (try? fm.contentsOfDirectory(atPath: docs.path)) ?? []
+        if contents.isEmpty {
+            let keepURL = docs.appendingPathComponent(".keep")
+            fm.createFile(atPath: keepURL.path, contents: Data())
+        }
+    }
 
     private var cacheDir: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -34,7 +48,6 @@ final class LibraryManager: ObservableObject {
     private var indexURL: URL { cacheDir.appendingPathComponent("library_index.json") }
     private var favoritesURL: URL { cacheDir.appendingPathComponent("favorites.json") }
     private var playStatsURL: URL { cacheDir.appendingPathComponent("play_stats.json") }
-    private var linkedFoldersURL: URL { cacheDir.appendingPathComponent("linked_folders.json") }
     private var artworkDir: URL { cacheDir.appendingPathComponent("artwork", isDirectory: true) }
 
     init() {
@@ -49,56 +62,15 @@ final class LibraryManager: ObservableObject {
 
     private func ensureDirectories() {
         let fm = FileManager.default
+        Self.ensureDocumentsFolderVisible()
         try? fm.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: artworkDir, withIntermediateDirectories: true)
     }
 
     private func loadPersistedState() {
-        if let data = try? Data(contentsOf: linkedFoldersURL),
-           let folders = try? JSONDecoder().decode([LinkedMusicFolder].self, from: data) {
-            var updatedFolders: [LinkedMusicFolder] = []
-            var didRefreshBookmark = false
-            for var folder in folders {
-                var isStale = false
-                if let resolved = try? URL(
-                    resolvingBookmarkData: folder.bookmarkData,
-                    options: [],
-                    relativeTo: nil,
-                    bookmarkDataIsStale: &isStale
-                ) {
-                    if resolved.startAccessingSecurityScopedResource() {
-                        activeFolderURLs[folder.id] = resolved
-                    }
-                    if isStale, let fresh = try? resolved.bookmarkData(
-                        options: .minimalBookmark,
-                        includingResourceValuesForKeys: nil,
-                        relativeTo: nil
-                    ) {
-                        folder.bookmarkData = fresh
-                        didRefreshBookmark = true
-                    }
-                    updatedFolders.append(folder)
-                }
-            }
-            self.linkedFolders = updatedFolders
-            if didRefreshBookmark {
-                saveLinkedFolders()
-            }
-        }
-
         if let data = try? Data(contentsOf: indexURL),
            let cached = try? JSONDecoder().decode([Track].self, from: data) {
-            let resolvedTracks = cached.map { track -> Track in
-                guard let fid = track.folderId,
-                      let rootURL = activeFolderURLs[fid],
-                      let rel = track.relativePath else {
-                    return track
-                }
-                var copy = track
-                copy.resolvedFilePath = rootURL.appendingPathComponent(rel).path
-                return copy
-            }
-            self.tracks = Self.sorted(resolvedTracks, by: sortOrder)
+            self.tracks = Self.sorted(cached, by: sortOrder)
         }
         if let data = try? Data(contentsOf: favoritesURL),
            let favs = try? JSONDecoder().decode(Set<String>.self, from: data) {
@@ -110,89 +82,33 @@ final class LibraryManager: ObservableObject {
         }
     }
 
-    private func saveLinkedFolders() {
-        if let data = try? JSONEncoder().encode(linkedFolders) {
-            try? data.write(to: linkedFoldersURL, options: .atomic)
-        }
-    }
-
-    func addMusicFolder(from url: URL) {
-        let accessed = url.startAccessingSecurityScopedResource()
-        let standardized = url.standardizedFileURL
-
-        if let existing = linkedFolders.first(where: { activeFolderURLs[$0.id]?.standardizedFileURL == standardized }) {
-            if let fresh = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil),
-               let idx = linkedFolders.firstIndex(where: { $0.id == existing.id }) {
-                linkedFolders[idx].bookmarkData = fresh
-                saveLinkedFolders()
-            }
-            if accessed {
-                activeFolderURLs[existing.id]?.stopAccessingSecurityScopedResource()
-                activeFolderURLs[existing.id] = url
-            }
-            rescan()
-            return
-        }
-
-        guard let bookmark = try? url.bookmarkData(
-            options: .minimalBookmark,
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        ) else {
-            if accessed { url.stopAccessingSecurityScopedResource() }
-            return
-        }
-
-        let folderId = UUID().uuidString
-        let displayName = url.lastPathComponent.isEmpty ? "Папка с музыкой" : url.lastPathComponent
-        let folder = LinkedMusicFolder(id: folderId, displayName: displayName, bookmarkData: bookmark)
-        linkedFolders.append(folder)
-        if accessed {
-            activeFolderURLs[folderId] = url
-        }
-        saveLinkedFolders()
-        rescan()
-    }
-
-    func removeMusicFolder(id: String) {
-        if let active = activeFolderURLs.removeValue(forKey: id) {
-            active.stopAccessingSecurityScopedResource()
-        }
-        linkedFolders.removeAll { $0.id == id }
-        saveLinkedFolders()
-        rescan()
-    }
-
     func rescan() {
-        guard !isScanning else { return }
+        if isScanning {
+            pendingRescan = true
+            return
+        }
         isScanning = true
+        pendingRescan = false
+        ensureDirectories()
+
         let existingById = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) })
         let currentSort = sortOrder
         let exts = supportedExtensions
         let artDir = artworkDir
         let idxURL = indexURL
-
         let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        var scanRoots: [ScanRootDescriptor] = [ScanRootDescriptor(folderId: nil, url: docsURL)]
-        for folder in linkedFolders {
-            if let resolved = activeFolderURLs[folder.id] {
-                scanRoots.append(ScanRootDescriptor(folderId: folder.id, url: resolved))
-            }
-        }
 
         Task.detached(priority: .utility) {
             let fm = FileManager.default
             var discovered: [Track] = []
             var seenIds = Set<String>()
 
-            for root in scanRoots {
-                guard let enumerator = fm.enumerator(
-                    at: root.url,
-                    includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey],
-                    options: [.skipsHiddenFiles]
-                ) else { continue }
-
-                let rootPath = root.url.standardizedFileURL.path
+            if let enumerator = fm.enumerator(
+                at: docsURL,
+                includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                let docsPath = docsURL.standardizedFileURL.path
                 while let obj = enumerator.nextObject() as? URL {
                     let ext = obj.pathExtension.lowercased()
                     guard exts.contains(ext) else { continue }
@@ -200,31 +116,27 @@ final class LibraryManager: ObservableObject {
                           res.isRegularFile == true else { continue }
 
                     let fullPath = obj.standardizedFileURL.path
-                    let relPath = fullPath.hasPrefix(rootPath + "/")
-                        ? String(fullPath.dropFirst(rootPath.count + 1))
+                    let relPath = fullPath.hasPrefix(docsPath + "/")
+                        ? String(fullPath.dropFirst(docsPath.count + 1))
                         : obj.lastPathComponent
-                    let trackId = root.folderId.map { "\($0)/\(relPath)" } ?? relPath
-                    guard !seenIds.contains(trackId) else { continue }
-                    seenIds.insert(trackId)
+                    guard !seenIds.contains(relPath) else { continue }
+                    seenIds.insert(relPath)
 
                     let modDate = res.contentModificationDate ?? Date.distantPast
                     let addDate = res.creationDate ?? modDate
                     let fileSize = Int64(res.fileSize ?? 0)
 
-                    if var cached = existingById[trackId],
+                    if let cached = existingById[relPath],
                        abs(cached.modifiedDate.timeIntervalSince(modDate)) < 1.0,
                        cached.fileSize == fileSize {
-                        cached.resolvedFilePath = root.folderId != nil ? fullPath : nil
                         discovered.append(cached)
                         continue
                     }
 
                     let parsed = await Self.extractTrackMetadata(
                         url: obj,
-                        trackId: trackId,
-                        folderId: root.folderId,
+                        trackId: relPath,
                         relativePath: relPath,
-                        resolvedFilePath: root.folderId != nil ? fullPath : nil,
                         fileSize: fileSize,
                         dateAdded: addDate,
                         modifiedDate: modDate,
@@ -242,48 +154,192 @@ final class LibraryManager: ObservableObject {
             await MainActor.run {
                 self.tracks = sorted
                 self.isScanning = false
+                if self.pendingRescan {
+                    self.pendingRescan = false
+                    self.rescan()
+                }
             }
         }
     }
 
     func importFile(from url: URL) {
-        let accessed = url.startAccessingSecurityScopedResource()
-        let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-        if isDir {
-            if accessed { url.stopAccessingSecurityScopedResource() }
-            addMusicFolder(from: url)
-            return
+        importFiles(from: [url])
+    }
+
+    func importFiles(from urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        ensureDirectories()
+        isImporting = true
+
+        let targetRoot = Self.documentsURL
+        let audioExts = supportedExtensions
+        let importableExts = audioExts.union(["lrc", "txt"])
+
+        // Reject network URLs and acquire security-scoped access synchronously while URLs are valid
+        let localURLs = urls.filter { url in
+            if let scheme = url.scheme?.lowercased(), ["http", "https", "ftp", "sftp"].contains(scheme) {
+                return false
+            }
+            return true
+        }
+        let scopedURLs: [(url: URL, accessed: Bool)] = localURLs.map { url in
+            (url, url.startAccessingSecurityScopedResource())
         }
 
-        defer {
-            if accessed { url.stopAccessingSecurityScopedResource() }
-        }
-
-        let ext = url.pathExtension.lowercased()
-        guard supportedExtensions.contains(ext) || ext == "lrc" else { return }
-
-        let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let destURL = docsURL.appendingPathComponent(url.lastPathComponent)
-        let fm = FileManager.default
-        do {
-            if url.standardizedFileURL != destURL.standardizedFileURL {
-                if fm.fileExists(atPath: destURL.path) {
-                    try fm.removeItem(at: destURL)
+        Task.detached(priority: .userInitiated) {
+            defer {
+                for entry in scopedURLs where entry.accessed {
+                    entry.url.stopAccessingSecurityScopedResource()
                 }
-                try fm.copyItem(at: url, to: destURL)
             }
-            if ext != "lrc" {
-                rescan()
+
+            var copiedAudio = false
+            for entry in scopedURLs {
+                let srcURL = entry.url
+                let isDir = (try? srcURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                if isDir {
+                    if Self.copyDirectoryContents(from: srcURL, into: targetRoot, allowedExtensions: importableExts, audioExtensions: audioExts) {
+                        copiedAudio = true
+                    }
+                } else {
+                    let ext = srcURL.pathExtension.lowercased()
+                    guard importableExts.contains(ext) else { continue }
+                    let destURL = targetRoot.appendingPathComponent(srcURL.lastPathComponent)
+                    if Self.coordinatedCopy(from: srcURL, to: destURL), audioExts.contains(ext) {
+                        copiedAudio = true
+                    }
+                }
             }
-        } catch {
-            // Ignore duplicate/in-place errors silently
+
+            await MainActor.run {
+                self.isImporting = false
+                if copiedAudio {
+                    self.rescan()
+                }
+            }
         }
     }
 
+    func importFolder(from folderURL: URL) {
+        ensureDirectories()
+        isImporting = true
+
+        let targetRoot = Self.documentsURL
+        let audioExts = supportedExtensions
+        let importableExts = audioExts.union(["lrc", "txt"])
+        let accessed = folderURL.startAccessingSecurityScopedResource()
+
+        Task.detached(priority: .userInitiated) {
+            defer {
+                if accessed {
+                    folderURL.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            let copiedAudio = Self.copyDirectoryContents(
+                from: folderURL,
+                into: targetRoot,
+                allowedExtensions: importableExts,
+                audioExtensions: audioExts
+            )
+
+            await MainActor.run {
+                self.isImporting = false
+                if copiedAudio {
+                    self.rescan()
+                }
+            }
+        }
+    }
+
+    private nonisolated static func copyDirectoryContents(
+        from srcFolder: URL,
+        into targetRoot: URL,
+        allowedExtensions: Set<String>,
+        audioExtensions: Set<String>
+    ) -> Bool {
+        let fm = FileManager.default
+        let folderName = srcFolder.lastPathComponent.isEmpty ? "Imported" : srcFolder.lastPathComponent
+        let destBase = targetRoot.appendingPathComponent(folderName, isDirectory: true)
+        try? fm.createDirectory(at: destBase, withIntermediateDirectories: true)
+
+        guard let enumerator = fm.enumerator(
+            at: srcFolder,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return false
+        }
+
+        let resolvedSource = srcFolder.standardizedFileURL.resolvingSymlinksInPath()
+        let resolvedDest = destBase.standardizedFileURL.resolvingSymlinksInPath()
+        if resolvedSource.path == resolvedDest.path {
+            return true
+        }
+
+        let srcBasePath = resolvedSource.path.hasSuffix("/") ? resolvedSource.path : resolvedSource.path + "/"
+        var copiedAudio = false
+
+        while let obj = enumerator.nextObject() as? URL {
+            let ext = obj.pathExtension.lowercased()
+            guard allowedExtensions.contains(ext) else { continue }
+            guard let res = try? obj.resourceValues(forKeys: [.isRegularFileKey]),
+                  res.isRegularFile == true else { continue }
+
+            let fileResolved = obj.standardizedFileURL.resolvingSymlinksInPath()
+            let relPath = fileResolved.path.hasPrefix(srcBasePath)
+                ? String(fileResolved.path.dropFirst(srcBasePath.count))
+                : obj.lastPathComponent
+            let destURL = destBase.appendingPathComponent(relPath)
+
+            if coordinatedCopy(from: obj, to: destURL), audioExtensions.contains(ext) {
+                copiedAudio = true
+            }
+        }
+        return copiedAudio
+    }
+
+    private nonisolated static func coordinatedCopy(from srcURL: URL, to destURL: URL) -> Bool {
+        let fm = FileManager.default
+        guard srcURL.standardizedFileURL != destURL.standardizedFileURL else { return true }
+
+        let parent = destURL.deletingLastPathComponent()
+        try? fm.createDirectory(at: parent, withIntermediateDirectories: true)
+
+        var coordinatorError: NSError?
+        var copied = false
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(readingItemAt: srcURL, options: .withoutChanges, error: &coordinatorError) { readableURL in
+            do {
+                if fm.fileExists(atPath: destURL.path) {
+                    try fm.removeItem(at: destURL)
+                }
+                try fm.copyItem(at: readableURL, to: destURL)
+                copied = true
+            } catch {
+                copied = false
+            }
+        }
+
+        if !copied {
+            do {
+                if fm.fileExists(atPath: destURL.path) {
+                    try fm.removeItem(at: destURL)
+                }
+                try fm.copyItem(at: srcURL, to: destURL)
+                copied = true
+            } catch {
+                copied = false
+            }
+        }
+        return copied
+    }
+
     func openInFilesApp() {
-        let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let path = docsURL.path
-        if let sharedURL = URL(string: "shareddocuments://\(path)") {
+        ensureDirectories()
+        let path = Self.documentsURL.path
+        if let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+           let sharedURL = URL(string: "shareddocuments://\(encoded)") {
             UIApplication.shared.open(sharedURL)
         }
     }
@@ -402,9 +458,7 @@ final class LibraryManager: ObservableObject {
     private nonisolated static func extractTrackMetadata(
         url: URL,
         trackId: String,
-        folderId: String?,
         relativePath: String,
-        resolvedFilePath: String?,
         fileSize: Int64,
         dateAdded: Date,
         modifiedDate: Date,
@@ -502,9 +556,9 @@ final class LibraryManager: ObservableObject {
             dateAdded: dateAdded,
             modifiedDate: modifiedDate,
             artworkFileName: artworkFileName,
-            folderId: folderId,
+            folderId: nil,
             relativePath: relativePath,
-            resolvedFilePath: resolvedFilePath
+            resolvedFilePath: nil
         )
     }
 

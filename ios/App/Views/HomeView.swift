@@ -373,7 +373,7 @@ private struct EmptyLibraryCard: View {
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(.white)
 
-            Text("Выберите папку с музыкой (поддерживаются подпапки с альбомами), импортируйте файлы или скопируйте треки в «На iPhone → PulseDSP».")
+            Text("Выберите папку или файлы из любого места — они скопируются в собственную папку приложения PulseDSP (с сохранением подпапок альбомов).")
                 .font(.system(size: 14))
                 .foregroundColor(PulseTheme.secondaryText)
                 .multilineTextAlignment(.center)
@@ -382,7 +382,7 @@ private struct EmptyLibraryCard: View {
                 Button {
                     onPickFolder()
                 } label: {
-                    Text("Выбрать папку")
+                    Text("Импорт папки")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 14)

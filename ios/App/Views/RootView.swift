@@ -61,6 +61,27 @@ struct RootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            if library.isImporting {
+                VStack {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .tint(.white)
+                            .scaleEffect(0.85)
+                        Text("Копирование в папку PulseDSP...")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial)
+                    .background(Color.black.opacity(0.65))
+                    .clipShape(Capsule())
+                    .padding(.top, 8)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+            }
+
             // Floating MiniPlayer + Capsule Tab Bar
             VStack(spacing: 10) {
                 if let track = playback.currentTrack {
@@ -94,12 +115,20 @@ struct RootView: View {
                 .environmentObject(lyricsManager)
         }
         .sheet(isPresented: $isSettingsPresented) {
-            SettingsSheetView(onOpenFolderPicker: {
-                isSettingsPresented = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    isFolderImporterPresented = true
+            SettingsSheetView(
+                onOpenFolderPicker: {
+                    isSettingsPresented = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        isFolderImporterPresented = true
+                    }
+                },
+                onOpenImportFiles: {
+                    isSettingsPresented = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        isImporterPresented = true
+                    }
                 }
-            })
+            )
             .environmentObject(library)
             .environmentObject(playback)
         }
@@ -112,24 +141,14 @@ struct RootView: View {
                 .environmentObject(playback)
                 .environmentObject(lyricsManager)
         }
-        .fileImporter(
-            isPresented: $isImporterPresented,
-            allowedContentTypes: [.audio, UTType(filenameExtension: "lrc") ?? .plainText],
-            allowsMultipleSelection: true
-        ) { result in
-            if case .success(let urls) = result {
-                for url in urls {
-                    library.importFile(from: url)
-                }
+        .sheet(isPresented: $isImporterPresented) {
+            MusicFilePicker { urls in
+                library.importFiles(from: urls)
             }
         }
-        .fileImporter(
-            isPresented: $isFolderImporterPresented,
-            allowedContentTypes: [.folder],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result, let folderURL = urls.first {
-                library.addMusicFolder(from: folderURL)
+        .sheet(isPresented: $isFolderImporterPresented) {
+            MusicFolderPicker { folderURL in
+                library.importFolder(from: folderURL)
             }
         }
         .onChange(of: playback.currentTrack?.id) { _ in
