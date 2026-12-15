@@ -330,8 +330,7 @@ final class LibraryManager: ObservableObject {
         let audioExts = supportedExtensions
         let importableExts = audioExts.union(["lrc", "txt"])
 
-        // Reject network URLs; acquire & release security-scoped access one file at a time
-        // in the background loop so 300+ file imports never exceed iOS's per-process sandbox extension limit.
+        // Reject network URLs.
         let localURLs = urls.filter { url in
             if let scheme = url.scheme?.lowercased(), ["http", "https", "ftp", "sftp"].contains(scheme) {
                 return false
@@ -340,23 +339,85 @@ final class LibraryManager: ObservableObject {
         }
         guard !localURLs.isEmpty else { return }
 
+        let fm = FileManager.default
+        let tmpPath = fm.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath().path
+        let tmpPrefix = tmpPath.hasSuffix("/") ? tmpPath : tmpPath + "/"
+
+        var movedAudio = false
+        var remainingItems: [(url: URL, accessed: Bool)] = []
+
+        // Fast path: UIDocumentPickerViewController(asCopy: true) places files in the app's
+        // tmp/<bundle>-Inbox/ directory and iOS may purge them once didPickDocumentsAt returns.
+        // Move them into Documents/ synchronously via O(1) APFS rename before returning.
+        for srcURL in localURLs {
+            let srcResolved = srcURL.standardizedFileURL.resolvingSymlinksInPath()
+            let isTempCopy = srcResolved.path.hasPrefix(tmpPrefix) || srcResolved.path.contains("-Inbox/")
+            let isDir = (try? srcURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+
+            if isTempCopy && !isDir {
+                let ext = srcURL.pathExtension.lowercased()
+                guard importableExts.contains(ext) else { continue }
+
+                let destURL = targetRoot.appendingPathComponent(srcURL.lastPathComponent)
+                let destResolved = destURL.standardizedFileURL.resolvingSymlinksInPath()
+                if srcResolved.path == destResolved.path {
+                    if audioExts.contains(ext) { movedAudio = true }
+                    continue
+                }
+
+                do {
+                    if fm.fileExists(atPath: destURL.path) {
+                        try fm.removeItem(at: destURL)
+                    }
+                    try fm.moveItem(at: srcURL, to: destURL)
+                    if audioExts.contains(ext) {
+                        movedAudio = true
+                    }
+                    continue
+                } catch {
+                    // Fall back to background coordinatedCopy below.
+                }
+            }
+
+            // For non-temp URLs (external security-scoped files/folders), acquire access
+            // synchronously while the picker callback is still active.
+            let accessed = srcURL.startAccessingSecurityScopedResource()
+            remainingItems.append((url: srcURL, accessed: accessed))
+        }
+
+        if remainingItems.isEmpty {
+            if movedAudio {
+                self.rescan()
+            }
+            return
+        }
+
         isImporting = true
         importProgress = LibraryScanProgress(
             processedCount: 0,
-            totalCount: localURLs.count,
+            totalCount: remainingItems.count,
             currentFileName: ""
         )
 
+        let didMoveAudio = movedAudio
+        let itemsToCopy = remainingItems
         Task.detached(priority: .userInitiated) {
-            var copiedAudio = false
-            let total = localURLs.count
+            var copiedAudio = didMoveAudio
+            let total = itemsToCopy.count
+            var released = Array(repeating: false, count: total)
+            defer {
+                for (i, item) in itemsToCopy.enumerated() where item.accessed && !released[i] {
+                    item.url.stopAccessingSecurityScopedResource()
+                }
+            }
 
-            for (idx, srcURL) in localURLs.enumerated() {
+            for (idx, item) in itemsToCopy.enumerated() {
                 autoreleasepool {
-                    let accessed = srcURL.startAccessingSecurityScopedResource()
+                    let srcURL = item.url
                     defer {
-                        if accessed {
+                        if item.accessed && !released[idx] {
                             srcURL.stopAccessingSecurityScopedResource()
+                            released[idx] = true
                         }
                     }
 
@@ -378,7 +439,7 @@ final class LibraryManager: ObservableObject {
 
                 let processed = idx + 1
                 if idx == 0 || processed % 5 == 0 || processed == total {
-                    let name = srcURL.lastPathComponent
+                    let name = item.url.lastPathComponent
                     await MainActor.run {
                         self.importProgress = LibraryScanProgress(
                             processedCount: processed,
@@ -411,9 +472,10 @@ final class LibraryManager: ObservableObject {
         let targetRoot = Self.documentsURL
         let audioExts = supportedExtensions
         let importableExts = audioExts.union(["lrc", "txt"])
+        // Acquire security-scoped access synchronously while the picker callback is still active.
+        let accessed = folderURL.startAccessingSecurityScopedResource()
 
         Task.detached(priority: .userInitiated) {
-            let accessed = folderURL.startAccessingSecurityScopedResource()
             defer {
                 if accessed {
                     folderURL.stopAccessingSecurityScopedResource()

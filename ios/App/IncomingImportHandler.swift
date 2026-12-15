@@ -9,7 +9,7 @@ actor IncomingImportCoordinator {
     }
 
     func processBatch(
-        urls: [URL],
+        items: [(url: URL, accessed: Bool)],
         audioExtensions: Set<String>,
         allowedExtensions: Set<String>,
         documentsURL: URL,
@@ -27,11 +27,11 @@ actor IncomingImportCoordinator {
         var importedLrc: [(url: URL, originalBaseName: String)] = []
         var rejectedCount = 0
 
-        for srcURL in urls {
+        for item in items {
             autoreleasepool { () -> Void in
-                let accessed = srcURL.startAccessingSecurityScopedResource()
+                let srcURL = item.url
                 defer {
-                    if accessed {
+                    if item.accessed {
                         srcURL.stopAccessingSecurityScopedResource()
                     }
                 }
@@ -162,7 +162,7 @@ final class IncomingImportHandler: ObservableObject {
     static let allowedExtensions: Set<String> = audioExtensions.union(["lrc"])
 
     private let coordinator = IncomingImportCoordinator()
-    private var pendingURLs: [URL] = []
+    private var pendingItems: [(url: URL, accessed: Bool)] = []
     private var coalesceTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
 
@@ -182,7 +182,9 @@ final class IncomingImportHandler: ObservableObject {
             return
         }
 
-        pendingURLs.append(url)
+        // Acquire security-scoped access synchronously while onOpenURL is active.
+        let accessed = url.startAccessingSecurityScopedResource()
+        pendingItems.append((url: url, accessed: accessed))
 
         coalesceTask?.cancel()
         coalesceTask = Task { [weak self, weak library, weak playback, weak lyricsManager] in
@@ -201,8 +203,8 @@ final class IncomingImportHandler: ObservableObject {
         playback: PlaybackController,
         lyricsManager: LyricsManager
     ) async {
-        let batch = pendingURLs
-        pendingURLs.removeAll()
+        let batch = pendingItems
+        pendingItems.removeAll()
         coalesceTask = nil
         guard !batch.isEmpty else { return }
 
@@ -214,7 +216,7 @@ final class IncomingImportHandler: ObservableObject {
         let artworkDir = library.artworkDirectoryURL
 
         let result = await coordinator.processBatch(
-            urls: batch,
+            items: batch,
             audioExtensions: Self.audioExtensions,
             allowedExtensions: Self.allowedExtensions,
             documentsURL: docsURL,
