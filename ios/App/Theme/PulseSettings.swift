@@ -43,6 +43,15 @@ enum LyricsFontFamilyOption: String, CaseIterable, Identifiable, Sendable {
         case .monospaced: return lang == .en ? "Monospaced" : "Моноширинный"
         }
     }
+
+    func shortTitle(lang: AppLanguage) -> String {
+        switch self {
+        case .default:    return lang == .en ? "Default" : "Стандартный"
+        case .rounded:    return lang == .en ? "Rounded" : "Округлый"
+        case .serif:      return lang == .en ? "Serif" : "С засечками"
+        case .monospaced: return lang == .en ? "Monospaced" : "Моноширинный"
+        }
+    }
 }
 
 enum LyricsAlignmentOption: String, CaseIterable, Identifiable, Sendable {
@@ -245,8 +254,8 @@ struct PulseStrings: Sendable {
     var settingsPowerSaving: String { isEnglish ? "Power Saving Mode" : "Режим энергосбережения" }
     var settingsPowerSavingSub: String {
         isEnglish
-            ? "Disables player blur, uses 250 ms background buffer and built-in C++ compressor"
-            : "Отключает размытие фона плеера, 250 мс буфер в фоне и встроенный C++ компрессор"
+            ? "Disables player blur and uses 250 ms background audio buffer"
+            : "Отключает размытие фона плеера и использует буфер 250 мс в фоне"
     }
     var keepScreenOnPlayer: String { isEnglish ? "Keep screen on in Player" : "Не выключать экран в плеере" }
     var keepScreenOnPlayerSub: String {

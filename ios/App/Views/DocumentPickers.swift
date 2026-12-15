@@ -5,18 +5,12 @@ import UniformTypeIdentifiers
 struct MusicFilePicker: UIViewControllerRepresentable {
     let onFilesPicked: ([URL]) -> Void
 
-    static let audioContentTypes: [UTType] = {
-        var types: [UTType] = [.audio, .mp3, .wav, .mpeg4Audio, .aiff]
-        for identifier in ["org.xiph.flac"] {
-            if let type = UTType(identifier) {
-                types.append(type)
-            }
-        }
-        if let lrc = UTType(filenameExtension: "lrc") {
-            types.append(lrc)
-        }
-        return types
-    }()
+    // Use standard built-in UTType.data instead of custom UTTypes (like dev.shelt33r.lrc):
+    // DOCRemoteViewController (out-of-process Files picker) can reject or drop the whole
+    // multi-selection batch when a custom UTType (.lrc) is selected alongside audio files.
+    // Folders do not conform to .data (they remain navigable), and LibraryManager filters
+    // strictly by supported audio + .lrc/.txt extensions.
+    static let audioContentTypes: [UTType] = [.data]
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         // asCopy: true copies/clones picked files into the app's own tmp/Inbox sandbox,

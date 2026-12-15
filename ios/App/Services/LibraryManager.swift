@@ -36,6 +36,8 @@ final class LibraryManager: ObservableObject {
     @Published private(set) var isImporting: Bool = false
     @Published private(set) var scanProgress: LibraryScanProgress? = nil
     @Published private(set) var importProgress: LibraryScanProgress? = nil
+    @Published private(set) var importBannerMessage: String? = nil
+    private var importBannerTask: Task<Void, Never>?
     @Published var sortOrder: TrackSortOrder = .trackNumber {
         didSet {
             UserDefaults.standard.set(sortOrder.rawValue, forKey: Self.sortOrderKey)
@@ -318,6 +320,16 @@ final class LibraryManager: ObservableObject {
         }
     }
 
+    private func showImportBanner(_ message: String) {
+        importBannerTask?.cancel()
+        importBannerMessage = message
+        importBannerTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.importBannerMessage = nil
+        }
+    }
+
     func importFile(from url: URL) {
         importFiles(from: [url])
     }
@@ -343,7 +355,8 @@ final class LibraryManager: ObservableObject {
         let tmpPath = fm.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath().path
         let tmpPrefix = tmpPath.hasSuffix("/") ? tmpPath : tmpPath + "/"
 
-        var movedAudio = false
+        var movedAudioCount = 0
+        var movedLyricsCount = 0
         var remainingItems: [(url: URL, accessed: Bool)] = []
 
         // Fast path: UIDocumentPickerViewController(asCopy: true) places files in the app's
@@ -356,12 +369,15 @@ final class LibraryManager: ObservableObject {
 
             if isTempCopy && !isDir {
                 let ext = srcURL.pathExtension.lowercased()
-                guard importableExts.contains(ext) else { continue }
+                guard importableExts.contains(ext) else {
+                    try? fm.removeItem(at: srcURL)
+                    continue
+                }
 
                 let destURL = targetRoot.appendingPathComponent(srcURL.lastPathComponent)
                 let destResolved = destURL.standardizedFileURL.resolvingSymlinksInPath()
                 if srcResolved.path == destResolved.path {
-                    if audioExts.contains(ext) { movedAudio = true }
+                    if audioExts.contains(ext) { movedAudioCount += 1 } else { movedLyricsCount += 1 }
                     continue
                 }
 
@@ -371,7 +387,9 @@ final class LibraryManager: ObservableObject {
                     }
                     try fm.moveItem(at: srcURL, to: destURL)
                     if audioExts.contains(ext) {
-                        movedAudio = true
+                        movedAudioCount += 1
+                    } else {
+                        movedLyricsCount += 1
                     }
                     continue
                 } catch {
@@ -385,9 +403,14 @@ final class LibraryManager: ObservableObject {
             remainingItems.append((url: srcURL, accessed: accessed))
         }
 
+        let isEnglish = UserDefaults.standard.string(forKey: PulseSettingsKeys.language) == AppLanguage.en.rawValue
+
         if remainingItems.isEmpty {
-            if movedAudio {
+            if movedAudioCount > 0 {
                 self.rescan()
+                showImportBanner(isEnglish ? "Added tracks: \(movedAudioCount)" : "Добавлено треков: \(movedAudioCount)")
+            } else if movedLyricsCount > 0 {
+                showImportBanner(isEnglish ? "Added lyrics files: \(movedLyricsCount)" : "Добавлено текстов: \(movedLyricsCount)")
             }
             return
         }
@@ -399,10 +422,12 @@ final class LibraryManager: ObservableObject {
             currentFileName: ""
         )
 
-        let didMoveAudio = movedAudio
+        let baseAudioCount = movedAudioCount
+        let baseLyricsCount = movedLyricsCount
         let itemsToCopy = remainingItems
         Task.detached(priority: .userInitiated) {
-            var copiedAudio = didMoveAudio
+            var copiedAudioCount = baseAudioCount
+            var copiedLyricsCount = baseLyricsCount
             let total = itemsToCopy.count
             var released = Array(repeating: false, count: total)
             defer {
@@ -423,15 +448,19 @@ final class LibraryManager: ObservableObject {
 
                     let isDir = (try? srcURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
                     if isDir {
-                        if Self.copyDirectoryContents(from: srcURL, into: targetRoot, allowedExtensions: importableExts, audioExtensions: audioExts) {
-                            copiedAudio = true
-                        }
+                        let res = Self.copyDirectoryContents(from: srcURL, into: targetRoot, allowedExtensions: importableExts, audioExtensions: audioExts)
+                        copiedAudioCount += res.copiedAudio
+                        copiedLyricsCount += res.copiedLyrics
                     } else {
                         let ext = srcURL.pathExtension.lowercased()
                         if importableExts.contains(ext) {
                             let destURL = targetRoot.appendingPathComponent(srcURL.lastPathComponent)
-                            if Self.coordinatedCopy(from: srcURL, to: destURL), audioExts.contains(ext) {
-                                copiedAudio = true
+                            if Self.coordinatedCopy(from: srcURL, to: destURL) {
+                                if audioExts.contains(ext) {
+                                    copiedAudioCount += 1
+                                } else {
+                                    copiedLyricsCount += 1
+                                }
                             }
                         }
                     }
@@ -450,11 +479,16 @@ final class LibraryManager: ObservableObject {
                 }
             }
 
+            let finalAudio = copiedAudioCount
+            let finalLyrics = copiedLyricsCount
             await MainActor.run {
                 self.isImporting = false
                 self.importProgress = nil
-                if copiedAudio {
+                if finalAudio > 0 {
                     self.rescan()
+                    self.showImportBanner(isEnglish ? "Added tracks: \(finalAudio)" : "Добавлено треков: \(finalAudio)")
+                } else if finalLyrics > 0 {
+                    self.showImportBanner(isEnglish ? "Added lyrics files: \(finalLyrics)" : "Добавлено текстов: \(finalLyrics)")
                 }
             }
         }
@@ -472,6 +506,7 @@ final class LibraryManager: ObservableObject {
         let targetRoot = Self.documentsURL
         let audioExts = supportedExtensions
         let importableExts = audioExts.union(["lrc", "txt"])
+        let isEnglish = UserDefaults.standard.string(forKey: PulseSettingsKeys.language) == AppLanguage.en.rawValue
         // Acquire security-scoped access synchronously while the picker callback is still active.
         let accessed = folderURL.startAccessingSecurityScopedResource()
 
@@ -482,7 +517,7 @@ final class LibraryManager: ObservableObject {
                 }
             }
 
-            let copiedAudio = Self.copyDirectoryContents(
+            let result = Self.copyDirectoryContents(
                 from: folderURL,
                 into: targetRoot,
                 allowedExtensions: importableExts,
@@ -492,8 +527,23 @@ final class LibraryManager: ObservableObject {
             await MainActor.run {
                 self.isImporting = false
                 self.importProgress = nil
-                if copiedAudio {
+                if result.copiedAudio > 0 {
                     self.rescan()
+                    self.showImportBanner(isEnglish ? "Imported from folder: \(result.copiedAudio)" : "Добавлено из папки: \(result.copiedAudio)")
+                } else if result.copiedLyrics > 0 {
+                    self.showImportBanner(isEnglish ? "Imported lyrics: \(result.copiedLyrics)" : "Добавлено текстов: \(result.copiedLyrics)")
+                } else if !accessed || result.permissionDenied {
+                    self.showImportBanner(
+                        isEnglish
+                            ? "iOS denied folder access — copy it via Files → PulseDSP"
+                            : "iOS не дала доступ к папке — скопируйте её в «Файлы → PulseDSP»"
+                    )
+                } else {
+                    self.showImportBanner(
+                        isEnglish
+                            ? "No supported audio files found in folder"
+                            : "В папке не найдено аудиофайлов"
+                    )
                 }
             }
         }
@@ -504,48 +554,122 @@ final class LibraryManager: ObservableObject {
         into targetRoot: URL,
         allowedExtensions: Set<String>,
         audioExtensions: Set<String>
-    ) -> Bool {
+    ) -> (copiedAudio: Int, copiedLyrics: Int, permissionDenied: Bool) {
         let fm = FileManager.default
         let folderName = srcFolder.lastPathComponent.isEmpty ? "Imported" : srcFolder.lastPathComponent
         let destBase = targetRoot.appendingPathComponent(folderName, isDirectory: true)
-        try? fm.createDirectory(at: destBase, withIntermediateDirectories: true)
 
-        guard let enumerator = fm.enumerator(
-            at: srcFolder,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return false
-        }
+        var copiedAudio = 0
+        var copiedLyrics = 0
+        var permissionDenied = false
 
-        let resolvedSource = srcFolder.standardizedFileURL.resolvingSymlinksInPath()
-        let resolvedDest = destBase.standardizedFileURL.resolvingSymlinksInPath()
-        if resolvedSource.path == resolvedDest.path {
-            return true
-        }
+        func performWalk(on rootFolder: URL) {
+            let resolvedSource = rootFolder.standardizedFileURL.resolvingSymlinksInPath()
+            let resolvedDest = destBase.standardizedFileURL.resolvingSymlinksInPath()
+            if resolvedSource.path == resolvedDest.path {
+                // Folder is already inside Documents/
+                if let items = try? fm.contentsOfDirectory(at: rootFolder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+                    for item in items where audioExtensions.contains(item.pathExtension.lowercased()) {
+                        copiedAudio += 1
+                    }
+                }
+                return
+            }
 
-        let srcBasePath = resolvedSource.path.hasSuffix("/") ? resolvedSource.path : resolvedSource.path + "/"
-        var copiedAudio = false
+            let srcBasePath = resolvedSource.path.hasSuffix("/") ? resolvedSource.path : resolvedSource.path + "/"
 
-        while let obj = enumerator.nextObject() as? URL {
-            autoreleasepool {
-                let ext = obj.pathExtension.lowercased()
-                guard allowedExtensions.contains(ext) else { return }
-                guard let res = try? obj.resourceValues(forKeys: [.isRegularFileKey]),
-                      res.isRegularFile == true else { return }
+            func copyOneFile(_ obj: URL) {
+                autoreleasepool {
+                    let isDir = (try? obj.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                    guard !isDir else { return }
 
-                let fileResolved = obj.standardizedFileURL.resolvingSymlinksInPath()
-                let relPath = fileResolved.path.hasPrefix(srcBasePath)
-                    ? String(fileResolved.path.dropFirst(srcBasePath.count))
-                    : obj.lastPathComponent
-                let destURL = destBase.appendingPathComponent(relPath)
+                    let ext = obj.pathExtension.lowercased()
+                    guard allowedExtensions.contains(ext) else { return }
 
-                if coordinatedCopy(from: obj, to: destURL), audioExtensions.contains(ext) {
-                    copiedAudio = true
+                    let fileResolved = obj.standardizedFileURL.resolvingSymlinksInPath()
+                    let relPath = fileResolved.path.hasPrefix(srcBasePath)
+                        ? String(fileResolved.path.dropFirst(srcBasePath.count))
+                        : obj.lastPathComponent
+                    let destURL = destBase.appendingPathComponent(relPath)
+
+                    let parent = destURL.deletingLastPathComponent()
+                    try? fm.createDirectory(at: parent, withIntermediateDirectories: true)
+
+                    var copied = false
+                    do {
+                        if fm.fileExists(atPath: destURL.path) {
+                            try fm.removeItem(at: destURL)
+                        }
+                        try fm.copyItem(at: obj, to: destURL)
+                        copied = true
+                    } catch let err as NSError {
+                        if err.domain == NSCocoaErrorDomain && (err.code == 257 || err.code == 513) {
+                            permissionDenied = true
+                        }
+                    }
+
+                    if !copied {
+                        // Fallback: stream/read bytes directly when copyItem across FileProvider fails.
+                        if let data = try? Data(contentsOf: obj, options: .mappedIfSafe) {
+                            if (try? data.write(to: destURL, options: .atomic)) != nil {
+                                copied = true
+                            }
+                        }
+                    }
+
+                    if copied {
+                        if audioExtensions.contains(ext) {
+                            copiedAudio += 1
+                        } else {
+                            copiedLyrics += 1
+                        }
+                    }
+                }
+            }
+
+            // Recursive contentsOfDirectory walk (more reliable than FileManager.enumerator on FileProvider URLs).
+            var stack: [URL] = [rootFolder]
+            while let currentDir = stack.popLast() {
+                do {
+                    let children = try fm.contentsOfDirectory(
+                        at: currentDir,
+                        includingPropertiesForKeys: [.isDirectoryKey],
+                        options: [.skipsHiddenFiles]
+                    )
+                    for child in children {
+                        let isDir = (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                        if isDir {
+                            stack.append(child)
+                        } else {
+                            copyOneFile(child)
+                        }
+                    }
+                } catch let err as NSError {
+                    if err.domain == NSCocoaErrorDomain && (err.code == 257 || err.code == 513) {
+                        permissionDenied = true
+                    }
                 }
             }
         }
-        return copiedAudio
+
+        // Coordinate reading the folder first so iOS FileProvider materializes its entries.
+        var coordError: NSError?
+        var ranCoordinated = false
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(readingItemAt: srcFolder, options: .withoutChanges, error: &coordError) { coordinatedFolder in
+            ranCoordinated = true
+            performWalk(on: coordinatedFolder)
+        }
+
+        if let err = coordError, err.domain == NSCocoaErrorDomain && (err.code == 257 || err.code == 513) {
+            permissionDenied = true
+        }
+
+        if !ranCoordinated || (copiedAudio == 0 && copiedLyrics == 0) {
+            performWalk(on: srcFolder)
+        }
+
+        return (copiedAudio, copiedLyrics, permissionDenied)
     }
 
     private nonisolated static func coordinatedCopy(from srcURL: URL, to destURL: URL) -> Bool {

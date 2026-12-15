@@ -5,7 +5,7 @@ struct LyricsView: View {
     @EnvironmentObject private var lyricsManager: LyricsManager
 
     @AppStorage(PulseSettingsKeys.lyricsFontFamily) private var fontFamilyRaw: String = LyricsFontFamilyOption.default.rawValue
-    @AppStorage(PulseSettingsKeys.lyricsFontSize) private var fontSizeRaw: Double = 20.0
+    @AppStorage(PulseSettingsKeys.lyricsFontSize) private var fontSizeRaw: Double = 25.0
     @AppStorage(PulseSettingsKeys.lyricsAlignment) private var alignmentRaw: String = LyricsAlignmentOption.leading.rawValue
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
     @AppStorage(PulseSettingsKeys.lyricsOnlineLrclibEnabled) private var lyricsOnlineLrclibEnabled: Bool = false

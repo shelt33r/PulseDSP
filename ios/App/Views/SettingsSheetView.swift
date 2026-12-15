@@ -10,7 +10,7 @@ struct SettingsSheetView: View {
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
     @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsFontFamily) private var lyricsFontFamilyRaw: String = LyricsFontFamilyOption.default.rawValue
-    @AppStorage(PulseSettingsKeys.lyricsFontSize) private var lyricsFontSize: Double = 20.0
+    @AppStorage(PulseSettingsKeys.lyricsFontSize) private var lyricsFontSize: Double = 25.0
     @AppStorage(PulseSettingsKeys.lyricsAlignment) private var lyricsAlignmentRaw: String = LyricsAlignmentOption.leading.rawValue
     @AppStorage(PulseSettingsKeys.artworkCornerRadius) private var artworkCornerRadius: Double = 16.0
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
@@ -119,20 +119,43 @@ struct SettingsSheetView: View {
                                 Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
 
                                 // Lyrics Font Design (built-in iOS SF Pro designs only)
-                                HStack {
+                                HStack(alignment: .center, spacing: 12) {
                                     Text(strings.settingsLyricsFont)
                                         .font(.system(size: 15, weight: .bold))
                                         .foregroundColor(.white)
-                                    Spacer()
-                                    Picker("", selection: $lyricsFontFamilyRaw) {
+                                        .lineLimit(1)
+                                        .layoutPriority(1)
+                                    Spacer(minLength: 8)
+                                    Menu {
                                         ForEach(LyricsFontFamilyOption.allCases) { opt in
-                                            Text(opt.title(lang: language)).tag(opt.rawValue)
+                                            Button {
+                                                lyricsFontFamilyRaw = opt.rawValue
+                                            } label: {
+                                                if opt.rawValue == lyricsFontFamilyRaw {
+                                                    Label(opt.title(lang: language), systemImage: "checkmark")
+                                                } else {
+                                                    Text(opt.title(lang: language))
+                                                }
+                                            }
                                         }
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Text(lyricsFontOption.shortTitle(lang: language))
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.85)
+                                            Image(systemName: "chevron.up.chevron.down")
+                                                .font(.system(size: 11, weight: .semibold))
+                                        }
+                                        .foregroundColor(PulseTheme.accent)
+                                        .padding(.vertical, 6)
+                                        .padding(.horizontal, 10)
+                                        .background(PulseTheme.accent.opacity(0.12))
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     }
-                                    .tint(PulseTheme.accent)
                                 }
                                 .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
+                                .padding(.vertical, 10)
 
                                 Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
 

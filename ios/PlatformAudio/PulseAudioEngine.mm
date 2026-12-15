@@ -435,8 +435,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     }
 
     pulsedsp_ios::AUv3RTState *rt = _rtState;
-    const bool wantAUv3 = (_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3) &&
-                          !_powerSavingMode.load(std::memory_order_relaxed);
+    const bool wantAUv3 = (_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3);
     const bool fallbackActive = (rt == nullptr) || rt->useFallbackCompressor.load(std::memory_order_acquire);
     const bool auReady = (rt != nullptr) && rt->auReady.load(std::memory_order_acquire);
     const void *rawBlockPtr = auReady ? rt->activeRenderBlockPtr.load(std::memory_order_acquire) : nullptr;

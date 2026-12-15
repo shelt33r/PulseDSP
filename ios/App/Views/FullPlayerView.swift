@@ -3,6 +3,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct FullPlayerView: View {
+    var onDismiss: (() -> Void)? = nil
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var library: LibraryManager
@@ -21,6 +23,11 @@ struct FullPlayerView: View {
     @State private var isLrcImporterPresented = false
     @State private var playerDragOffset: CGFloat = 0
     @State private var lyricsDragOffset: CGFloat = 0
+    @State private var isDismissing: Bool = false
+
+    private var dragCornerRadius: CGFloat {
+        playerDragOffset > 0 ? min(36, playerDragOffset * 0.28) : 0
+    }
 
     private var track: Track? { playback.currentTrack }
     private var isLyricsVisible: Bool { displayMode == .lyrics }
@@ -39,7 +46,7 @@ struct FullPlayerView: View {
                     Spacer()
 
                     Button {
-                        dismiss()
+                        dismissPlayer()
                     } label: {
                         Capsule()
                             .fill(Color.white.opacity(0.30))
@@ -110,7 +117,10 @@ struct FullPlayerView: View {
                     accentColor = newColor
                 }
             )
+            .ignoresSafeArea()
+            .clipShape(RoundedRectangle(cornerRadius: dragCornerRadius, style: .continuous))
         }
+        .contentShape(Rectangle())
         .offset(y: playerDragOffset)
         .onAppear {
             updateIdleTimer()
@@ -140,7 +150,7 @@ struct FullPlayerView: View {
         }
         .fileImporter(
             isPresented: $isLrcImporterPresented,
-            allowedContentTypes: [UTType(filenameExtension: "lrc") ?? .plainText],
+            allowedContentTypes: [.data],
             allowsMultipleSelection: false
         ) { result in
             if case .success(let urls) = result,
@@ -160,10 +170,26 @@ struct FullPlayerView: View {
         UIApplication.shared.isIdleTimerDisabled = shouldKeepScreenOn
     }
 
+    private func dismissPlayer() {
+        guard !isDismissing else { return }
+        isDismissing = true
+        let screenHeight = UIScreen.main.bounds.height + 80
+        withAnimation(.easeOut(duration: 0.24)) {
+            playerDragOffset = screenHeight
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            if let onDismiss {
+                onDismiss()
+            } else {
+                dismiss()
+            }
+        }
+    }
+
     private var headerSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 10)
             .onChanged { value in
-                guard value.translation.height > 0 else { return }
+                guard !isDismissing, value.translation.height > 0 else { return }
                 if isLyricsVisible || displayMode == .queue {
                     lyricsDragOffset = value.translation.height
                 } else {
@@ -171,6 +197,7 @@ struct FullPlayerView: View {
                 }
             }
             .onEnded { value in
+                guard !isDismissing else { return }
                 if isLyricsVisible || displayMode == .queue {
                     if value.translation.height > 80 || value.predictedEndTranslation.height > 140 {
                         withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
@@ -183,10 +210,10 @@ struct FullPlayerView: View {
                         }
                     }
                 } else {
-                    if value.translation.height > 120 || value.predictedEndTranslation.height > 200 {
-                        dismiss()
+                    if value.translation.height > 110 || value.predictedEndTranslation.height > 200 {
+                        dismissPlayer()
                     } else {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                             playerDragOffset = 0
                         }
                     }
@@ -217,14 +244,15 @@ struct FullPlayerView: View {
     private var artworkDismissGesture: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard value.translation.height > 0 else { return }
+                guard !isDismissing, value.translation.height > 0 else { return }
                 playerDragOffset = value.translation.height
             }
             .onEnded { value in
-                if value.translation.height > 120 || value.predictedEndTranslation.height > 200 {
-                    dismiss()
+                guard !isDismissing else { return }
+                if value.translation.height > 110 || value.predictedEndTranslation.height > 200 {
+                    dismissPlayer()
                 } else {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                         playerDragOffset = 0
                     }
                 }

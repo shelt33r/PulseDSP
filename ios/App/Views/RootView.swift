@@ -104,7 +104,7 @@ struct RootView: View {
                     Spacer()
                 }
                 .allowsHitTesting(false)
-            } else if let banner = incomingImporter.bannerMessage {
+            } else if let banner = incomingImporter.bannerMessage ?? library.importBannerMessage {
                 VStack {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill")
@@ -113,7 +113,7 @@ struct RootView: View {
                         Text(banner)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.white)
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
@@ -136,7 +136,11 @@ struct RootView: View {
                     MiniPlayerView(
                         track: track,
                         oledModeEnabled: oledModeEnabled,
-                        onTap: { isPlayerPresented = true }
+                        onTap: {
+                            withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
+                                isPlayerPresented = true
+                            }
+                        }
                     )
                     .padding(.horizontal, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -164,12 +168,24 @@ struct RootView: View {
                 .padding(.horizontal, 12)
             }
             .padding(.bottom, 6)
-        }
-        .fullScreenCover(isPresented: $isPlayerPresented) {
-            FullPlayerView()
+
+            if isPlayerPresented {
+                FullPlayerView(onDismiss: {
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        isPlayerPresented = false
+                    }
+                })
                 .environmentObject(library)
                 .environmentObject(playback)
                 .environmentObject(lyricsManager)
+                .transition(.asymmetric(
+                    insertion: .move(edge: .bottom),
+                    removal: .identity
+                ))
+                .zIndex(50)
+            }
         }
         .sheet(isPresented: $isSettingsPresented) {
             SettingsSheetView(
