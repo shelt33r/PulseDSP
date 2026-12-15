@@ -98,42 +98,16 @@ struct DSPKnobIcon: View {
     }
 }
 
-/// Vector PulseDSP logo: crisp waveform pulse inside a #FF2D55 rounded square.
+/// PulseDSP app logo icon.
 struct PulseDSPLogoIcon: View {
     var size: CGFloat = 32
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .fill(PulseTheme.pulseAccent)
-
-            Canvas { context, canvasSize in
-                let w = canvasSize.width
-                let h = canvasSize.height
-                let midY = h * 0.52
-
-                var pulse = Path()
-                pulse.move(to: CGPoint(x: w * 0.14, y: midY))
-                pulse.addLine(to: CGPoint(x: w * 0.30, y: midY))
-                pulse.addLine(to: CGPoint(x: w * 0.40, y: h * 0.24))
-                pulse.addLine(to: CGPoint(x: w * 0.52, y: h * 0.78))
-                pulse.addLine(to: CGPoint(x: w * 0.64, y: h * 0.32))
-                pulse.addLine(to: CGPoint(x: w * 0.73, y: midY))
-                pulse.addLine(to: CGPoint(x: w * 0.86, y: midY))
-
-                context.stroke(
-                    pulse,
-                    with: .color(.white),
-                    style: StrokeStyle(
-                        lineWidth: max(1.8, size * 0.08),
-                        lineCap: .round,
-                        lineJoin: .round
-                    )
-                )
-            }
-        }
-        .frame(width: size, height: size)
-        .shadow(color: PulseTheme.pulseAccent.opacity(0.35), radius: 6, y: 2)
+        Image("AppLogo")
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(Circle())
     }
 }
 
