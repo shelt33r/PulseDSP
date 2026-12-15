@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalTextApi::class)
+
 package dev.shelt33r.pulsedsp.ui.theme
 
 import android.content.Context
@@ -11,6 +13,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.AndroidFont
