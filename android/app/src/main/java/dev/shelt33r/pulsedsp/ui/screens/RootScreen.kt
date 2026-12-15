@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +54,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -215,6 +218,7 @@ fun RootScreen(
                     isPlaying = isPlaying,
                     progress = progress,
                     onClick = { isPlayerOpen = true },
+                    onPrevious = { playback.previousTrack() },
                     onTogglePlayPause = { playback.togglePlayPause() },
                     onNext = { playback.nextTrack() }
                 )
@@ -288,9 +292,17 @@ private fun MiniPlayerCapsule(
     isPlaying: Boolean,
     progress: Float,
     onClick: () -> Unit,
+    onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit
 ) {
+    val centeredTrim = remember {
+        LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.Both
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -315,26 +327,42 @@ private fun MiniPlayerCapsule(
             Spacer(modifier = Modifier.width(12.dp))
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
             ) {
                 Text(
                     text = track.title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = LocalTextStyle.current.copy(
+                        fontSize = 15.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeightStyle = centeredTrim
+                    ),
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = track.artist,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal,
+                    style = LocalTextStyle.current.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Normal,
+                        lineHeightStyle = centeredTrim
+                    ),
                     color = PulseTheme.SecondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            IconButton(onClick = onPrevious, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.FastRewind,
+                    contentDescription = "Назад",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
             IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -343,13 +371,12 @@ private fun MiniPlayerCapsule(
                     modifier = Modifier.size(24.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
-            IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.FastForward,
                     contentDescription = "Вперёд",
                     tint = Color.White,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -375,6 +402,13 @@ private fun CapsuleTabBar(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit
 ) {
+    val centeredTrim = remember {
+        LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.Both
+        )
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -394,20 +428,24 @@ private fun CapsuleTabBar(
                     .clip(CircleShape)
                     .background(if (selected) PulseTheme.Accent.copy(alpha = 0.18f) else Color.Transparent)
                     .clickable { onSelectTab(tab) }
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
             ) {
                 Icon(
                     imageVector = tab.icon,
                     contentDescription = tab.title,
                     tint = if (selected) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(21.dp)
                 )
                 Text(
                     text = tab.title,
-                    fontSize = 10.5.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    style = LocalTextStyle.current.copy(
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        lineHeightStyle = centeredTrim
+                    ),
                     maxLines = 1,
                     softWrap = false,
                     color = if (selected) PulseTheme.Accent else Color.White.copy(alpha = 0.75f)

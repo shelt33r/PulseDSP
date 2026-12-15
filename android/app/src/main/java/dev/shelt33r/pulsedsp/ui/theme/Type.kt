@@ -27,37 +27,39 @@ import androidx.compose.ui.unit.sp
 import dev.shelt33r.pulsedsp.R
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Nunito (SIL OFL) variable font with explicit weight axis settings so
- * every weight renders accurately instead of defaulting to ExtraLight (200).
- */
-val NunitoFontFamily: FontFamily = FontFamily(
+private fun variableFontFamily(@FontRes resId: Int): FontFamily = FontFamily(
     Font(
-        resId = R.font.nunito_variable,
+        resId = resId,
         weight = FontWeight.Normal,
         variationSettings = FontVariation.Settings(FontVariation.weight(400))
     ),
     Font(
-        resId = R.font.nunito_variable,
+        resId = resId,
         weight = FontWeight.Medium,
         variationSettings = FontVariation.Settings(FontVariation.weight(500))
     ),
     Font(
-        resId = R.font.nunito_variable,
+        resId = resId,
         weight = FontWeight.SemiBold,
         variationSettings = FontVariation.Settings(FontVariation.weight(600))
     ),
     Font(
-        resId = R.font.nunito_variable,
+        resId = resId,
         weight = FontWeight.Bold,
         variationSettings = FontVariation.Settings(FontVariation.weight(700))
     ),
     Font(
-        resId = R.font.nunito_variable,
+        resId = resId,
         weight = FontWeight.ExtraBold,
         variationSettings = FontVariation.Settings(FontVariation.weight(800))
     )
 )
+
+/** Open-source variable UI font families (SIL OFL) with explicit wght axis settings. */
+val RubikFontFamily: FontFamily = variableFontFamily(R.font.rubik_variable)
+val OnestFontFamily: FontFamily = variableFontFamily(R.font.onest_variable)
+val GolosTextFontFamily: FontFamily = variableFontFamily(R.font.golos_text_variable)
+val NunitoFontFamily: FontFamily = variableFontFamily(R.font.nunito_variable)
 
 /**
  * Composite font family: Quicksand (from Lune) for Latin & digits,
@@ -168,9 +170,12 @@ private object CompositeTypefaceLoader : AndroidFont.TypefaceLoader {
 }
 
 fun PulseFontOption.toFontFamily(): FontFamily = when (this) {
-    PulseFontOption.SYSTEM -> FontFamily.Default
+    PulseFontOption.RUBIK -> RubikFontFamily
+    PulseFontOption.ONEST -> OnestFontFamily
+    PulseFontOption.GOLOS_TEXT -> GolosTextFontFamily
     PulseFontOption.NUNITO -> NunitoFontFamily
     PulseFontOption.NUNITO_QUICKSAND -> NunitoQuicksandFontFamily
+    PulseFontOption.SYSTEM -> FontFamily.Default
 }
 
 val LocalPulseFontFamily = staticCompositionLocalOf<FontFamily> { NunitoFontFamily }
