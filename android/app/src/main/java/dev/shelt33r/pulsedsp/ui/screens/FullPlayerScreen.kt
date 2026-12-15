@@ -612,7 +612,11 @@ private fun LyricsModeContent(
             .graphicsLayer { alpha = dragAlpha }
     ) {
         when (val s = state) {
-            is LyricsState.Idle -> EmptyLyricsView(LocalStrings.current.noActiveTrack, onRetrySearch, onOpenEditor)
+            is LyricsState.Idle -> EmptyLyricsView(
+                message = LocalStrings.current.noActiveTrack,
+                onRetrySearch = onRetrySearch,
+                onOpenEditor = onOpenEditor
+            )
             is LyricsState.Loading -> {
                 Column(
                     modifier = Modifier.fillMaxSize(),
