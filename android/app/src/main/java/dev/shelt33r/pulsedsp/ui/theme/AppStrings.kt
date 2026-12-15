@@ -406,9 +406,7 @@ fun TrackSortOrder.localizedTitle(lang: AppLanguage): String = when (lang) {
 fun PulseFontOption.localizedSubtitle(lang: AppLanguage): String = when (lang) {
     AppLanguage.RU -> subtitle
     AppLanguage.EN -> when (this) {
-        PulseFontOption.RUBIK -> "Geometric rounded sans with full Cyrillic"
         PulseFontOption.ONEST -> "Balanced modern UI sans for Cyrillic & Latin"
-        PulseFontOption.GOLOS_TEXT -> "Crisp UI grotesque (Paratype)"
         PulseFontOption.NUNITO -> "Soft rounded sans with full Cyrillic"
         PulseFontOption.NUNITO_QUICKSAND -> "Lune Quicksand for Latin + Nunito Cyrillic"
         PulseFontOption.SYSTEM -> "Device default system font"

@@ -23,20 +23,10 @@ enum class PulseFontOption(
     val title: String,
     val subtitle: String
 ) {
-    RUBIK(
-        id = "rubik",
-        title = "Rubik",
-        subtitle = "Геометричный со скруглёнными углами и родной кириллицей"
-    ),
     ONEST(
         id = "onest",
         title = "Onest",
         subtitle = "Сбалансированный современный UI-гротеск под русский и латиницу"
-    ),
-    GOLOS_TEXT(
-        id = "golos_text",
-        title = "Golos Text",
-        subtitle = "Чёткий интерфейс-гротеск для русского языка (Paratype)"
     ),
     NUNITO(
         id = "nunito",

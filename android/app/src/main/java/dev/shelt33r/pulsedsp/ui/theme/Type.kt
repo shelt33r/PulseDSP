@@ -56,9 +56,7 @@ private fun variableFontFamily(@FontRes resId: Int): FontFamily = FontFamily(
 )
 
 /** Open-source variable UI font families (SIL OFL) with explicit wght axis settings. */
-val RubikFontFamily: FontFamily = variableFontFamily(R.font.rubik_variable)
 val OnestFontFamily: FontFamily = variableFontFamily(R.font.onest_variable)
-val GolosTextFontFamily: FontFamily = variableFontFamily(R.font.golos_text_variable)
 val NunitoFontFamily: FontFamily = variableFontFamily(R.font.nunito_variable)
 
 /**
@@ -170,9 +168,7 @@ private object CompositeTypefaceLoader : AndroidFont.TypefaceLoader {
 }
 
 fun PulseFontOption.toFontFamily(): FontFamily = when (this) {
-    PulseFontOption.RUBIK -> RubikFontFamily
     PulseFontOption.ONEST -> OnestFontFamily
-    PulseFontOption.GOLOS_TEXT -> GolosTextFontFamily
     PulseFontOption.NUNITO -> NunitoFontFamily
     PulseFontOption.NUNITO_QUICKSAND -> NunitoQuicksandFontFamily
     PulseFontOption.SYSTEM -> FontFamily.Default
