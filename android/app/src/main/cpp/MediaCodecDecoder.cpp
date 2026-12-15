@@ -13,7 +13,7 @@ constexpr int32_t kPcmEncoding16Bit = 2;
 constexpr int32_t kPcmEncodingFloat = 4;
 constexpr int32_t kPcmEncoding24BitPacked = 21;
 constexpr int32_t kPcmEncoding32Bit = 22;
-constexpr int64_t kDequeueTimeoutUs = 5000;
+constexpr int64_t kDequeueTimeoutUs = 1000;
 } // namespace
 
 MediaCodecDecoder::~MediaCodecDecoder() {

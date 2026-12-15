@@ -9,6 +9,7 @@ namespace pulsedsp_android {
 
 namespace {
 constexpr size_t kDecodeChunkFrames = 8192;
+constexpr size_t kInitialPreloadFrames = 16384; // ~0.34 s @ 48 kHz for fast start
 constexpr size_t kLowWatermarkFrames = 72000;   // ~1.5 s @ 48 kHz
 constexpr size_t kHighWatermarkFrames = 168000; // ~3.5 s @ 48 kHz
 
@@ -72,11 +73,24 @@ bool OboeAudioEngine::openAndStartStreamIfNeeded() {
                  state == oboe::StreamState::Pausing ||
                  state == oboe::StreamState::Paused);
             if (isHealthy && !streamNeedsReopen_.load(std::memory_order_acquire)) {
-                if (isPlaying_.load(std::memory_order_relaxed) &&
-                    (state == oboe::StreamState::Paused ||
-                     state == oboe::StreamState::Open)) {
-                    if (stream_->requestStart() == oboe::Result::OK) {
+                if (isPlaying_.load(std::memory_order_relaxed)) {
+                    oboe::StreamState curState = state;
+                    if (curState == oboe::StreamState::Pausing) {
+                        oboe::StreamState nextState = curState;
+                        stream_->waitForStateChange(oboe::StreamState::Pausing, &nextState, 50 * oboe::kNanosPerMillisecond);
+                        curState = stream_->getState();
+                    }
+                    if (curState == oboe::StreamState::Started ||
+                        curState == oboe::StreamState::Starting) {
                         return true;
+                    }
+                    if (curState == oboe::StreamState::Paused ||
+                        curState == oboe::StreamState::Open ||
+                        curState == oboe::StreamState::Stopped ||
+                        curState == oboe::StreamState::Flushed) {
+                        if (stream_->requestStart() == oboe::Result::OK) {
+                            return true;
+                        }
                     }
                 } else {
                     return true;
@@ -360,7 +374,7 @@ void OboeAudioEngine::decoderThreadMain() {
                     sourceSampleRate_.store(decoder_.sourceSampleRate(), std::memory_order_relaxed);
                     durationSeconds_.store(decoder_.durationSeconds(), std::memory_order_relaxed);
 
-                    refillRingBuffer(decodeScratch, kHighWatermarkFrames);
+                    refillRingBuffer(decodeScratch, kInitialPreloadFrames);
                     audioReady_.store(true, std::memory_order_release);
                     if (cmd.autoPlay) {
                         isPlaying_.store(true, std::memory_order_release);
@@ -386,7 +400,7 @@ void OboeAudioEngine::decoderThreadMain() {
                     eofReached_.store(false, std::memory_order_relaxed);
                     trackFinishedDispatched_.store(false, std::memory_order_relaxed);
 
-                    refillRingBuffer(decodeScratch, kHighWatermarkFrames);
+                    refillRingBuffer(decodeScratch, kInitialPreloadFrames);
                     audioReady_.store(true, std::memory_order_release);
                 }
                 continue;
