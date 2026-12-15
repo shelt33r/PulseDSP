@@ -29,6 +29,7 @@ typedef NS_ENUM(NSInteger, PulseAUv3Status) {
 @property (nonatomic, readonly) PulseAUv3Status auv3Status;
 @property (nonatomic, readonly, nullable) AUAudioUnit *auv3AudioUnit;
 @property (nonatomic, readonly) BOOL isUsingAUv3Compressor;
+@property (nonatomic, readonly) BOOL isUsingFallbackCompressor;
 
 @property (nonatomic, copy, nullable) void (^onTrackFinished)(void);
 @property (nonatomic, copy, nullable) void (^onPlaybackStateChanged)(BOOL isPlaying);
@@ -61,6 +62,7 @@ typedef NS_ENUM(NSInteger, PulseAUv3Status) {
 - (void)setLimiterEnabled:(BOOL)enabled;
 
 - (void)refreshAUv3AvailabilityWithCompletion:(nullable void (^)(PulseAUv3Status status))completion;
+- (void)saveAUv3StateSnapshot;
 
 @end
 

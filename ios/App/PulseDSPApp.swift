@@ -63,9 +63,6 @@ struct PulseDSPApp: App {
                         break
                     }
                 }
-                .onOpenURL { url in
-                    library.importFile(from: url)
-                }
         }
     }
 }

@@ -65,9 +65,52 @@ void OboeAudioEngine::setTrackFinishedCallback(TrackFinishedCallback cb) {
     onTrackFinished_ = std::move(cb);
 }
 
+void OboeAudioEngine::setSeekCompletedCallback(SeekCompletedCallback cb) {
+    std::lock_guard<std::mutex> lock(cbMutex_);
+    onSeekCompleted_ = std::move(cb);
+}
+
 void OboeAudioEngine::setErrorCallback(ErrorCallback cb) {
     std::lock_guard<std::mutex> lock(cbMutex_);
     onError_ = std::move(cb);
+}
+
+void OboeAudioEngine::updateOutputLatency(oboe::AudioStream* stream) {
+    if (!stream || stream->getState() != oboe::StreamState::Started) {
+        return;
+    }
+
+    const auto latRes = stream->calculateLatencyMillis();
+    if (!latRes) {
+        // On error (e.g. OpenSL ES unsupported), preserve the last valid cached latency.
+        return;
+    }
+
+    const double raw = latRes.value();
+    if (!std::isfinite(raw) || raw < 0.0 || raw > 1500.0) {
+        return;
+    }
+
+    const double prev = smoothedLatencyMs_.load(std::memory_order_relaxed);
+    double next = raw;
+    if (prev > 0.0 && std::fabs(raw - prev) <= 80.0) {
+        next = prev * 0.8 + raw * 0.2;
+    }
+    smoothedLatencyMs_.store(next, std::memory_order_relaxed);
+}
+
+double OboeAudioEngine::refreshOutputLatency() {
+    std::lock_guard<std::mutex> lock(streamMutex_);
+    updateOutputLatency(stream_.get());
+    return getOutputLatencyMs();
+}
+
+void OboeAudioEngine::setExternalEffectSessionState(bool active, double extraLatencyMs) {
+    const double sanitized = active && std::isfinite(extraLatencyMs)
+        ? std::clamp(extraLatencyMs, 0.0, 1500.0)
+        : 0.0;
+    cachedExternalEffectLatencyMs_.store(sanitized, std::memory_order_relaxed);
+    refreshOutputLatency();
 }
 
 bool OboeAudioEngine::openAndStartStreamIfNeeded() {
@@ -92,6 +135,7 @@ bool OboeAudioEngine::openAndStartStreamIfNeeded() {
                     }
                     if (curState == oboe::StreamState::Started ||
                         curState == oboe::StreamState::Starting) {
+                        updateOutputLatency(stream_.get());
                         return true;
                     }
                     if (curState == oboe::StreamState::Paused ||
@@ -99,6 +143,7 @@ bool OboeAudioEngine::openAndStartStreamIfNeeded() {
                         curState == oboe::StreamState::Stopped ||
                         curState == oboe::StreamState::Flushed) {
                         if (stream_->requestStart() == oboe::Result::OK) {
+                            updateOutputLatency(stream_.get());
                             return true;
                         }
                     }
@@ -177,6 +222,7 @@ bool OboeAudioEngine::openAndStartStreamIfNeeded() {
             failed->close();
             return false;
         }
+        updateOutputLatency(stream_.get());
     }
     return true;
 }
@@ -387,6 +433,7 @@ void OboeAudioEngine::decoderThreadMain() {
                     if (cmd.autoPlay) {
                         isPlaying_.store(true, std::memory_order_release);
                         openAndStartStreamIfNeeded();
+                        refreshOutputLatency();
                     }
                 } else {
                     std::lock_guard<std::mutex> lock(cbMutex_);
@@ -410,6 +457,16 @@ void OboeAudioEngine::decoderThreadMain() {
 
                     refillRingBuffer(decodeScratch, kInitialPreloadFrames);
                     audioReady_.store(true, std::memory_order_release);
+                    refreshOutputLatency();
+
+                    SeekCompletedCallback seekCb;
+                    {
+                        std::lock_guard<std::mutex> lock(cbMutex_);
+                        seekCb = onSeekCompleted_;
+                    }
+                    if (seekCb) {
+                        seekCb(clamped);
+                    }
                 }
                 continue;
             } else if (cmd.type == DecoderCommand::Type::ReconfigureSampleRate ||
@@ -435,6 +492,7 @@ void OboeAudioEngine::decoderThreadMain() {
                     refillRingBuffer(decodeScratch, kHighWatermarkFrames);
                 }
                 audioReady_.store(decoder_.isOpen(), std::memory_order_release);
+                refreshOutputLatency();
                 continue;
             } else if (cmd.type == DecoderCommand::Type::ReconfigurePowerMode) {
                 const double resumePos = currentPositionSeconds();
@@ -456,6 +514,7 @@ void OboeAudioEngine::decoderThreadMain() {
                     refillRingBuffer(decodeScratch, kHighWatermarkFrames);
                 }
                 audioReady_.store(decoder_.isOpen(), std::memory_order_release);
+                refreshOutputLatency();
                 continue;
             }
         }
@@ -535,6 +594,7 @@ bool OboeAudioEngine::loadFd(int fd, int64_t offset, int64_t length, bool autoPl
 void OboeAudioEngine::play() {
     isPlaying_.store(true, std::memory_order_release);
     openAndStartStreamIfNeeded();
+    refreshOutputLatency();
     cmdCV_.notify_one();
 }
 
@@ -588,6 +648,7 @@ void OboeAudioEngine::setBackgroundMode(bool isBackground) {
         stream_->setBufferSizeInFrames(targetFrames);
         const int32_t bufFrames = stream_->getBufferSizeInFrames();
         actualBufferMs_.store((static_cast<double>(bufFrames) / safeSr) * 1000.0, std::memory_order_relaxed);
+        updateOutputLatency(stream_.get());
     }
 }
 
@@ -598,6 +659,7 @@ void OboeAudioEngine::setAudioBackend(bool useOpenSLES) {
     const double resumePos = currentPositionSeconds();
     audioReady_.store(false, std::memory_order_release);
     reopenStream();
+    refreshOutputLatency();
 
     {
         std::lock_guard<std::mutex> lock(cmdMutex_);
@@ -677,6 +739,11 @@ double OboeAudioEngine::sourceSampleRate() const {
 
 double OboeAudioEngine::actualBufferMs() const {
     return actualBufferMs_.load(std::memory_order_relaxed);
+}
+
+double OboeAudioEngine::getOutputLatencyMs() const {
+    return smoothedLatencyMs_.load(std::memory_order_relaxed) +
+           cachedExternalEffectLatencyMs_.load(std::memory_order_relaxed);
 }
 
 int OboeAudioEngine::activeAudioApi() const {

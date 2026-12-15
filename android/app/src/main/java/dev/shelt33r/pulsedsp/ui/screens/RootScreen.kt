@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Home
@@ -125,6 +127,7 @@ fun RootScreen(
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
     val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
     val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
+    val importBannerMessage by library.importBannerMessage.collectAsState()
 
     LaunchedEffect(currentTrack?.id) {
         lyricsManager.loadLyrics(currentTrack)
@@ -283,6 +286,8 @@ fun RootScreen(
                         activeCollection = LibraryCollection.FOLDERS
                     },
                     onOpenFolderPicker = { folderPickerLauncher.launch(null) },
+                    onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
+                    onOpenSettings = { isSettingsOpen = true },
                     onOpenLrcEditor = { lrcEditorTrack = it },
                     onOpenDSP = { isDspOpen = true }
                 )
@@ -307,6 +312,42 @@ fun RootScreen(
         }
 
       }
+        AnimatedVisibility(
+            visible = importBannerMessage != null,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 10.dp, start = 16.dp, end = 16.dp)
+        ) {
+            val msg = importBannerMessage.orEmpty()
+            Row(
+                modifier = Modifier
+                    .shadow(12.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.88f))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = PulseTheme.Accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = msg,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
         // Floating MiniPlayer + Capsule Tab Bar (OLED, matched to iOS proportions)
         Column(
             modifier = Modifier

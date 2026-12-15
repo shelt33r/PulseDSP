@@ -14,14 +14,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,20 +32,15 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,19 +48,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.shelt33r.pulsedsp.R
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.ArtistMix
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
+import dev.shelt33r.pulsedsp.ui.components.PulseMainTopBar
 import dev.shelt33r.pulsedsp.ui.components.ScanProgressCard
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
@@ -99,12 +89,10 @@ fun HomeScreen(
     val recent = remember(tracks) { library.recentlyAddedTracks(tracks).take(6) }
     val totalPlays = remember(tracks) { tracks.sumOf { it.playCount } }
 
-    var addMenuExpanded by remember { mutableStateOf(false) }
     var shuffleSeed by remember { mutableIntStateOf(0) }
     val quickStartTracks = remember(tracks, shuffleSeed) {
         if (tracks.isEmpty()) emptyList() else tracks.shuffled().take(8)
     }
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val headerTitle = customHomeTitle.trim().ifEmpty { s.tabHome }
 
     Box(
@@ -128,91 +116,28 @@ fun HomeScreen(
                 )
         )
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = statusBarTop + 12.dp,
-                bottom = bottomContentPadding
-            ),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
-        ) {
-            item(key = "home_header", contentType = "header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF0E0E12)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_launcher_foreground),
-                            contentDescription = "PulseDSP",
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = 1.72f
-                                    scaleY = 1.72f
-                                }
-                        )
-                    }
+        Column(modifier = Modifier.fillMaxSize()) {
+            PulseMainTopBar(
+                title = headerTitle,
+                onRescan = { library.rescan() },
+                onOpenFolderPicker = onOpenFolderPicker,
+                onOpenImportFile = onOpenImportFile,
+                onOpenSettings = onOpenSettings
+            )
 
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Text(
-                        text = headerTitle,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    IconButton(onClick = { library.rescan() }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = s.refresh, tint = PulseTheme.Accent)
-                    }
-
-                    Box {
-                        IconButton(onClick = { addMenuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.Add, contentDescription = s.add, tint = PulseTheme.Accent)
-                        }
-                        DropdownMenu(
-                            expanded = addMenuExpanded,
-                            onDismissRequest = { addMenuExpanded = false },
-                            containerColor = PulseTheme.ElevatedSurface
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(s.pickFolder, color = Color.White) },
-                                leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null, tint = PulseTheme.Accent) },
-                                onClick = {
-                                    addMenuExpanded = false
-                                    onOpenFolderPicker()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(s.importFile, color = Color.White) },
-                                leadingIcon = { Icon(Icons.Rounded.Add, null, tint = PulseTheme.Accent) },
-                                onClick = {
-                                    addMenuExpanded = false
-                                    onOpenImportFile()
-                                }
-                            )
-                        }
-                    }
-
-                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.Settings, contentDescription = s.tabSettings, tint = PulseTheme.Accent)
-                    }
-                }
-            }
-
-            item(key = "scan_progress", contentType = "scan_progress") {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 16.dp,
+                    bottom = bottomContentPadding
+                ),
+                verticalArrangement = Arrangement.spacedBy(22.dp)
+            ) {
+                item(key = "scan_progress", contentType = "scan_progress") {
                 AnimatedVisibility(
                     visible = scanProgress != null,
                     enter = fadeIn() + expandVertically(),
@@ -468,6 +393,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -1,6 +1,7 @@
 package dev.shelt33r.pulsedsp.library
 
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -8,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -15,8 +17,10 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.LruCache
+import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -97,11 +102,16 @@ class LibraryManager(private val context: Context) {
     private val _scanProgress = MutableStateFlow<ScanProgress?>(null)
     val scanProgress: StateFlow<ScanProgress?> = _scanProgress.asStateFlow()
 
+    private val _importBannerMessage = MutableStateFlow<String?>(null)
+    val importBannerMessage: StateFlow<String?> = _importBannerMessage.asStateFlow()
+
     private var scanJob: Job? = null
+    private var bannerDismissJob: Job? = null
+    private val initJob: Job
     var onFavoriteChanged: ((String, Boolean) -> Unit)? = null
 
     init {
-        scope.launch {
+        initJob = scope.launch {
             if (prefs.getInt(KEY_ARTWORK_CACHE_VER, 1) < 2) {
                 artworkDir.listFiles()?.forEach { it.delete() }
                 trackDao.deleteAll()
@@ -1034,6 +1044,403 @@ class LibraryManager(private val context: Context) {
                     onAudioImported(found)
                 }
             }
+        }
+    }
+
+    fun importIncomingUris(
+        uris: List<Uri>,
+        action: String?,
+        isEnglish: Boolean,
+        activeTrack: Track?,
+        onAutoPlaySingle: (Track, List<Track>) -> Unit,
+        onImportLrc: suspend (Uri, String?, List<Track>, Track?) -> Int
+    ) {
+        if (uris.isEmpty()) return
+
+        scope.launch {
+            val audioCandidates = mutableListOf<Pair<Uri, String>>()
+            val lrcCandidates = mutableListOf<Pair<Uri, String>>()
+
+            for (uri in uris) {
+                val scheme = uri.scheme?.lowercase(Locale.ROOT)
+                if (scheme in listOf("http", "https", "ftp", "sftp")) continue
+
+                val rawName = resolveDisplayName(uri)
+                    ?.replace('/', '_')
+                    ?.replace('\\', '_')
+                    ?.takeIf { it.isNotBlank() }
+                val mime = try { context.contentResolver.getType(uri) } catch (_: Throwable) { null }
+                val extFromName = rawName?.substringAfterLast('.', "")?.lowercase(Locale.ROOT) ?: ""
+                val resolvedExt = when {
+                    extFromName == "lrc" -> "lrc"
+                    extFromName in SUPPORTED_EXTENSIONS -> extFromName
+                    rawName == null && uri.lastPathSegment?.endsWith(".lrc", ignoreCase = true) == true -> "lrc"
+                    else -> extensionForMime(mime)?.takeIf { it in SUPPORTED_EXTENSIONS }
+                } ?: continue
+
+                val effectiveName = if (rawName != null && rawName.contains('.')) {
+                    rawName
+                } else {
+                    val stem = rawName ?: "imported_${System.currentTimeMillis()}"
+                    "$stem.$resolvedExt"
+                }
+
+                if (resolvedExt == "lrc") {
+                    lrcCandidates.add(uri to effectiveName)
+                } else {
+                    audioCandidates.add(uri to effectiveName)
+                }
+            }
+
+            if (audioCandidates.isEmpty() && lrcCandidates.isEmpty()) return@launch
+
+            val batchUsedNames = mutableSetOf<String>()
+            val existingMediaStoreNames = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                queryExistingPulseDspNamesApi29()
+            } else {
+                emptySet()
+            }
+
+            val importedEntities = mutableListOf<TrackEntity>()
+            for ((srcUri, displayName) in audioCandidates) {
+                val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val rawMime = try { context.contentResolver.getType(srcUri) } catch (_: Throwable) { null }
+                val candidate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    saveAudioToMediaStoreApi29(
+                        srcUri = srcUri,
+                        originalName = displayName,
+                        ext = ext,
+                        rawMime = rawMime,
+                        existingNames = existingMediaStoreNames,
+                        batchUsedNames = batchUsedNames
+                    )
+                } else {
+                    saveAudioToPublicMusicApi28(
+                        srcUri = srcUri,
+                        originalName = displayName,
+                        ext = ext,
+                        rawMime = rawMime,
+                        batchUsedNames = batchUsedNames
+                    )
+                } ?: continue
+
+                val entity = extractTrackMetadata(
+                    candidate = candidate,
+                    isFavorite = false,
+                    playCount = 0
+                )
+                importedEntities.add(entity)
+            }
+
+            // Targeted Room upsert & in-memory merge without full SAF directory rescan
+            initJob.join()
+            val importedTracks = importedEntities.map { it.toDomain() }
+            if (importedEntities.isNotEmpty()) {
+                trackDao.upsertAll(importedEntities)
+                withContext(Dispatchers.Main.immediate) {
+                    val mergedById = _tracks.value.associateByTo(LinkedHashMap()) { it.id }
+                    for (t in importedTracks) {
+                        mergedById[t.id] = t
+                    }
+                    _tracks.value = sorted(mergedById.values.toList(), _sortOrder.value)
+                }
+            }
+
+            // Apply incoming .lrc files against current library tracks (including just-imported tracks)
+            var updatedLrcMatches = 0
+            val currentTracksSnapshot = _tracks.value
+            for ((lrcUri, lrcName) in lrcCandidates) {
+                updatedLrcMatches += onImportLrc(lrcUri, lrcName, currentTracksSnapshot, activeTrack)
+            }
+
+            val isSingleAutoPlayAction =
+                (action == Intent.ACTION_VIEW || action == Intent.ACTION_SEND) &&
+                importedTracks.size == 1 &&
+                lrcCandidates.isEmpty()
+
+            if (isSingleAutoPlayAction) {
+                val track = importedTracks.first()
+                withContext(Dispatchers.Main) {
+                    onAutoPlaySingle(track, _tracks.value.ifEmpty { listOf(track) })
+                }
+            } else {
+                val msg = when {
+                    importedTracks.isNotEmpty() && lrcCandidates.isNotEmpty() -> {
+                        if (isEnglish) {
+                            "Added ${importedTracks.size} tracks, ${lrcCandidates.size} lyrics"
+                        } else {
+                            "Добавлено треков: ${importedTracks.size}, текстов .lrc: ${lrcCandidates.size}"
+                        }
+                    }
+                    importedTracks.isNotEmpty() -> {
+                        if (isEnglish) {
+                            "Added to library: ${importedTracks.size}"
+                        } else {
+                            "Добавлено треков: ${importedTracks.size}"
+                        }
+                    }
+                    lrcCandidates.isNotEmpty() && updatedLrcMatches > 0 -> {
+                        if (isEnglish) {
+                            "Updated .lrc lyrics ($updatedLrcMatches)"
+                        } else {
+                            "Обновлён текст .lrc ($updatedLrcMatches)"
+                        }
+                    }
+                    lrcCandidates.isNotEmpty() -> {
+                        if (isEnglish) {
+                            "No matching track for .lrc"
+                        } else {
+                            "Подходящий трек для .lrc не найден"
+                        }
+                    }
+                    else -> null
+                }
+                if (msg != null) {
+                    showImportBanner(msg)
+                }
+            }
+        }
+    }
+
+    private fun showImportBanner(message: String) {
+        bannerDismissJob?.cancel()
+        _importBannerMessage.value = message
+        bannerDismissJob = scope.launch {
+            delay(2800L)
+            _importBannerMessage.value = null
+        }
+    }
+
+    private fun computeUniqueName(
+        originalName: String,
+        existingNamesLower: Set<String>,
+        batchUsedLower: MutableSet<String>
+    ): String {
+        val clean = originalName.ifBlank { "Track.mp3" }
+        val dot = clean.lastIndexOf('.')
+        val stem = if (dot > 0) clean.substring(0, dot) else clean
+        val ext = if (dot > 0) clean.substring(dot) else ""
+
+        var candidate = clean
+        var index = 2
+        while (
+            candidate.lowercase(Locale.ROOT) in existingNamesLower ||
+            candidate.lowercase(Locale.ROOT) in batchUsedLower
+        ) {
+            candidate = "$stem ($index)$ext"
+            index++
+        }
+        batchUsedLower.add(candidate.lowercase(Locale.ROOT))
+        return candidate
+    }
+
+    private fun queryExistingPulseDspNamesApi29(): Set<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptySet()
+        val names = HashSet<String>()
+        val projection = arrayOf(MediaStore.Audio.Media.DISPLAY_NAME)
+        val selection = "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
+        val args = arrayOf("${Environment.DIRECTORY_MUSIC}/PulseDSP%")
+        try {
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                args,
+                null
+            )?.use { cursor ->
+                val nameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                if (nameCol >= 0) {
+                    while (cursor.moveToNext()) {
+                        cursor.getString(nameCol)?.let { names.add(it.lowercase(Locale.ROOT)) }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return names
+    }
+
+    private fun saveAudioToMediaStoreApi29(
+        srcUri: Uri,
+        originalName: String,
+        ext: String,
+        rawMime: String?,
+        existingNames: Set<String>,
+        batchUsedNames: MutableSet<String>
+    ): DiscoveredCandidate? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val uniqueName = computeUniqueName(originalName, existingNames, batchUsedNames)
+        val mime = mimeForExtension(ext, rawMime)
+        val relativePath = "${Environment.DIRECTORY_MUSIC}/PulseDSP"
+
+        val values = ContentValues().apply {
+            put(MediaStore.Audio.Media.DISPLAY_NAME, uniqueName)
+            put(MediaStore.Audio.Media.MIME_TYPE, mime)
+            put(MediaStore.Audio.Media.RELATIVE_PATH, relativePath)
+            put(MediaStore.Audio.Media.IS_PENDING, 1)
+        }
+
+        val resolver = context.contentResolver
+        val insertedUri = try {
+            resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+
+        var bytesWritten = 0L
+        val copied = try {
+            resolver.openInputStream(srcUri)?.use { input ->
+                resolver.openOutputStream(insertedUri, "w")?.use { output ->
+                    bytesWritten = input.copyTo(output)
+                    true
+                } ?: false
+            } ?: false
+        } catch (_: Throwable) {
+            false
+        }
+
+        if (!copied) {
+            try {
+                resolver.delete(insertedUri, null, null)
+            } catch (_: Throwable) {
+            }
+            return null
+        }
+
+        try {
+            val finishValues = ContentValues().apply {
+                put(MediaStore.Audio.Media.IS_PENDING, 0)
+            }
+            resolver.update(insertedUri, finishValues, null, null)
+        } catch (_: Throwable) {
+        }
+
+        val nowMs = System.currentTimeMillis()
+        var actualSize = bytesWritten
+        try {
+            resolver.query(insertedUri, arrayOf(MediaStore.Audio.Media.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val s = c.getLong(0)
+                    if (s > 0L) actualSize = s
+                }
+            }
+        } catch (_: Throwable) {
+        }
+
+        return DiscoveredCandidate(
+            id = insertedUri.toString(),
+            uri = insertedUri,
+            parentTreeUri = null,
+            lrcUriString = null,
+            fileName = uniqueName,
+            fileSize = actualSize,
+            dateAddedMs = nowMs,
+            modifiedMs = nowMs,
+            cached = null
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun saveAudioToPublicMusicApi28(
+        srcUri: Uri,
+        originalName: String,
+        ext: String,
+        rawMime: String?,
+        batchUsedNames: MutableSet<String>
+    ): DiscoveredCandidate? {
+        val publicDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+            "PulseDSP"
+        )
+        val usePublic = try {
+            if (!publicDir.exists()) publicDir.mkdirs()
+            publicDir.exists() && publicDir.canWrite()
+        } catch (_: Throwable) {
+            false
+        }
+
+        val targetDir = if (usePublic) publicDir else importedMusicDir.apply { mkdirs() }
+        val existingLower = targetDir.listFiles()
+            ?.map { it.name.lowercase(Locale.ROOT) }
+            ?.toSet()
+            ?: emptySet()
+        val uniqueName = computeUniqueName(originalName, existingLower, batchUsedNames)
+        val destFile = File(targetDir, uniqueName)
+
+        val copied = try {
+            context.contentResolver.openInputStream(srcUri)?.use { input ->
+                FileOutputStream(destFile).use { output ->
+                    input.copyTo(output)
+                }
+                true
+            } ?: false
+        } catch (_: Throwable) {
+            false
+        }
+
+        if (!copied || !destFile.exists()) {
+            destFile.delete()
+            return null
+        }
+
+        var resolvedUri: Uri = Uri.fromFile(destFile)
+        if (usePublic) {
+            val deferred = CompletableDeferred<Uri?>()
+            MediaScannerConnection.scanFile(
+                context,
+                arrayOf(destFile.absolutePath),
+                arrayOf(mimeForExtension(ext, rawMime))
+            ) { _, uri ->
+                deferred.complete(uri)
+            }
+            val scanned = withTimeoutOrNull(1500L) { deferred.await() }
+            if (scanned != null) {
+                resolvedUri = scanned
+            }
+        }
+
+        val nowMs = System.currentTimeMillis()
+        return DiscoveredCandidate(
+            id = resolvedUri.toString(),
+            uri = resolvedUri,
+            parentTreeUri = null,
+            lrcUriString = null,
+            fileName = uniqueName,
+            fileSize = destFile.length(),
+            dateAddedMs = nowMs,
+            modifiedMs = destFile.lastModified().takeIf { it > 0L } ?: nowMs,
+            cached = null
+        )
+    }
+
+    private fun mimeForExtension(ext: String, fallbackMime: String?): String {
+        val mapped = when (ext.lowercase(Locale.ROOT)) {
+            "mp3" -> "audio/mpeg"
+            "flac" -> "audio/flac"
+            "m4a", "alac" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "wav" -> "audio/wav"
+            "aiff", "aif" -> "audio/x-aiff"
+            "ogg" -> "audio/ogg"
+            "opus" -> "audio/opus"
+            else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        }
+        if (!mapped.isNullOrBlank()) return mapped
+        return fallbackMime?.takeIf { it.startsWith("audio/") } ?: "audio/*"
+    }
+
+    private fun extensionForMime(mime: String?): String? {
+        if (mime.isNullOrBlank()) return null
+        return when (mime.lowercase(Locale.ROOT)) {
+            "audio/mpeg", "audio/mp3" -> "mp3"
+            "audio/flac", "audio/x-flac" -> "flac"
+            "audio/mp4", "audio/m4a", "audio/x-m4a" -> "m4a"
+            "audio/aac", "audio/aacp" -> "aac"
+            "audio/wav", "audio/x-wav", "audio/wave" -> "wav"
+            "audio/aiff", "audio/x-aiff" -> "aiff"
+            "audio/ogg", "application/ogg" -> "ogg"
+            "audio/opus" -> "opus"
+            else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.lowercase(Locale.ROOT)
         }
     }
 

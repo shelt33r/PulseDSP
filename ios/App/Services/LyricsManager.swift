@@ -79,6 +79,51 @@ final class LyricsManager: ObservableObject {
         Self.parseLrcWithCoreDSP(content)
     }
 
+    func applyImportedLrc(
+        from lrcURL: URL,
+        originalBaseName: String,
+        allTracks: [Track],
+        activeTrack: Track?
+    ) async -> Int {
+        let content: String? = await Task.detached(priority: .userInitiated) {
+            (try? String(contentsOf: lrcURL, encoding: .utf8))
+                ?? (try? String(contentsOf: lrcURL, encoding: .isoLatin1))
+        }.value
+
+        guard let raw = content,
+              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return 0
+        }
+
+        let cleanBase = originalBaseName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matches = allTracks.filter {
+            $0.baseFileNameWithoutExtension.lowercased() == cleanBase
+        }
+
+        guard !matches.isEmpty else { return 0 }
+
+        let lrcResolved = lrcURL.standardizedFileURL.resolvingSymlinksInPath()
+        for track in matches {
+            notFoundTrackIDs.remove(track.id)
+            let siblingResolved = track.lrcURL.standardizedFileURL.resolvingSymlinksInPath()
+            if siblingResolved.path != lrcResolved.path {
+                Self.saveLyricsText(raw, for: track, ext: "lrc")
+            }
+        }
+
+        let currentId = activeTrack?.id ?? currentTrackID
+        if let currentId, matches.contains(where: { $0.id == currentId }) {
+            let parsed = Self.parseLrcWithCoreDSP(raw)
+            if parsed.contains(where: { $0.timeMs != nil }) {
+                state = .synced(parsed)
+            } else {
+                state = .plain(raw)
+            }
+        }
+
+        return matches.count
+    }
+
     nonisolated static func parseLrcWithCoreDSP(_ content: String) -> [LyricLine] {
         let doc = content.withCString { cStr in
             pulse_lrc_parse(cStr)

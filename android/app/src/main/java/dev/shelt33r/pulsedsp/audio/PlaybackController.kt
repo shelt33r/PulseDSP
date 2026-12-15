@@ -40,7 +40,8 @@ data class PlaybackAnchor(
     val anchorNanos: Long = System.nanoTime(),
     val isPlaying: Boolean = false,
     val playbackRate: Float = 1.0f,
-    val trackId: String? = null
+    val trackId: String? = null,
+    val outputLatencyMs: Double = 0.0
 )
 
 class PlaybackController(
@@ -72,6 +73,8 @@ class PlaybackController(
             engine.onAudioOutputRouteChanged()
             scope.launch {
                 delay(250)
+                engine.refreshOutputLatency()
+                updateAnchor()
                 refreshDiagnostics()
             }
         }
@@ -115,11 +118,16 @@ class PlaybackController(
 
     init {
         engine.onTrackFinished = { handleTrackFinished() }
+        engine.onSeekCompleted = { posSec -> handleNativeSeekCompleted(posSec) }
         engine.onError = { _ ->
             _isPlaying.value = false
             releaseWakeLock()
             updateAnchor(playing = false)
             notifyMediaSession()
+        }
+        sessionManager.onSessionStateChanged = { isActive ->
+            engine.setExternalEffectSessionState(isActive, 0.0)
+            updateAnchor()
         }
         applyDspToEngine(_dspSettings.value)
         focusAndNoisy.registerAudioDeviceCallback()
@@ -146,16 +154,29 @@ class PlaybackController(
 
     private fun updateAnchor(
         positionMs: Long = currentPositionMs(),
-        playing: Boolean = _isPlaying.value
+        playing: Boolean = _isPlaying.value,
+        outputLatencyMs: Double = engine.getOutputLatencyMs()
     ) {
         _playbackAnchor.value = PlaybackAnchor(
             positionMs = positionMs.coerceAtLeast(0L),
             anchorNanos = System.nanoTime(),
             isPlaying = playing,
             playbackRate = _dspSettings.value.speed,
-            trackId = _currentTrack.value?.id
+            trackId = _currentTrack.value?.id,
+            outputLatencyMs = outputLatencyMs
         )
     }
+
+    private fun handleNativeSeekCompleted(positionSeconds: Double) {
+        val latencyMs = engine.refreshOutputLatency()
+        val dur = _durationSec.value
+        val clamped = if (dur > 0.0) positionSeconds.coerceIn(0.0, dur) else positionSeconds.coerceAtLeast(0.0)
+        _currentTimeSec.value = clamped
+        updateAnchor(positionMs = (clamped * 1000.0).toLong(), outputLatencyMs = latencyMs)
+        notifyMediaSession()
+    }
+
+    fun refreshOutputLatencyOnLyricTransition(): Double = engine.refreshOutputLatency()
 
     fun openAudioEffectSession() {
         sessionManager.openSession()
@@ -403,6 +424,14 @@ class PlaybackController(
 
         if (prev.audioBackend != next.audioBackend) {
             engine.setAudioBackend(next.audioBackend == AudioBackendOption.COMPAT_OPENSL_ES)
+            engine.refreshOutputLatency()
+            updateAnchor()
+            scope.launch {
+                delay(220)
+                engine.refreshOutputLatency()
+                updateAnchor()
+                refreshDiagnostics()
+            }
         }
         if (prev.speed != next.speed) {
             engine.setSpeed(next.speed)
@@ -541,14 +570,15 @@ class PlaybackController(
             library.recordPlay(track)
             notifyMediaSession()
 
-            // One-shot metadata/duration sync after decoder opens headers (no recurring timer)
+            // One-shot metadata/duration + output latency sync after decoder opens headers (no recurring timer)
             scope.launch {
                 delay(180)
                 val dur = engine.durationSeconds
                 if (dur > 0.0) {
                     _durationSec.value = dur
                 }
-                updateAnchor()
+                val latencyMs = engine.refreshOutputLatency()
+                updateAnchor(outputLatencyMs = latencyMs)
                 refreshDiagnostics()
                 notifyMediaSession()
             }

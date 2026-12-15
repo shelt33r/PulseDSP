@@ -17,7 +17,7 @@ final class LibraryManager: ObservableObject {
     @Published private(set) var playCounts: [String: Int] = [:]
 
     private static let sortOrderKey = "PulseDSP.SortOrder.v1"
-    private let supportedExtensions: Set<String> = ["mp3", "flac", "m4a", "aac", "wav", "aiff", "aif", "alac"]
+    private let supportedExtensions: Set<String> = ["mp3", "flac", "m4a", "aac", "wav", "aiff", "aif", "alac", "ogg", "opus"]
     private let artworkMemCache = NSCache<NSString, UIImage>()
     private var pendingRescan: Bool = false
 
@@ -25,6 +25,10 @@ final class LibraryManager: ObservableObject {
     nonisolated static var documentsURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
+    }
+
+    nonisolated static var importsDirectoryURL: URL {
+        documentsURL.appendingPathComponent("Imports", isDirectory: true)
     }
 
     /// Ensures `Documents/` exists and is non-empty (creates an empty `.keep` file if needed)
@@ -49,6 +53,7 @@ final class LibraryManager: ObservableObject {
     private var favoritesURL: URL { cacheDir.appendingPathComponent("favorites.json") }
     private var playStatsURL: URL { cacheDir.appendingPathComponent("play_stats.json") }
     private var artworkDir: URL { cacheDir.appendingPathComponent("artwork", isDirectory: true) }
+    var artworkDirectoryURL: URL { artworkDir }
 
     init() {
         artworkMemCache.countLimit = 120
@@ -79,6 +84,24 @@ final class LibraryManager: ObservableObject {
         if let data = try? Data(contentsOf: playStatsURL),
            let stats = try? JSONDecoder().decode([String: Int].self, from: data) {
             self.playCounts = stats
+        }
+    }
+
+    func upsertImportedTracks(_ imported: [Track]) {
+        guard !imported.isEmpty else { return }
+        ensureDirectories()
+        var byId = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) })
+        for track in imported {
+            byId[track.id] = track
+        }
+        let merged = Self.sorted(Array(byId.values), by: sortOrder)
+        tracks = merged
+
+        let idxURL = indexURL
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(merged) {
+                try? data.write(to: idxURL, options: .atomic)
+            }
         }
     }
 
@@ -455,7 +478,7 @@ final class LibraryManager: ObservableObject {
 
     // MARK: - Metadata Extraction
 
-    private nonisolated static func extractTrackMetadata(
+    nonisolated static func extractTrackMetadata(
         url: URL,
         trackId: String,
         relativePath: String,

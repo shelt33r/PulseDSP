@@ -13,6 +13,7 @@ JavaVM* gJavaVm = nullptr;
 struct JniCallbackHolder {
     jobject globalRef{nullptr};
     jmethodID onTrackFinishedMethod{nullptr};
+    jmethodID onSeekCompletedMethod{nullptr};
     jmethodID onErrorMethod{nullptr};
 
     ~JniCallbackHolder() {
@@ -94,6 +95,7 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCallbackTarget(
 
     if (!target) {
         wrapper->engine->setTrackFinishedCallback(nullptr);
+        wrapper->engine->setSeekCompletedCallback(nullptr);
         wrapper->engine->setErrorCallback(nullptr);
         wrapper->callbackHolder.reset();
         return;
@@ -103,6 +105,7 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCallbackTarget(
     holder->globalRef = env->NewGlobalRef(target);
     jclass cls = env->GetObjectClass(target);
     holder->onTrackFinishedMethod = env->GetMethodID(cls, "onNativeTrackFinished", "()V");
+    holder->onSeekCompletedMethod = env->GetMethodID(cls, "onNativeSeekCompleted", "(D)V");
     holder->onErrorMethod = env->GetMethodID(cls, "onNativeError", "(Ljava/lang/String;)V");
     env->DeleteLocalRef(cls);
 
@@ -113,6 +116,20 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCallbackTarget(
         JNIEnv* jEnv = attachCurrentThreadIfNeeded(attached);
         if (jEnv && holder->globalRef && holder->onTrackFinishedMethod) {
             jEnv->CallVoidMethod(holder->globalRef, holder->onTrackFinishedMethod);
+            if (jEnv->ExceptionCheck()) {
+                jEnv->ExceptionClear();
+            }
+        }
+        if (attached && gJavaVm) {
+            gJavaVm->DetachCurrentThread();
+        }
+    });
+
+    wrapper->engine->setSeekCompletedCallback([holder](double posSeconds) {
+        bool attached = false;
+        JNIEnv* jEnv = attachCurrentThreadIfNeeded(attached);
+        if (jEnv && holder->globalRef && holder->onSeekCompletedMethod) {
+            jEnv->CallVoidMethod(holder->globalRef, holder->onSeekCompletedMethod, static_cast<jdouble>(posSeconds));
             if (jEnv->ExceptionCheck()) {
                 jEnv->ExceptionClear();
             }
@@ -215,6 +232,29 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetActualBufferMs(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
     auto* wrapper = fromHandle(handle);
     return (wrapper && wrapper->engine) ? wrapper->engine->actualBufferMs() : 23.0;
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetOutputLatencyMs(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine) ? wrapper->engine->getOutputLatencyMs() : 0.0;
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeRefreshOutputLatency(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine) ? wrapper->engine->refreshOutputLatency() : 0.0;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetExternalEffectSessionState(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean active, jdouble extraLatencyMs) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) {
+        wrapper->engine->setExternalEffectSessionState(active == JNI_TRUE, static_cast<double>(extraLatencyMs));
+    }
 }
 
 extern "C" JNIEXPORT jint JNICALL

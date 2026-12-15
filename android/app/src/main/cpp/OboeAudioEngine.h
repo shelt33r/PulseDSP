@@ -20,6 +20,7 @@ class OboeAudioEngine : public oboe::AudioStreamDataCallback,
                         public oboe::AudioStreamErrorCallback {
 public:
     using TrackFinishedCallback = std::function<void()>;
+    using SeekCompletedCallback = std::function<void(double)>;
     using ErrorCallback = std::function<void(const std::string&)>;
 
     OboeAudioEngine(int32_t audioSessionId, bool useOpenSLES);
@@ -29,6 +30,7 @@ public:
     OboeAudioEngine& operator=(const OboeAudioEngine&) = delete;
 
     void setTrackFinishedCallback(TrackFinishedCallback cb);
+    void setSeekCompletedCallback(SeekCompletedCallback cb);
     void setErrorCallback(ErrorCallback cb);
 
     // Transport
@@ -42,6 +44,8 @@ public:
     void setBackgroundMode(bool isBackground);
     void setAudioBackend(bool useOpenSLES);
     void onAudioOutputRouteChanged();
+    void setExternalEffectSessionState(bool active, double extraLatencyMs = 0.0);
+    double refreshOutputLatency();
 
     // DSP Controls (thread-safe, lock-free)
     void setSpeed(float speed);
@@ -60,6 +64,7 @@ public:
     double hardwareSampleRate() const;
     double sourceSampleRate() const;
     double actualBufferMs() const;
+    double getOutputLatencyMs() const;
     int activeAudioApi() const; // 0 = AAudio, 1 = OpenSL ES
 
     // Oboe callbacks (STRICTLY REAL-TIME SAFE inside onAudioReady)
@@ -92,6 +97,7 @@ private:
     void closeStream();
     bool reopenStream();
     void quiesceAudioCallback();
+    void updateOutputLatency(oboe::AudioStream* stream);
     void decoderThreadMain();
     void refillRingBuffer(std::vector<float>& scratch, size_t targetFrames);
 
@@ -117,6 +123,8 @@ private:
     std::atomic<double> seekBaseSeconds_{0.0};
     std::atomic<double> consumedFramesAccum_{0.0};
     std::atomic<double> actualBufferMs_{23.0};
+    std::atomic<double> smoothedLatencyMs_{0.0};
+    std::atomic<double> cachedExternalEffectLatencyMs_{0.0};
     std::atomic<int> activeAudioApi_{0};
     std::atomic<bool> eofReached_{false};
     std::atomic<bool> trackFinishedDispatched_{false};
@@ -129,6 +137,7 @@ private:
 
     std::mutex cbMutex_;
     TrackFinishedCallback onTrackFinished_;
+    SeekCompletedCallback onSeekCompleted_;
     ErrorCallback onError_;
 };
 

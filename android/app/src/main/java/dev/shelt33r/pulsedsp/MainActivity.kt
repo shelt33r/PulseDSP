@@ -1,6 +1,7 @@
 package dev.shelt33r.pulsedsp
 
 import android.Manifest
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,7 +9,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -57,7 +57,9 @@ class MainActivity : ComponentActivity() {
 
         requestRequiredPermissions()
         connectMediaSessionService()
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
 
         val app = application as PulseDSPApplication
 
@@ -119,6 +121,11 @@ class MainActivity : ComponentActivity() {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
         }
         if (needed.isNotEmpty()) {
             permissionLauncher.launch(needed.toTypedArray())
@@ -127,42 +134,65 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
-        val uri: Uri = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data
+        val action = intent.action ?: return
+        val uris = extractUrisFromIntent(intent, action)
+        if (uris.isEmpty()) return
+
+        val app = application as PulseDSPApplication
+        val isEnglish = app.uiPreferences.language.value == dev.shelt33r.pulsedsp.ui.theme.AppLanguage.EN
+        app.libraryManager.importIncomingUris(
+            uris = uris,
+            action = action,
+            isEnglish = isEnglish,
+            activeTrack = app.playbackController.currentTrack.value,
+            onAutoPlaySingle = { track, queue ->
+                app.playbackController.playTrack(track, queue, startShuffled = false)
+            },
+            onImportLrc = { lrcUri, lrcName, allTracks, activeTrack ->
+                app.lyricsManager.applyImportedLrcFromUri(lrcUri, lrcName, allTracks, activeTrack)
+            }
+        )
+    }
+
+    private fun extractUrisFromIntent(intent: Intent, action: String): List<Uri> {
+        val collected = LinkedHashSet<Uri>()
+        when (action) {
+            Intent.ACTION_VIEW -> {
+                intent.data?.let { collected.add(it) }
+                collectClipDataUris(intent.clipData, collected)
+            }
             Intent.ACTION_SEND -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
+                if (streamUri != null) {
+                    collected.add(streamUri)
+                }
+                collectClipDataUris(intent.clipData, collected)
             }
-            else -> null
-        } ?: return
-
-        val app = application as PulseDSPApplication
-        val name = resolveName(uri)
-        val isLrc = name?.endsWith(".lrc", ignoreCase = true) == true ||
-            uri.toString().endsWith(".lrc", ignoreCase = true)
-
-        if (isLrc) {
-            val current = app.playbackController.currentTrack.value
-            if (current != null) {
-                app.lyricsManager.importLrcFromUri(uri, current)
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val streamUris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                if (!streamUris.isNullOrEmpty()) {
+                    collected.addAll(streamUris)
+                }
+                collectClipDataUris(intent.clipData, collected)
             }
-        } else {
-            app.playbackController.playExternalUri(uri, name)
         }
+        return collected.toList()
     }
 
-    private fun resolveName(uri: Uri): String? {
-        if (uri.scheme == "file") return uri.lastPathSegment
-        return try {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
-            }
-        } catch (_: Throwable) {
-            null
+    private fun collectClipDataUris(clipData: ClipData?, out: MutableSet<Uri>) {
+        if (clipData == null) return
+        for (i in 0 until clipData.itemCount) {
+            clipData.getItemAt(i)?.uri?.let { out.add(it) }
         }
     }
 }

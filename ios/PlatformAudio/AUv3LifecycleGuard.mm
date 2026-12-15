@@ -1,0 +1,646 @@
+#import "AUv3LifecycleGuard.h"
+#import "PulseAudioEngine.h"
+
+#import <UIKit/UIKit.h>
+#import <algorithm>
+#import <cmath>
+#import <cstring>
+#import <vector>
+
+namespace {
+constexpr uint32_t kMaxConsecutiveRestartFailures = 3;
+constexpr UInt32 kProbeRenderFrames = 256;
+constexpr int kProbeRenderBlockCount = 3;
+} // namespace
+
+@interface AUv3LifecycleGuard () {
+    pulsedsp_ios::AUv3RTState _rtState;
+    dispatch_queue_t _controlQueue;
+    dispatch_source_t _restartSource;
+
+    AUAudioUnit *_activeUnit;
+    AURenderBlock _activeRenderBlock;
+    NSDictionary<NSString *, id> *_savedFullState;
+    AUParameterObserverToken _parameterObserverToken;
+
+    double _sampleRate;
+    UInt32 _maxFramesPerSlice;
+    BOOL _isShuttingDown;
+    BOOL _isInstantiating;
+    uint32_t _consecutiveRestartFailures;
+}
+
+@property (nonatomic, readwrite) NSInteger status;
+
+@end
+
+@implementation AUv3LifecycleGuard
+
+- (instancetype)initWithInitialSampleRate:(double)sampleRate
+                       maxFramesPerSlice:(UInt32)maxFrames {
+    self = [super init];
+    if (self) {
+        _sampleRate = sampleRate > 8000.0 ? sampleRate : 48000.0;
+        _maxFramesPerSlice = maxFrames > 0 ? maxFrames : 16384;
+        _status = PulseAUv3StatusNotChecked;
+        _isShuttingDown = NO;
+        _isInstantiating = NO;
+        _consecutiveRestartFailures = 0;
+
+        _controlQueue = dispatch_queue_create("dev.shelt33r.PulseDSP.auv3Control", DISPATCH_QUEUE_SERIAL);
+        _restartSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_DATA_OR, 0, 0, _controlQueue);
+        _rtState.restartTrigger = _restartSource;
+
+        __weak AUv3LifecycleGuard *weakSelf = self;
+        dispatch_source_set_event_handler(_restartSource, ^{
+            AUv3LifecycleGuard *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            [strongSelf handleAsyncRestartRequestOnControlQueue];
+        });
+        dispatch_resume(_restartSource);
+
+        [self registerNotifications];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [self shutdown];
+}
+
+- (pulsedsp_ios::AUv3RTState *)rtState {
+    return &_rtState;
+}
+
+- (AUAudioUnit *)audioUnit {
+    __block AUAudioUnit *unit = nil;
+    if (_controlQueue && !_isShuttingDown) {
+        dispatch_sync(_controlQueue, ^{
+            unit = self->_activeUnit;
+        });
+    }
+    return unit;
+}
+
+- (AURenderBlock)renderBlock {
+    return _activeRenderBlock;
+}
+
+- (void)shutdown {
+    if (_isShuttingDown) return;
+    _isShuttingDown = YES;
+
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+
+    _rtState.auReady.store(false, std::memory_order_release);
+    _rtState.activeRenderBlockPtr.store(nullptr, std::memory_order_release);
+    _rtState.useFallbackCompressor.store(true, std::memory_order_release);
+    _rtState.restartTrigger = nullptr;
+
+    if (_restartSource) {
+        dispatch_source_cancel(_restartSource);
+        _restartSource = nil;
+    }
+
+    if (_controlQueue) {
+        dispatch_sync(_controlQueue, ^{
+            [self teardownActiveUnitLocked];
+        });
+    }
+}
+
+#pragma mark - Notifications
+
+- (void)registerNotifications {
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+
+    [nc addObserver:self
+           selector:@selector(handleAudioSessionInterruption:)
+               name:AVAudioSessionInterruptionNotification
+             object:session];
+
+    [nc addObserver:self
+           selector:@selector(handleAudioSessionRouteChange:)
+               name:AVAudioSessionRouteChangeNotification
+             object:session];
+
+    [nc addObserver:self
+           selector:@selector(handleComponentInstanceInvalidation:)
+               name:(__bridge NSString *)kAudioComponentInstanceInvalidationNotification
+             object:nil];
+
+    [nc addObserver:self
+           selector:@selector(handleAppWillBackground:)
+               name:UIApplicationWillResignActiveNotification
+             object:nil];
+
+    [nc addObserver:self
+           selector:@selector(handleAppWillBackground:)
+               name:UIApplicationDidEnterBackgroundNotification
+             object:nil];
+}
+
+- (void)handleAppWillBackground:(NSNotification *)note {
+    (void)note;
+    [self captureFullStateSnapshot];
+}
+
+- (void)handleAudioSessionInterruption:(NSNotification *)note {
+    if (_isShuttingDown) return;
+    NSDictionary *info = note.userInfo;
+    AVAudioSessionInterruptionType type =
+        (AVAudioSessionInterruptionType)[info[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
+
+    if (type == AVAudioSessionInterruptionTypeBegan) {
+        [self captureFullStateSnapshot];
+        if (self.onInterruptionBegan) {
+            self.onInterruptionBegan();
+        }
+    } else if (type == AVAudioSessionInterruptionTypeEnded) {
+        NSUInteger options = [info[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue];
+        const BOOL shouldResume = (options & AVAudioSessionInterruptionOptionShouldResume) != 0;
+
+        AVAudioSession *session = [AVAudioSession sharedInstance];
+        NSError *err = nil;
+        [session setActive:YES error:&err];
+
+        const double sr = session.sampleRate > 8000.0 ? session.sampleRate : _sampleRate;
+        dispatch_async(_controlQueue, ^{
+            if (self->_isShuttingDown) return;
+            if (self->_activeUnit) {
+                [self reconfigureUnitOnControlQueueWithSampleRate:sr];
+            } else {
+                self->_consecutiveRestartFailures = 0;
+                [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
+            }
+        });
+
+        if (self.onInterruptionEnded) {
+            self.onInterruptionEnded(shouldResume);
+        }
+    }
+}
+
+- (void)handleAudioSessionRouteChange:(NSNotification *)note {
+    if (_isShuttingDown) return;
+    NSDictionary *info = note.userInfo;
+    AVAudioSessionRouteChangeReason reason =
+        (AVAudioSessionRouteChangeReason)[info[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
+
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    const double newSr = session.sampleRate > 8000.0 ? session.sampleRate : _sampleRate;
+    const double newBufferMs = session.IOBufferDuration * 1000.0;
+
+    if (self.onRouteChanged) {
+        self.onRouteChanged(reason, newSr, newBufferMs);
+    }
+
+    const BOOL shouldReconfigure =
+        (std::fabs(newSr - _sampleRate) > 1.0) ||
+        (reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable) ||
+        (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) ||
+        (reason == AVAudioSessionRouteChangeReasonOverride) ||
+        (reason == AVAudioSessionRouteChangeReasonRouteConfigurationChange);
+
+    if (shouldReconfigure) {
+        // Reallocate render resources on sample-rate / buffer / BT route changes
+        [self reconfigureForSampleRate:newSr];
+    }
+}
+
+- (void)handleComponentInstanceInvalidation:(NSNotification *)note {
+    if (_isShuttingDown) return;
+    id invalidatedObj = note.object;
+
+    // Immediately switch audio to built-in C++ compressor before touching controlQueue
+    _rtState.auReady.store(false, std::memory_order_release);
+    _rtState.activeRenderBlockPtr.store(nullptr, std::memory_order_release);
+    _rtState.useFallbackCompressor.store(true, std::memory_order_release);
+
+    dispatch_async(_controlQueue, ^{
+        if (self->_isShuttingDown) return;
+        if (invalidatedObj && self->_activeUnit && invalidatedObj != self->_activeUnit) {
+            return;
+        }
+        [self teardownActiveUnitLocked];
+        [self publishStatusOnMain:PulseAUv3StatusLoadFailed unit:nil renderBlock:nil];
+        self->_consecutiveRestartFailures = 0;
+        [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
+    });
+}
+
+#pragma mark - Public Control Methods
+
+- (void)refreshOrInstantiateWithCompletion:(void (^)(NSInteger))completion {
+    if (_isShuttingDown) {
+        if (completion) completion(PulseAUv3StatusLoadFailed);
+        return;
+    }
+    dispatch_async(_controlQueue, ^{
+        if (self->_isShuttingDown) {
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(PulseAUv3StatusLoadFailed); });
+            }
+            return;
+        }
+        if (self->_activeUnit && self->_rtState.auReady.load(std::memory_order_acquire) &&
+            !self->_rtState.useFallbackCompressor.load(std::memory_order_acquire)) {
+            [self publishStatusOnMain:PulseAUv3StatusAvailable
+                                 unit:self->_activeUnit
+                          renderBlock:self->_activeRenderBlock];
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(PulseAUv3StatusAvailable); });
+            }
+            return;
+        }
+        self->_consecutiveRestartFailures = 0;
+        [self instantiateRoughRiderOnControlQueueWithCompletion:completion];
+    });
+}
+
+- (void)captureFullStateSnapshot {
+    if (_isShuttingDown || !_controlQueue) return;
+    dispatch_async(_controlQueue, ^{
+        [self captureFullStateLocked];
+    });
+}
+
+- (void)handleAppDidBecomeActiveWithSampleRate:(double)sampleRate {
+    if (_isShuttingDown || !_controlQueue) return;
+    dispatch_async(_controlQueue, ^{
+        if (self->_isShuttingDown) return;
+        if (sampleRate > 8000.0) {
+            self->_sampleRate = sampleRate;
+        }
+        if (!self->_activeUnit || self->_rtState.useFallbackCompressor.load(std::memory_order_acquire)) {
+            self->_consecutiveRestartFailures = 0;
+            [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
+        }
+    });
+}
+
+- (void)reconfigureForSampleRate:(double)sampleRate {
+    if (_isShuttingDown || !_controlQueue) return;
+    dispatch_async(_controlQueue, ^{
+        if (self->_isShuttingDown) return;
+        const double targetSr = sampleRate > 8000.0 ? sampleRate : self->_sampleRate;
+        [self reconfigureUnitOnControlQueueWithSampleRate:targetSr];
+    });
+}
+
+#pragma mark - Control Queue Internals
+
+- (void)handleAsyncRestartRequestOnControlQueue {
+    _rtState.restartRequested.store(false, std::memory_order_release);
+    if (_isShuttingDown) return;
+
+    if (_consecutiveRestartFailures >= kMaxConsecutiveRestartFailures) {
+        // XPC process keeps failing: stay safely on built-in C++ compressor until next foreground/route/manual retry.
+        _rtState.auReady.store(false, std::memory_order_release);
+        _rtState.useFallbackCompressor.store(true, std::memory_order_release);
+        [self teardownActiveUnitLocked];
+        [self publishStatusOnMain:PulseAUv3StatusLoadFailed unit:nil renderBlock:nil];
+        return;
+    }
+
+    [self captureFullStateLocked];
+    [self teardownActiveUnitLocked];
+    [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
+}
+
+- (void)captureFullStateLocked {
+    if (!_activeUnit) return;
+    @try {
+        NSDictionary<NSString *, id> *state = _activeUnit.fullState;
+        if (state && state.count > 0) {
+            _savedFullState = [state copy];
+        }
+    } @catch (NSException * /*ex*/) {
+        // Ignore if XPC extension is already dead
+    }
+}
+
+- (void)attachParameterObserverLocked:(AUAudioUnit *)unit {
+    [self detachParameterObserverLocked];
+    if (!unit || !unit.parameterTree) return;
+
+    __weak AUv3LifecycleGuard *weakSelf = self;
+    _parameterObserverToken = [unit.parameterTree tokenByAddingParameterObserver:^(AUParameterAddress address, AUValue value) {
+        (void)address;
+        (void)value;
+        AUv3LifecycleGuard *strongSelf = weakSelf;
+        if (!strongSelf || strongSelf->_isShuttingDown) return;
+        dispatch_async(strongSelf->_controlQueue, ^{
+            [strongSelf captureFullStateLocked];
+        });
+    }];
+}
+
+- (void)detachParameterObserverLocked {
+    if (_activeUnit && _activeUnit.parameterTree && _parameterObserverToken) {
+        @try {
+            [_activeUnit.parameterTree removeParameterObserver:_parameterObserverToken];
+        } @catch (NSException * /*ex*/) {
+        }
+    }
+    _parameterObserverToken = nullptr;
+}
+
+- (void)teardownActiveUnitLocked {
+    _rtState.auReady.store(false, std::memory_order_release);
+    _rtState.activeRenderBlockPtr.store(nullptr, std::memory_order_release);
+    [self detachParameterObserverLocked];
+
+    AUAudioUnit *oldUnit = _activeUnit;
+    AURenderBlock oldBlock = _activeRenderBlock;
+    _activeUnit = nil;
+    _activeRenderBlock = nil;
+
+    if (oldUnit) {
+        if (_isShuttingDown) {
+            (void)oldBlock;
+            @try {
+                [oldUnit deallocateRenderResources];
+            } @catch (NSException * /*ex*/) {
+            }
+        } else {
+            // Allow any in-flight AURenderCallback invocation to finish before deallocating resources
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(50 * NSEC_PER_MSEC)), _controlQueue, ^{
+                (void)oldBlock;
+                @try {
+                    [oldUnit deallocateRenderResources];
+                } @catch (NSException * /*ex*/) {
+                }
+            });
+        }
+    }
+}
+
+- (void)reconfigureUnitOnControlQueueWithSampleRate:(double)newSr {
+    _sampleRate = newSr > 8000.0 ? newSr : _sampleRate;
+    if (!_activeUnit) {
+        if (_rtState.useFallbackCompressor.load(std::memory_order_acquire)) {
+            _consecutiveRestartFailures = 0;
+            [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
+        }
+        return;
+    }
+
+    // Pause AUv3 usage briefly during deallocate -> format -> allocate so RT thread stays on CoreDSP C++
+    _rtState.auReady.store(false, std::memory_order_release);
+    _rtState.activeRenderBlockPtr.store(nullptr, std::memory_order_release);
+    [self captureFullStateLocked];
+
+    AUAudioUnit *unit = _activeUnit;
+    @try {
+        [unit deallocateRenderResources];
+    } @catch (NSException * /*ex*/) {
+        [self teardownActiveUnitLocked];
+        _rtState.useFallbackCompressor.store(true, std::memory_order_release);
+        [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
+        return;
+    }
+
+    AVAudioFormat *stereoFormat = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:_sampleRate channels:2];
+    NSError *fmtErr = nil;
+    if (unit.inputBusses.count > 0) {
+        [unit.inputBusses[0] setFormat:stereoFormat error:&fmtErr];
+    }
+    if (unit.outputBusses.count > 0) {
+        [unit.outputBusses[0] setFormat:stereoFormat error:&fmtErr];
+    }
+    unit.maximumFramesToRender = _maxFramesPerSlice;
+
+    if (_savedFullState) {
+        @try {
+            unit.fullState = _savedFullState;
+        } @catch (NSException * /*ex*/) {
+        }
+    }
+
+    NSError *allocErr = nil;
+    BOOL ok = [unit allocateRenderResourcesAndReturnError:&allocErr];
+    AURenderBlock block = ok ? unit.renderBlock : nil;
+
+    if (!ok || allocErr || !block || ![self probeCleanRenderBlocksForBlock:block]) {
+        _rtState.useFallbackCompressor.store(true, std::memory_order_release);
+        [self teardownActiveUnitLocked];
+        [self publishStatusOnMain:PulseAUv3StatusLoadFailed unit:nil renderBlock:nil];
+        [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
+        return;
+    }
+
+    _activeRenderBlock = block;
+    _rtState.activeRenderBlockPtr.store((__bridge const void *)block, std::memory_order_release);
+    _rtState.auFailureCount.store(0, std::memory_order_release);
+    _rtState.auCleanRenderCount.store(kProbeRenderBlockCount, std::memory_order_release);
+    _rtState.auReady.store(true, std::memory_order_release);
+    _rtState.useFallbackCompressor.store(false, std::memory_order_release);
+    [self publishStatusOnMain:PulseAUv3StatusAvailable unit:unit renderBlock:block];
+}
+
+- (void)instantiateRoughRiderOnControlQueueWithCompletion:(nullable void (^)(NSInteger))completion {
+    if (_isInstantiating || _isShuttingDown) {
+        if (completion) {
+            NSInteger cur = self.status;
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(cur); });
+        }
+        return;
+    }
+
+    AudioComponentDescription searchDesc{};
+    searchDesc.componentType = kAudioUnitType_Effect;
+    searchDesc.componentSubType = 0;
+    searchDesc.componentManufacturer = 0;
+    searchDesc.componentFlags = 0;
+    searchDesc.componentFlagsMask = 0;
+
+    NSArray<AVAudioUnitComponent *> *components =
+        [[AVAudioUnitComponentManager sharedAudioUnitComponentManager] componentsMatchingDescription:searchDesc];
+    AVAudioUnitComponent *found = nil;
+
+    for (AVAudioUnitComponent *comp in components) {
+        NSString *name = comp.name.lowercaseString;
+        NSString *mfg = comp.manufacturerName.lowercaseString;
+        if ([name containsString:@"roughrider"] ||
+            ([mfg containsString:@"audio damage"] && [name containsString:@"rough"])) {
+            found = comp;
+            break;
+        }
+    }
+
+    if (!found) {
+        _rtState.auReady.store(false, std::memory_order_release);
+        _rtState.useFallbackCompressor.store(true, std::memory_order_release);
+        [self publishStatusOnMain:PulseAUv3StatusNotInstalled unit:nil renderBlock:nil];
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(PulseAUv3StatusNotInstalled); });
+        }
+        return;
+    }
+
+    _isInstantiating = YES;
+    AudioComponentDescription targetDesc = found.audioComponentDescription;
+    __weak AUv3LifecycleGuard *weakSelf = self;
+
+    [AUAudioUnit instantiateWithComponentDescription:targetDesc
+                                             options:kAudioComponentInstantiation_LoadOutOfProcess
+                                   completionHandler:^(AUAudioUnit * _Nullable audioUnit, NSError * _Nullable error) {
+        AUv3LifecycleGuard *strongSelf = weakSelf;
+        if (!strongSelf) return;
+
+        dispatch_async(strongSelf->_controlQueue, ^{
+            strongSelf->_isInstantiating = NO;
+            if (strongSelf->_isShuttingDown) {
+                if (audioUnit) {
+                    [audioUnit deallocateRenderResources];
+                }
+                return;
+            }
+
+            if (error || !audioUnit) {
+                strongSelf->_consecutiveRestartFailures++;
+                strongSelf->_rtState.auReady.store(false, std::memory_order_release);
+                strongSelf->_rtState.useFallbackCompressor.store(true, std::memory_order_release);
+                [strongSelf publishStatusOnMain:PulseAUv3StatusLoadFailed unit:nil renderBlock:nil];
+                if (completion) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ completion(PulseAUv3StatusLoadFailed); });
+                }
+                return;
+            }
+
+            const double sr = strongSelf->_sampleRate > 8000.0 ? strongSelf->_sampleRate : 48000.0;
+            AVAudioFormat *stereoFormat = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:sr channels:2];
+            NSError *fmtErr = nil;
+            if (audioUnit.inputBusses.count > 0) {
+                [audioUnit.inputBusses[0] setFormat:stereoFormat error:&fmtErr];
+            }
+            if (audioUnit.outputBusses.count > 0) {
+                [audioUnit.outputBusses[0] setFormat:stereoFormat error:&fmtErr];
+            }
+            audioUnit.maximumFramesToRender = strongSelf->_maxFramesPerSlice;
+
+            // Restore fullState snapshot BEFORE allocateRenderResources
+            if (strongSelf->_savedFullState) {
+                @try {
+                    audioUnit.fullState = strongSelf->_savedFullState;
+                } @catch (NSException * /*ex*/) {
+                }
+            }
+
+            NSError *allocErr = nil;
+            BOOL ok = [audioUnit allocateRenderResourcesAndReturnError:&allocErr];
+            AURenderBlock renderBlock = ok ? audioUnit.renderBlock : nil;
+
+            if (!ok || allocErr || !renderBlock || ![strongSelf probeCleanRenderBlocksForBlock:renderBlock]) {
+                strongSelf->_consecutiveRestartFailures++;
+                strongSelf->_rtState.auReady.store(false, std::memory_order_release);
+                strongSelf->_rtState.useFallbackCompressor.store(true, std::memory_order_release);
+                @try {
+                    [audioUnit deallocateRenderResources];
+                } @catch (NSException * /*ex*/) {
+                }
+                [strongSelf publishStatusOnMain:PulseAUv3StatusLoadFailed unit:nil renderBlock:nil];
+                if (completion) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ completion(PulseAUv3StatusLoadFailed); });
+                }
+                return;
+            }
+
+            [strongSelf teardownActiveUnitLocked];
+            strongSelf->_activeUnit = audioUnit;
+            strongSelf->_activeRenderBlock = renderBlock;
+            [strongSelf attachParameterObserverLocked:audioUnit];
+
+            strongSelf->_consecutiveRestartFailures = 0;
+            strongSelf->_rtState.activeRenderBlockPtr.store((__bridge const void *)renderBlock, std::memory_order_release);
+            strongSelf->_rtState.auFailureCount.store(0, std::memory_order_release);
+            strongSelf->_rtState.auCleanRenderCount.store(kProbeRenderBlockCount, std::memory_order_release);
+            strongSelf->_rtState.auReady.store(true, std::memory_order_release);
+            // Clear fallback ONLY after allocation + clean probe render blocks succeeded
+            strongSelf->_rtState.useFallbackCompressor.store(false, std::memory_order_release);
+
+            [strongSelf publishStatusOnMain:PulseAUv3StatusAvailable unit:audioUnit renderBlock:renderBlock];
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(PulseAUv3StatusAvailable); });
+            }
+        });
+    }];
+}
+
+/// Runs kProbeRenderBlockCount silent render blocks on controlQueue while auReady == false
+/// to confirm the out-of-process XPC connection renders cleanly before clearing fallback.
+- (BOOL)probeCleanRenderBlocksForBlock:(AURenderBlock)renderBlock {
+    if (!renderBlock) return NO;
+
+    std::vector<float> inL(kProbeRenderFrames, 0.0f);
+    std::vector<float> inR(kProbeRenderFrames, 0.0f);
+    std::vector<float> outL(kProbeRenderFrames, 0.0f);
+    std::vector<float> outR(kProbeRenderFrames, 0.0f);
+
+    float *inLPtr = inL.data();
+    float *inRPtr = inR.data();
+
+    struct ProbeAudioBufferList {
+        UInt32 mNumberBuffers;
+        AudioBuffer mBuffers[2];
+    };
+    ProbeAudioBufferList abl{};
+    abl.mNumberBuffers = 2;
+    abl.mBuffers[0].mNumberChannels = 1;
+    abl.mBuffers[0].mDataByteSize = kProbeRenderFrames * sizeof(float);
+    abl.mBuffers[0].mData = outL.data();
+    abl.mBuffers[1].mNumberChannels = 1;
+    abl.mBuffers[1].mDataByteSize = kProbeRenderFrames * sizeof(float);
+    abl.mBuffers[1].mData = outR.data();
+
+    AURenderPullInputBlock pull = ^OSStatus(AudioUnitRenderActionFlags *actionFlags,
+                                            const AudioTimeStamp *timestamp,
+                                            AUAudioFrameCount frameCount,
+                                            NSInteger inputBusNumber,
+                                            AudioBufferList *inputData) {
+        (void)actionFlags;
+        (void)timestamp;
+        (void)inputBusNumber;
+        if (!inputData || inputData->mNumberBuffers < 2) return noErr;
+        const UInt32 n = std::min<UInt32>(frameCount, kProbeRenderFrames);
+        if (inputData->mBuffers[0].mData) {
+            std::memcpy(inputData->mBuffers[0].mData, inLPtr, n * sizeof(float));
+        }
+        if (inputData->mBuffers[1].mData) {
+            std::memcpy(inputData->mBuffers[1].mData, inRPtr, n * sizeof(float));
+        }
+        return noErr;
+    };
+
+    AudioTimeStamp ts{};
+    ts.mFlags = kAudioTimeStampSampleTimeValid;
+    ts.mSampleTime = 0.0;
+
+    for (int i = 0; i < kProbeRenderBlockCount; ++i) {
+        std::fill(outL.begin(), outL.end(), 0.0f);
+        std::fill(outR.begin(), outR.end(), 0.0f);
+        AudioUnitRenderActionFlags flags = 0;
+        OSStatus err = renderBlock(&flags, &ts, kProbeRenderFrames, 0,
+                                   reinterpret_cast<AudioBufferList *>(&abl), pull);
+        if (err != noErr) {
+            return NO;
+        }
+        ts.mSampleTime += static_cast<Float64>(kProbeRenderFrames);
+    }
+    return YES;
+}
+
+- (void)publishStatusOnMain:(NSInteger)status
+                       unit:(nullable AUAudioUnit *)unit
+                renderBlock:(nullable AURenderBlock)renderBlock {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.status = status;
+        if (self.onStateUpdated) {
+            self.onStateUpdated(status, unit, renderBlock);
+        }
+    });
+}
+
+@end

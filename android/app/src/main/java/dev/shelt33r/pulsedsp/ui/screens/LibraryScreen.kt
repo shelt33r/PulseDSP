@@ -12,14 +12,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -61,6 +58,7 @@ import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.library.TrackSortOrder
+import dev.shelt33r.pulsedsp.ui.components.PulseMainTopBar
 import dev.shelt33r.pulsedsp.ui.components.ScanProgressCard
 import dev.shelt33r.pulsedsp.ui.components.TrackRow
 import dev.shelt33r.pulsedsp.ui.theme.LocalAppLanguage
@@ -78,6 +76,8 @@ fun LibraryScreen(
     onOpenFavorites: () -> Unit,
     onOpenFolders: () -> Unit,
     onOpenFolderPicker: () -> Unit,
+    onOpenImportFile: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
     onOpenDSP: () -> Unit
 ) {
@@ -104,30 +104,31 @@ fun LibraryScreen(
         }
     }
 
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(PulseTheme.Background),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = statusBarTop + 12.dp,
-            bottom = bottomContentPadding
-        )
+            .background(PulseTheme.Background)
     ) {
-        item(key = "lib_header", contentType = "header") {
-            Text(
-                text = s.tabLibrary,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
-        }
+        PulseMainTopBar(
+            title = s.tabLibrary,
+            onRescan = { library.rescan() },
+            onOpenFolderPicker = onOpenFolderPicker,
+            onOpenImportFile = onOpenImportFile,
+            onOpenSettings = onOpenSettings
+        )
 
-        item(key = "lib_search", contentType = "search") {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 14.dp,
+                bottom = bottomContentPadding
+            )
+        ) {
+            item(key = "lib_search", contentType = "search") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -323,6 +324,7 @@ fun LibraryScreen(
                     modifier = Modifier.padding(start = 62.dp)
                 )
             }
+        }
         }
     }
 }

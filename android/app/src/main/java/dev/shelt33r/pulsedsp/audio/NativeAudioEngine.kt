@@ -22,6 +22,7 @@ class NativeAudioEngine(
     private var nativeHandle: Long = nativeCreate(sessionId, useOpenSLES)
 
     var onTrackFinished: (() -> Unit)? = null
+    var onSeekCompleted: ((Double) -> Unit)? = null
     var onError: ((String) -> Unit)? = null
 
     init {
@@ -82,6 +83,17 @@ class NativeAudioEngine(
 
     val actualBufferMs: Double
         get() = if (nativeHandle != 0L) nativeGetActualBufferMs(nativeHandle) else 23.0
+
+    fun getOutputLatencyMs(): Double =
+        if (nativeHandle != 0L) nativeGetOutputLatencyMs(nativeHandle) else 0.0
+
+    fun refreshOutputLatency(): Double =
+        if (nativeHandle != 0L) nativeRefreshOutputLatency(nativeHandle) else 0.0
+
+    fun setExternalEffectSessionState(active: Boolean, extraLatencyMs: Double = 0.0) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetExternalEffectSessionState(handle, active, extraLatencyMs)
+    }
 
     val activeAudioApi: Int
         get() = if (nativeHandle != 0L) nativeGetActiveAudioApi(nativeHandle) else 0
@@ -157,6 +169,12 @@ class NativeAudioEngine(
 
     // Called from C++ decoder thread via JNI
     @Suppress("unused")
+    private fun onNativeSeekCompleted(positionSeconds: Double) {
+        mainHandler.post { onSeekCompleted?.invoke(positionSeconds) }
+    }
+
+    // Called from C++ decoder thread via JNI
+    @Suppress("unused")
     private fun onNativeError(message: String) {
         mainHandler.post { onError?.invoke(message) }
     }
@@ -177,6 +195,9 @@ class NativeAudioEngine(
     private external fun nativeGetHardwareSampleRate(handle: Long): Double
     private external fun nativeGetSourceSampleRate(handle: Long): Double
     private external fun nativeGetActualBufferMs(handle: Long): Double
+    private external fun nativeGetOutputLatencyMs(handle: Long): Double
+    private external fun nativeRefreshOutputLatency(handle: Long): Double
+    private external fun nativeSetExternalEffectSessionState(handle: Long, active: Boolean, extraLatencyMs: Double)
     private external fun nativeGetActiveAudioApi(handle: Long): Int
 
     private external fun nativeSetBackgroundMode(handle: Long, isBackground: Boolean)

@@ -439,6 +439,7 @@ struct DSPSheetView: View {
         .fullScreenCover(isPresented: $showAUv3Window) {
             if let unit = playback.auv3AudioUnit {
                 AUv3LandscapeModal(audioUnit: unit) {
+                    playback.saveAUv3StateSnapshot()
                     showAUv3Window = false
                 }
                 .ignoresSafeArea()

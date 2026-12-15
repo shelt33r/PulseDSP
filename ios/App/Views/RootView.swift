@@ -27,6 +27,7 @@ struct RootView: View {
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var lyricsManager: LyricsManager
+    @StateObject private var incomingImporter = IncomingImportHandler()
 
     @State private var selectedTab: AppTab = .home
     @State private var isPlayerPresented: Bool = false
@@ -80,6 +81,27 @@ struct RootView: View {
                     Spacer()
                 }
                 .allowsHitTesting(false)
+            } else if let banner = incomingImporter.bannerMessage {
+                VStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(PulseTheme.accent)
+                            .font(.system(size: 14, weight: .semibold))
+                        Text(banner)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial)
+                    .background(Color.black.opacity(0.75))
+                    .clipShape(Capsule())
+                    .padding(.top, 8)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             // Floating MiniPlayer + Capsule Tab Bar
@@ -153,6 +175,14 @@ struct RootView: View {
         }
         .onChange(of: playback.currentTrack?.id) { _ in
             lyricsManager.loadLyrics(for: playback.currentTrack)
+        }
+        .onOpenURL { url in
+            incomingImporter.handleIncomingURL(
+                url,
+                library: library,
+                playback: playback,
+                lyricsManager: lyricsManager
+            )
         }
     }
 }

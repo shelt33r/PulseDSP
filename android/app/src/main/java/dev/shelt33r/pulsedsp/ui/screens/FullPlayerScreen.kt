@@ -119,8 +119,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.audio.RepeatMode
 import dev.shelt33r.pulsedsp.library.LibraryManager
@@ -133,6 +133,7 @@ import dev.shelt33r.pulsedsp.ui.components.StaticBlurredBackdrop
 import dev.shelt33r.pulsedsp.ui.theme.DSPKnobIcon
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -752,25 +753,62 @@ private fun SyncedLyricsList(
         }
     }
 
-    // 120 FPS frame-synced position extrapolation (strictly stopped when paused or in background)
-    LaunchedEffect(lifecycleOwner, anchor, lines) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            val initialIdx = findActiveLyricIndexBinary(lines, anchor.positionMs)
-            if (initialIdx != activeLineIndex) {
-                activeLineIndex = initialIdx
-            }
-            if (!anchor.isPlaying) return@repeatOnLifecycle
+    // Event-driven one-shot lyric scheduler (completely stops when paused or on Lifecycle.Event.ON_STOP)
+    var isLifecycleActive by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
 
-            while (isActive) {
-                withFrameNanos { nowNs ->
-                    val elapsedMs = ((nowNs - anchor.anchorNanos).coerceAtLeast(0L) / 1_000_000.0) * anchor.playbackRate
-                    val posMs = anchor.positionMs + elapsedMs.toLong()
-                    val nextIndex = findActiveLyricIndexBinary(lines, posMs)
-                    if (nextIndex != activeLineIndex) {
-                        activeLineIndex = nextIndex
-                    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START,
+                Lifecycle.Event.ON_RESUME -> isLifecycleActive = true
+                Lifecycle.Event.ON_STOP -> isLifecycleActive = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(isLifecycleActive, anchor, lines) {
+        if (!isLifecycleActive) return@LaunchedEffect
+
+        var cachedLatencyMs = anchor.outputLatencyMs
+        while (isActive) {
+            val varispeedRate = anchor.playbackRate.coerceIn(0.50f, 2.00f)
+            val elapsedSourceMs = if (anchor.isPlaying) {
+                (((System.nanoTime() - anchor.anchorNanos).coerceAtLeast(0L) / 1_000_000.0) * varispeedRate).toLong()
+            } else {
+                0L
+            }
+            val decoderPositionMs = anchor.positionMs + elapsedSourceMs
+            val audibleMs = (decoderPositionMs - (cachedLatencyMs * varispeedRate).toLong()).coerceAtLeast(0L)
+
+            val nextIndex = findActiveLyricIndexBinary(lines, audibleMs)
+            if (nextIndex != activeLineIndex) {
+                activeLineIndex = nextIndex
+            }
+
+            if (!anchor.isPlaying) break
+
+            var nextLineTimeMs: Long? = null
+            val searchStart = (nextIndex + 1).coerceAtLeast(0)
+            for (i in searchStart until lines.size) {
+                val candidateMs = lines[i].timeMs
+                if (candidateMs != null && candidateMs > audibleMs) {
+                    nextLineTimeMs = candidateMs
+                    break
                 }
             }
+
+            val nextTimeMs = nextLineTimeMs ?: break
+            val delayWallClockMs = (((nextTimeMs - audibleMs).coerceAtLeast(16L)) / varispeedRate).toLong()
+            delay(delayWallClockMs)
+
+            cachedLatencyMs = playback.refreshOutputLatencyOnLyricTransition()
         }
     }
 
@@ -840,10 +878,9 @@ private fun SyncedLyricsList(
                     isActive = isActive,
                     distance = distance,
                     onClick = {
-                        line.timeSeconds?.let { sec ->
+                        line.timeMs?.let { tappedMs ->
                             userScrollPauseUntilMs = 0L
-                            playback.seekToSeconds(sec)
-                            activeLineIndex = index
+                            playback.seekToSeconds(tappedMs / 1000.0)
                         }
                     }
                 )

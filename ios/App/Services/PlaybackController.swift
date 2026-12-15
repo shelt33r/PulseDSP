@@ -104,6 +104,10 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    func saveAUv3StateSnapshot() {
+        engine.saveAUv3StateSnapshot()
+    }
+
     // MARK: - Queue & Transport
 
     func playTrack(_ track: Track, in list: [Track], startShuffled: Bool = false) {

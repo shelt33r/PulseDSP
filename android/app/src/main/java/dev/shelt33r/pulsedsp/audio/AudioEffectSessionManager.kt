@@ -15,6 +15,10 @@ class AudioEffectSessionManager(private val context: Context) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     val audioSessionId: Int = audioManager.generateAudioSessionId()
     private var isOpen = false
+    var onSessionStateChanged: ((Boolean) -> Unit)? = null
+
+    val isSessionOpen: Boolean
+        get() = isOpen
 
     fun openSession() {
         if (isOpen || audioSessionId == AudioManager.ERROR) return
@@ -25,6 +29,7 @@ class AudioEffectSessionManager(private val context: Context) {
         }
         context.sendBroadcast(intent)
         isOpen = true
+        onSessionStateChanged?.invoke(true)
     }
 
     fun closeSession() {
@@ -35,5 +40,6 @@ class AudioEffectSessionManager(private val context: Context) {
         }
         context.sendBroadcast(intent)
         isOpen = false
+        onSessionStateChanged?.invoke(false)
     }
 }

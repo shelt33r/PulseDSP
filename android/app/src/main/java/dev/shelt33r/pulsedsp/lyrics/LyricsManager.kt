@@ -208,6 +208,58 @@ class LyricsManager(
         }
     }
 
+    suspend fun applyImportedLrcFromUri(
+        uri: Uri,
+        fileName: String?,
+        allTracks: List<Track>,
+        activeTrack: Track?
+    ): Int {
+        val raw = withContext(Dispatchers.IO) {
+            try {
+                context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+            } catch (_: Throwable) {
+                null
+            }
+        }?.takeIf { it.isNotBlank() } ?: return 0
+
+        val baseName = (fileName ?: uri.lastPathSegment ?: "")
+            .substringBeforeLast('.')
+            .trim()
+        val matches = if (baseName.isNotEmpty()) {
+            allTracks.filter { it.baseFileNameWithoutExtension.equals(baseName, ignoreCase = true) }
+        } else {
+            emptyList()
+        }.ifEmpty {
+            listOfNotNull(activeTrack)
+        }
+
+        if (matches.isEmpty()) return 0
+
+        withContext(Dispatchers.IO) {
+            for (track in matches) {
+                saveSiblingOrCache(track, "lrc", raw)
+            }
+        }
+
+        for (track in matches) {
+            notFoundTrackIds.remove(track.id)
+        }
+
+        val activeId = activeTrack?.id ?: currentTrackId
+        if (activeId != null && matches.any { it.id == activeId }) {
+            val parsed = parseLrcWithCoreDSP(raw)
+            _state.value = when {
+                parsed.any { it.timeMs != null } -> LyricsState.Synced(parsed)
+                raw.isNotBlank() -> LyricsState.Plain(raw)
+                else -> LyricsState.NotFound
+            }
+        }
+
+        return matches.size
+    }
+
     // --- Local File / SAF Helpers ---
 
     private fun cachedLyricsFile(track: Track, ext: String): File {

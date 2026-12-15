@@ -1,4 +1,5 @@
 #import "PulseAudioEngine.h"
+#import "AUv3LifecycleGuard.h"
 #import "PulseDSP/DSPPipeline.hpp"
 
 #import <AudioUnit/AudioUnit.h>
@@ -68,10 +69,9 @@ struct DecoderCommand {
     std::atomic<bool> _eofReached;
     std::atomic<bool> _trackFinishedDispatched;
 
-    // AUv3 RoughRider3 real-time state
-    AUAudioUnit *_auv3Unit;
-    AURenderBlock _auv3RenderBlock;
-    std::atomic<bool> _auv3Ready;
+    // AUv3 RoughRider3 lifecycle & real-time state
+    AUv3LifecycleGuard *_auv3Guard;
+    pulsedsp_ios::AUv3RTState *_rtState;
     std::atomic<int> _requestedCompMode; // 0 = BuiltIn, 1 = AUv3
 
     // Background decoder thread & command synchronization
@@ -127,7 +127,6 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         _eofReached.store(false);
         _trackFinishedDispatched.store(false);
 
-        _auv3Ready.store(false);
         _requestedCompMode.store(PulseCompressorModeAUv3);
         _hasPendingCmd = false;
         _extFile = nullptr;
@@ -138,6 +137,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
         [self setupAudioSession];
         [self setupRemoteIO];
+        [self setupAUv3Guard];
         [self startDecoderThread];
         [self refreshAUv3AvailabilityWithCompletion:nil];
     }
@@ -171,11 +171,10 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         _remoteIO = nullptr;
     }
 
-    if (_auv3Unit) {
-        [_auv3Unit deallocateRenderResources];
-        _auv3Unit = nil;
-        _auv3RenderBlock = nil;
-        _auv3Ready.store(false);
+    if (_auv3Guard) {
+        [_auv3Guard shutdown];
+        _auv3Guard = nil;
+        _rtState = nullptr;
     }
 }
 
@@ -192,16 +191,6 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     _hardwareSampleRate.store(sr);
     _pipeline.setSampleRate(sr);
     self.actualIOBufferMs = session.IOBufferDuration * 1000.0;
-
-    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-    [nc addObserver:self
-           selector:@selector(handleInterruption:)
-               name:AVAudioSessionInterruptionNotification
-             object:session];
-    [nc addObserver:self
-           selector:@selector(handleRouteChange:)
-               name:AVAudioSessionRouteChangeNotification
-             object:session];
 }
 
 - (void)setupRemoteIO {
@@ -263,6 +252,111 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     AudioUnitInitialize(_remoteIO);
 }
 
+- (void)setupAUv3Guard {
+    const double initialSr = _hardwareSampleRate.load();
+    _auv3Guard = [[AUv3LifecycleGuard alloc] initWithInitialSampleRate:initialSr
+                                                      maxFramesPerSlice:kMaxFramesPerSlice];
+    _rtState = [_auv3Guard rtState];
+
+    __weak typeof(self) weakSelf = self;
+    _auv3Guard.onStateUpdated = ^(NSInteger status, AUAudioUnit * _Nullable audioUnit, AURenderBlock _Nullable renderBlock) {
+        (void)audioUnit;
+        (void)renderBlock;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            strongSelf.auv3Status = static_cast<PulseAUv3Status>(status);
+        });
+    };
+
+    _auv3Guard.onInterruptionBegan = ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf pause];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (strongSelf.onPlaybackStateChanged) {
+                strongSelf.onPlaybackStateChanged(NO);
+            }
+        });
+    };
+
+    _auv3Guard.onInterruptionEnded = ^(BOOL shouldResume) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (shouldResume) {
+            [strongSelf play];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (strongSelf.onPlaybackStateChanged) {
+                    strongSelf.onPlaybackStateChanged(YES);
+                }
+            });
+        }
+    };
+
+    _auv3Guard.onRouteChanged = ^(AVAudioSessionRouteChangeReason reason, double sampleRate, double ioBufferMs) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+
+        if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) {
+            [strongSelf pause];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (strongSelf.onRoutePaused) strongSelf.onRoutePaused();
+                if (strongSelf.onPlaybackStateChanged) strongSelf.onPlaybackStateChanged(NO);
+            });
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) mainSelf = weakSelf;
+            if (!mainSelf) return;
+            if (ioBufferMs > 0.0) {
+                mainSelf.actualIOBufferMs = ioBufferMs;
+            }
+            if (sampleRate > 8000.0 && std::fabs(sampleRate - mainSelf->_hardwareSampleRate.load()) > 1.0) {
+                [mainSelf updateRemoteIOSampleRate:sampleRate];
+            }
+        });
+    };
+}
+
+- (void)updateRemoteIOSampleRate:(double)sampleRate {
+    if (sampleRate <= 8000.0) return;
+    _hardwareSampleRate.store(sampleRate);
+    _pipeline.setSampleRate(sampleRate);
+
+    if (!_remoteIO) return;
+
+    const BOOL wasStarted = _remoteIOStarted;
+    if (wasStarted) {
+        AudioOutputUnitStop(_remoteIO);
+        _remoteIOStarted = NO;
+    }
+    AudioUnitUninitialize(_remoteIO);
+
+    AudioStreamBasicDescription streamFormat{};
+    streamFormat.mSampleRate = sampleRate;
+    streamFormat.mFormatID = kAudioFormatLinearPCM;
+    streamFormat.mFormatFlags = kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved;
+    streamFormat.mBytesPerPacket = sizeof(float);
+    streamFormat.mFramesPerPacket = 1;
+    streamFormat.mBytesPerFrame = sizeof(float);
+    streamFormat.mChannelsPerFrame = 2;
+    streamFormat.mBitsPerChannel = 32;
+
+    AudioUnitSetProperty(_remoteIO,
+                         kAudioUnitProperty_StreamFormat,
+                         kAudioUnitScope_Input,
+                         0,
+                         &streamFormat,
+                         sizeof(streamFormat));
+    AudioUnitInitialize(_remoteIO);
+
+    if (wasStarted) {
+        if (AudioOutputUnitStart(_remoteIO) == noErr) {
+            _remoteIOStarted = YES;
+        }
+    }
+}
+
 - (void)updateBufferDurationForBackground:(BOOL)isBackground {
     AVAudioSession *session = [AVAudioSession sharedInstance];
     NSError *err = nil;
@@ -271,44 +365,15 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
     double actualSr = session.sampleRate > 8000.0 ? session.sampleRate : _hardwareSampleRate.load();
     if (std::fabs(actualSr - _hardwareSampleRate.load()) > 1.0) {
-        _hardwareSampleRate.store(actualSr);
-        _pipeline.setSampleRate(actualSr);
+        [self updateRemoteIOSampleRate:actualSr];
+        [_auv3Guard reconfigureForSampleRate:actualSr];
     }
     self.actualIOBufferMs = session.IOBufferDuration * 1000.0;
-}
 
-- (void)handleInterruption:(NSNotification *)note {
-    NSDictionary *info = note.userInfo;
-    AVAudioSessionInterruptionType type = (AVAudioSessionInterruptionType)[info[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
-    if (type == AVAudioSessionInterruptionTypeBegan) {
-        [self pause];
-        if (self.onPlaybackStateChanged) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (self.onPlaybackStateChanged) self.onPlaybackStateChanged(NO);
-            });
-        }
-    } else if (type == AVAudioSessionInterruptionTypeEnded) {
-        NSUInteger options = [info[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue];
-        if (options & AVAudioSessionInterruptionOptionShouldResume) {
-            [self play];
-            if (self.onPlaybackStateChanged) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if (self.onPlaybackStateChanged) self.onPlaybackStateChanged(YES);
-                });
-            }
-        }
-    }
-}
-
-- (void)handleRouteChange:(NSNotification *)note {
-    NSDictionary *info = note.userInfo;
-    AVAudioSessionRouteChangeReason reason = (AVAudioSessionRouteChangeReason)[info[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
-    if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) {
-        [self pause];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (self.onRoutePaused) self.onRoutePaused();
-            if (self.onPlaybackStateChanged) self.onPlaybackStateChanged(NO);
-        });
+    if (isBackground) {
+        [_auv3Guard captureFullStateSnapshot];
+    } else {
+        [_auv3Guard handleAppDidBecomeActiveWithSampleRate:actualSr];
     }
 }
 
@@ -350,10 +415,17 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         return noErr;
     }
 
+    pulsedsp_ios::AUv3RTState *rt = _rtState;
     const bool wantAUv3 = (_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3);
+    const bool fallbackActive = (rt == nullptr) || rt->useFallbackCompressor.load(std::memory_order_acquire);
+    const bool auReady = (rt != nullptr) && rt->auReady.load(std::memory_order_acquire);
+    const void *rawBlockPtr = auReady ? rt->activeRenderBlockPtr.load(std::memory_order_acquire) : nullptr;
+    __unsafe_unretained AURenderBlock activeBlock = (__bridge AURenderBlock)rawBlockPtr;
+
     const bool useAUv3 = wantAUv3 &&
-                         _auv3Ready.load(std::memory_order_acquire) &&
-                         (_auv3RenderBlock != nil) &&
+                         !fallbackActive &&
+                         auReady &&
+                         (activeBlock != nil) &&
                          !_pipeline.compressorBypass();
 
     if (useAUv3) {
@@ -401,15 +473,25 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         };
 
         AudioUnitRenderActionFlags flags = 0;
-        OSStatus auErr = _auv3RenderBlock(&flags, inTimeStamp, frames, 0, reinterpret_cast<AudioBufferList *>(&stereoOut), pullBlock);
+        OSStatus auErr = activeBlock(&flags, inTimeStamp, frames, 0, reinterpret_cast<AudioBufferList *>(&stereoOut), pullBlock);
         if (auErr == noErr) {
+            rt->auFailureCount.store(0, std::memory_order_relaxed);
+            rt->auCleanRenderCount.fetch_add(1, std::memory_order_relaxed);
             // Re-interleave AUv3 output back to _rtInterleaved
             for (UInt32 i = 0; i < frames; ++i) {
                 _rtInterleaved[i * 2] = outL[i];
                 _rtInterleaved[i * 2 + 1] = outR[i];
             }
         } else {
+            // Immediate zero-glitch fallback for this buffer, plus async restart after 3 consecutive failures
             _pipeline.processBuiltInCompressor(_rtInterleaved.data(), frames);
+            const uint32_t failures = rt->auFailureCount.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (failures >= 3) {
+                rt->useFallbackCompressor.store(true, std::memory_order_release);
+                if (!rt->restartRequested.exchange(true, std::memory_order_acq_rel) && rt->restartTrigger != nullptr) {
+                    dispatch_source_merge_data(rt->restartTrigger, 1);
+                }
+            }
         }
     } else {
         _pipeline.processBuiltInCompressor(_rtInterleaved.data(), frames);
@@ -715,12 +797,22 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 }
 
 - (AUAudioUnit *)auv3AudioUnit {
-    return _auv3Unit;
+    return _auv3Guard ? _auv3Guard.audioUnit : nil;
 }
 
 - (BOOL)isUsingAUv3Compressor {
-    return (_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3) &&
-           _auv3Ready.load(std::memory_order_relaxed);
+    if (_requestedCompMode.load(std::memory_order_relaxed) != PulseCompressorModeAUv3) {
+        return NO;
+    }
+    if (!_rtState) return NO;
+    return _rtState->auReady.load(std::memory_order_relaxed) &&
+           !_rtState->useFallbackCompressor.load(std::memory_order_relaxed);
+}
+
+- (BOOL)isUsingFallbackCompressor {
+    if (!_rtState) return YES;
+    return _rtState->useFallbackCompressor.load(std::memory_order_relaxed) ||
+           !_rtState->auReady.load(std::memory_order_relaxed);
 }
 
 #pragma mark - DSP Parameter Setters
@@ -731,7 +823,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
 - (void)setCompressorMode:(PulseCompressorMode)mode {
     _requestedCompMode.store((int)mode, std::memory_order_relaxed);
-    if (mode == PulseCompressorModeAUv3 && !_auv3Ready.load()) {
+    if (mode == PulseCompressorModeAUv3 && (!_rtState || !_rtState->auReady.load(std::memory_order_relaxed))) {
         [self refreshAUv3AvailabilityWithCompletion:nil];
     }
 }
@@ -770,84 +862,34 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     _pipeline.setLimiterEnabled(enabled);
 }
 
-#pragma mark - AUv3 RoughRider3 Hosting (In-Process)
+#pragma mark - AUv3 RoughRider3 Hosting (Out-of-Process via AUv3LifecycleGuard)
 
 - (void)refreshAUv3AvailabilityWithCompletion:(void (^)(PulseAUv3Status))completion {
-    if (_auv3Ready.load() && _auv3Unit != nil) {
-        self.auv3Status = PulseAUv3StatusAvailable;
-        if (completion) completion(PulseAUv3StatusAvailable);
-        return;
-    }
-
-    AudioComponentDescription searchDesc{};
-    searchDesc.componentType = kAudioUnitType_Effect;
-    searchDesc.componentSubType = 0;
-    searchDesc.componentManufacturer = 0;
-    searchDesc.componentFlags = 0;
-    searchDesc.componentFlagsMask = 0;
-
-    NSArray<AVAudioUnitComponent *> *components = [[AVAudioUnitComponentManager sharedAudioUnitComponentManager] componentsMatchingDescription:searchDesc];
-    AVAudioUnitComponent *found = nil;
-
-    for (AVAudioUnitComponent *comp in components) {
-        NSString *name = comp.name.lowercaseString;
-        NSString *mfg = comp.manufacturerName.lowercaseString;
-        if ([name containsString:@"roughrider"] || ([mfg containsString:@"audio damage"] && [name containsString:@"rough"])) {
-            found = comp;
-            break;
-        }
-    }
-
-    if (!found) {
+    if (!_auv3Guard) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            self.auv3Status = PulseAUv3StatusNotInstalled;
-            if (completion) completion(PulseAUv3StatusNotInstalled);
+            self.auv3Status = PulseAUv3StatusNotChecked;
+            if (completion) completion(PulseAUv3StatusNotChecked);
         });
         return;
     }
 
-    AudioComponentDescription targetDesc = found.audioComponentDescription;
-    [AUAudioUnit instantiateWithComponentDescription:targetDesc
-                                             options:kAudioComponentInstantiation_LoadOutOfProcess
-                                   completionHandler:^(AUAudioUnit * _Nullable audioUnit, NSError * _Nullable error) {
-        if (error || !audioUnit) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self.auv3Status = PulseAUv3StatusLoadFailed;
-                if (completion) completion(PulseAUv3StatusLoadFailed);
-            });
-            return;
-        }
-
-        const double sr = self->_hardwareSampleRate.load();
-        AVAudioFormat *stereoFormat = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:sr channels:2];
-        NSError *fmtErr = nil;
-        if (audioUnit.inputBusses.count > 0) {
-            [audioUnit.inputBusses[0] setFormat:stereoFormat error:&fmtErr];
-        }
-        if (audioUnit.outputBusses.count > 0) {
-            [audioUnit.outputBusses[0] setFormat:stereoFormat error:&fmtErr];
-        }
-        audioUnit.maximumFramesToRender = kMaxFramesPerSlice;
-
-        NSError *allocErr = nil;
-        BOOL ok = [audioUnit allocateRenderResourcesAndReturnError:&allocErr];
-        if (!ok || allocErr) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self.auv3Status = PulseAUv3StatusLoadFailed;
-                if (completion) completion(PulseAUv3StatusLoadFailed);
-            });
-            return;
-        }
-
-        self->_auv3Unit = audioUnit;
-        self->_auv3RenderBlock = audioUnit.renderBlock;
-        self->_auv3Ready.store(self->_auv3RenderBlock != nil, std::memory_order_release);
-
+    __weak typeof(self) weakSelf = self;
+    [_auv3Guard refreshOrInstantiateWithCompletion:^(NSInteger status) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            self.auv3Status = self->_auv3Ready.load() ? PulseAUv3StatusAvailable : PulseAUv3StatusLoadFailed;
-            if (completion) completion(self.auv3Status);
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            PulseAUv3Status typedStatus = static_cast<PulseAUv3Status>(status);
+            if (strongSelf) {
+                strongSelf.auv3Status = typedStatus;
+            }
+            if (completion) {
+                completion(typedStatus);
+            }
         });
     }];
+}
+
+- (void)saveAUv3StateSnapshot {
+    [_auv3Guard captureFullStateSnapshot];
 }
 
 @end

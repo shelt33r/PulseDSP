@@ -21,12 +21,80 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "16.0"
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: $(DEVELOPMENT_LANGUAGE)
+        CFBundleDisplayName: PulseDSP
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        PulseDSPDisplayVersion: $(PULSEDSP_DISPLAY_VERSION)
+        LSRequiresIPhoneOS: true
+        LSApplicationQueriesSchemes:
+          - shareddocuments
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIBackgroundModes:
+          - audio
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio Files
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.audio
+              - public.mp3
+              - public.mpeg-4-audio
+              - org.xiph.flac
+              - com.microsoft.waveform-audio
+              - public.aiff-audio
+          - CFBundleTypeName: LRC Lyrics
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.plain-text
+              - dev.shelt33r.lrc
+        UTImportedTypeDeclarations:
+          - UTTypeConformsTo:
+              - public.audio
+            UTTypeDescription: FLAC Audio
+            UTTypeIdentifier: org.xiph.flac
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - flac
+              public.mime-type:
+                - audio/flac
+          - UTTypeConformsTo:
+              - public.plain-text
+            UTTypeDescription: Synced LRC Lyrics
+            UTTypeIdentifier: dev.shelt33r.lrc
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - lrc
     sources:
       - path: App
         excludes:
           - Info.plist
           - PulseDSP.entitlements
+          - IncomingImportHandler.swift
+      - path: App/IncomingImportHandler.swift
       - path: PlatformAudio
+        excludes:
+          - AUv3LifecycleGuard.h
+          - AUv3LifecycleGuard.mm
+      - path: PlatformAudio/AUv3LifecycleGuard.h
+        buildPhase: none
+      - path: PlatformAudio/AUv3LifecycleGuard.mm
       - path: ../CoreDSP/src
       - path: ../CoreDSP/include
         buildPhase: none
