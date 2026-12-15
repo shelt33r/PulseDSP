@@ -96,14 +96,19 @@ jobs:
           fi
           echo "iOS build version: **PulseDSP $BUILT_DISPLAY ($BUILT_BUILD)** (CFBundleShortVersionString=$BUILT_SHORT)" >> "$GITHUB_STEP_SUMMARY"
 
+          SAFE_VER=$(printf '%s' "$PULSEDSP_DISPLAY_VERSION" | tr -cd 'A-Za-z0-9._-')
+          IPA_NAME="PulseDSP-${SAFE_VER}.ipa"
+          echo "PULSEDSP_ARTIFACT_NAME=PulseDSP-${SAFE_VER}-ipa" >> "$GITHUB_ENV"
+          echo "PULSEDSP_IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
+
           mkdir -p build/Payload
           cp -R build/DerivedData/Build/Products/Release-iphoneos/PulseDSP.app build/Payload/
           cd build
-          zip -r -y PulseDSP.ipa Payload
+          zip -r -y "$IPA_NAME" Payload
 
       - name: Upload PulseDSP.ipa artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PulseDSP-ipa
-          path: build/PulseDSP.ipa
+          name: ${{ env.PULSEDSP_ARTIFACT_NAME }}
+          path: build/${{ env.PULSEDSP_IPA_NAME }}
           if-no-files-found: error
