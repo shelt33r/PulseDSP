@@ -92,11 +92,7 @@ fun DSPSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Text(
                 text = s.dspAndEffects,
@@ -106,8 +102,19 @@ fun DSPSheet(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             )
+            HorizontalDivider(color = PulseTheme.DividerColor)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 14.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
 
             // Section 1: Varispeed
             DspSection(
@@ -615,6 +622,7 @@ fun DSPSheet(
                         color = Color.White
                     )
                 }
+            }
             }
         }
     }
