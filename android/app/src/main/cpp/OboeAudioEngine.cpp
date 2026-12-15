@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <sys/resource.h>
 #include <unistd.h>
 
 namespace pulsedsp_android {
@@ -10,8 +11,17 @@ namespace pulsedsp_android {
 namespace {
 constexpr size_t kDecodeChunkFrames = 8192;
 constexpr size_t kInitialPreloadFrames = 16384; // ~0.34 s @ 48 kHz for fast start
-constexpr size_t kLowWatermarkFrames = 72000;   // ~1.5 s @ 48 kHz
-constexpr size_t kHighWatermarkFrames = 168000; // ~3.5 s @ 48 kHz
+constexpr size_t kLowWatermarkFrames = 96000;   // ~2.0 s @ 48 kHz
+constexpr size_t kHighWatermarkFrames = 192000; // ~4.0 s @ 48 kHz
+
+int32_t computeTargetBufferFrames(oboe::AudioStream* stream, double hwSr, bool isBackground) {
+    const int32_t capacity = std::max(1, stream->getBufferCapacityInFrames());
+    const int32_t burst = std::max(128, stream->getFramesPerBurst());
+    const int32_t minFrames = std::min(capacity, burst * 2);
+    const double targetSec = isBackground ? 0.150 : 0.024;
+    const int32_t desired = static_cast<int32_t>(std::round(hwSr * targetSec));
+    return std::clamp(desired, minFrames, capacity);
+}
 
 int64_t steadyNowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -129,11 +139,11 @@ bool OboeAudioEngine::openAndStartStreamIfNeeded() {
                             : oboe::AudioApi::Unspecified);
 
     const bool bg = isBackground_.load(std::memory_order_relaxed);
-    builder.setPerformanceMode(bg ? oboe::PerformanceMode::PowerSaving
-                                  : oboe::PerformanceMode::LowLatency);
-    if (bg) {
-        builder.setBufferCapacityInFrames(12000);
-    }
+    // Use PerformanceMode::None so AudioFlinger avoids fragile FastMixer MMAP underruns
+    // and supports smooth dynamic buffer resizing between ~24 ms (fg) and ~150 ms (bg)
+    // without closing or reopening the stream.
+    builder.setPerformanceMode(oboe::PerformanceMode::None);
+    builder.setBufferCapacityInFrames(16384);
 
     oboe::Result result = builder.openStream(stream_);
     if (result != oboe::Result::OK || !stream_) {
@@ -146,12 +156,8 @@ bool OboeAudioEngine::openAndStartStreamIfNeeded() {
         }
     }
 
-    const int32_t capacity = stream_->getBufferCapacityInFrames();
-    const int32_t burst = std::max(128, stream_->getFramesPerBurst());
     const double hwSr = stream_->getSampleRate() > 8000 ? static_cast<double>(stream_->getSampleRate()) : 48000.0;
-    const int32_t targetFrames = bg
-        ? std::min(capacity, std::max(burst * 2, static_cast<int32_t>(std::round(hwSr * 0.18))))
-        : std::min(capacity, burst * 2);
+    const int32_t targetFrames = computeTargetBufferFrames(stream_.get(), hwSr, bg);
     stream_->setBufferSizeInFrames(targetFrames);
 
     hardwareSampleRate_.store(hwSr, std::memory_order_relaxed);
@@ -309,6 +315,8 @@ oboe::DataCallbackResult OboeAudioEngine::onAudioReady(oboe::AudioStream* /*oboe
 }
 
 void OboeAudioEngine::decoderThreadMain() {
+    // Keep decoder responsive even when Android moves the process to background cgroups.
+    ::setpriority(PRIO_PROCESS, 0, -10);
     std::vector<float> decodeScratch(kDecodeChunkFrames * 2, 0.0f);
 
     while (true) {
@@ -327,7 +335,7 @@ void OboeAudioEngine::decoderThreadMain() {
                                       !eofReached_.load(std::memory_order_relaxed) &&
                                       (pipeline_.ringBuffer().availableRead() < kLowWatermarkFrames);
                 if (!needMore) {
-                    cmdCV_.wait_for(lock, std::chrono::milliseconds(200), [this]() {
+                    cmdCV_.wait_for(lock, std::chrono::milliseconds(100), [this]() {
                         return hasPendingCmd_;
                     });
                     if (hasPendingCmd_) {
@@ -572,16 +580,15 @@ void OboeAudioEngine::setBackgroundMode(bool isBackground) {
     const bool prev = isBackground_.exchange(isBackground, std::memory_order_relaxed);
     if (prev == isBackground) return;
 
-    {
-        std::lock_guard<std::mutex> lock(cmdMutex_);
-        if (pendingCmd_.type == DecoderCommand::Type::None ||
-            pendingCmd_.type == DecoderCommand::Type::ReconfigurePowerMode) {
-            pendingCmd_ = DecoderCommand{};
-            pendingCmd_.type = DecoderCommand::Type::ReconfigurePowerMode;
-            hasPendingCmd_ = true;
-        }
+    std::lock_guard<std::mutex> lock(streamMutex_);
+    if (stream_) {
+        const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
+        const double safeSr = hwSr > 8000.0 ? hwSr : 48000.0;
+        const int32_t targetFrames = computeTargetBufferFrames(stream_.get(), safeSr, isBackground);
+        stream_->setBufferSizeInFrames(targetFrames);
+        const int32_t bufFrames = stream_->getBufferSizeInFrames();
+        actualBufferMs_.store((static_cast<double>(bufFrames) / safeSr) * 1000.0, std::memory_order_relaxed);
     }
-    cmdCV_.notify_one();
 }
 
 void OboeAudioEngine::setAudioBackend(bool useOpenSLES) {
