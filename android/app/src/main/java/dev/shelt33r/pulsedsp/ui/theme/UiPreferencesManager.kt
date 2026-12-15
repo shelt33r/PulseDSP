@@ -79,6 +79,11 @@ class UiPreferencesManager(context: Context) {
     )
     val keepScreenOnLyrics: StateFlow<Boolean> = _keepScreenOnLyrics.asStateFlow()
 
+    private val _powerSavingMode = MutableStateFlow(
+        prefs.getBoolean(KEY_POWER_SAVING_MODE, false)
+    )
+    val powerSavingMode: StateFlow<Boolean> = _powerSavingMode.asStateFlow()
+
     private val _customHomeTitle = MutableStateFlow(
         prefs.getString(KEY_CUSTOM_HOME_TITLE, "") ?: ""
     )
@@ -108,6 +113,12 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON_LYRICS, enabled).apply()
     }
 
+    fun setPowerSavingMode(enabled: Boolean) {
+        if (_powerSavingMode.value == enabled) return
+        _powerSavingMode.value = enabled
+        prefs.edit().putBoolean(KEY_POWER_SAVING_MODE, enabled).apply()
+    }
+
     fun setCustomHomeTitle(title: String) {
         val cleaned = title.take(32)
         if (_customHomeTitle.value == cleaned) return
@@ -121,6 +132,7 @@ class UiPreferencesManager(context: Context) {
         const val KEY_LANGUAGE = "app_language"
         const val KEY_KEEP_SCREEN_ON_PLAYER = "keep_screen_on_player"
         const val KEY_KEEP_SCREEN_ON_LYRICS = "keep_screen_on_lyrics"
+        const val KEY_POWER_SAVING_MODE = "power_saving_mode_enabled"
         const val KEY_CUSTOM_HOME_TITLE = "custom_home_title"
     }
 }

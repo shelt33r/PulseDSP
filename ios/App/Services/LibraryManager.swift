@@ -1,25 +1,67 @@
 import Foundation
 import AVFoundation
+import ImageIO
 import UIKit
+
+struct ArtistMix: Identifiable, Hashable, Sendable {
+    var id: String { artist }
+    let artist: String
+    let tracks: [Track]
+    let totalPlays: Int
+    let avatarTrack: Track?
+}
+
+struct FolderGroup: Identifiable, Hashable, Sendable {
+    let id: String
+    let displayName: String
+    let tracks: [Track]
+    let isImportedBucket: Bool
+}
+
+struct LibraryScanProgress: Equatable, Sendable {
+    let processedCount: Int
+    let totalCount: Int
+    let currentFileName: String
+}
 
 @MainActor
 final class LibraryManager: ObservableObject {
-    @Published private(set) var tracks: [Track] = []
+    @Published private(set) var tracks: [Track] = [] {
+        didSet {
+            tracksRevision &+= 1
+            rebuildDerivedCollections()
+        }
+    }
     @Published private(set) var isScanning: Bool = false
     @Published private(set) var isImporting: Bool = false
+    @Published private(set) var scanProgress: LibraryScanProgress? = nil
     @Published var sortOrder: TrackSortOrder = .trackNumber {
         didSet {
             UserDefaults.standard.set(sortOrder.rawValue, forKey: Self.sortOrderKey)
             tracks = Self.sorted(tracks, by: sortOrder)
         }
     }
-    @Published private(set) var favoriteIDs: Set<String> = []
-    @Published private(set) var playCounts: [String: Int] = [:]
+    @Published private(set) var favoriteIDs: Set<String> = [] {
+        didSet { rebuildFavoriteCollection() }
+    }
+    @Published private(set) var playCounts: [String: Int] = [:] {
+        didSet { rebuildPlayDerivedCollections() }
+    }
 
     private static let sortOrderKey = "PulseDSP.SortOrder.v1"
     private let supportedExtensions: Set<String> = ["mp3", "flac", "m4a", "aac", "wav", "aiff", "aif", "alac", "ogg", "opus"]
     private let artworkMemCache = NSCache<NSString, UIImage>()
+    private let thumbnailMemCache = NSCache<NSString, UIImage>()
     private var pendingRescan: Bool = false
+    private var isCheckingChanges: Bool = false
+    private var tracksRevision: Int = 0
+    private var cachedFavoriteTracks: [Track] = []
+    private var cachedRecentlyAddedTracks: [Track] = []
+    private var cachedDailyMixTracks: [Track] = []
+    private var cachedTopArtists: [ArtistMix] = []
+    private var cachedTopArtistMix: ArtistMix? = nil
+    private var cachedTotalPlayCount: Int = 0
+    private var cachedFolderGroups: (revision: Int, isEnglish: Bool, groups: [FolderGroup])? = nil
 
     /// App's own `Documents/` directory (shown in iOS Files app as "На iPhone → PulseDSP").
     nonisolated static var documentsURL: URL {
@@ -57,6 +99,7 @@ final class LibraryManager: ObservableObject {
 
     init() {
         artworkMemCache.countLimit = 120
+        thumbnailMemCache.countLimit = 240
         if let rawSort = UserDefaults.standard.string(forKey: Self.sortOrderKey),
            let saved = TrackSortOrder(rawValue: rawSort) {
             self.sortOrder = saved
@@ -101,6 +144,52 @@ final class LibraryManager: ObservableObject {
         Task.detached(priority: .utility) {
             if let data = try? JSONEncoder().encode(merged) {
                 try? data.write(to: idxURL, options: .atomic)
+            }
+        }
+    }
+
+    func rescanIfNeeded() {
+        guard !isScanning && !isCheckingChanges else { return }
+        isCheckingChanges = true
+        let docsURL = Self.documentsURL
+        let exts = supportedExtensions
+        let knownCount = tracks.count
+        let knownTotalSize = tracks.reduce(Int64(0)) { $0 + $1.fileSize }
+        let knownMaxMod = tracks.map(\.modifiedDate).max() ?? Date.distantPast
+
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            var fsCount = 0
+            var fsTotalSize: Int64 = 0
+            var fsMaxMod = Date.distantPast
+
+            if let enumerator = fm.enumerator(
+                at: docsURL,
+                includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                while let obj = enumerator.nextObject() as? URL {
+                    let ext = obj.pathExtension.lowercased()
+                    guard exts.contains(ext) else { continue }
+                    guard let res = try? obj.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]),
+                          res.isRegularFile == true else { continue }
+                    fsCount += 1
+                    fsTotalSize += Int64(res.fileSize ?? 0)
+                    if let mod = res.contentModificationDate, mod > fsMaxMod {
+                        fsMaxMod = mod
+                    }
+                }
+            }
+
+            let needsRescan = (fsCount != knownCount) ||
+                              (fsTotalSize != knownTotalSize) ||
+                              (fsCount > 0 && abs(fsMaxMod.timeIntervalSince(knownMaxMod)) >= 1.0)
+
+            await MainActor.run {
+                self.isCheckingChanges = false
+                if needsRescan {
+                    self.rescan()
+                }
             }
         }
     }
@@ -169,6 +258,15 @@ final class LibraryManager: ObservableObject {
                 }
             }
 
+            let total = discovered.count
+            await MainActor.run {
+                self.scanProgress = LibraryScanProgress(
+                    processedCount: total,
+                    totalCount: total,
+                    currentFileName: ""
+                )
+            }
+
             let sorted = Self.sorted(discovered, by: currentSort)
             if let data = try? JSONEncoder().encode(sorted) {
                 try? data.write(to: idxURL, options: .atomic)
@@ -177,6 +275,7 @@ final class LibraryManager: ObservableObject {
             await MainActor.run {
                 self.tracks = sorted
                 self.isScanning = false
+                self.scanProgress = nil
                 if self.pendingRescan {
                     self.pendingRescan = false
                     self.rescan()
@@ -401,48 +500,173 @@ final class LibraryManager: ObservableObject {
         return img
     }
 
+    func thumbnailImage(for track: Track?) -> UIImage? {
+        guard let track = track, let name = track.artworkFileName else { return nil }
+        let key = name as NSString
+        if let cached = thumbnailMemCache.object(forKey: key) {
+            return cached
+        }
+        let fileURL = artworkDir.appendingPathComponent(name)
+        let options: [CFString: Any] = [
+            kCGImageSourceShouldCache: false
+        ]
+        if let source = CGImageSourceCreateWithURL(fileURL as CFURL, options as CFDictionary) {
+            let thumbOpts: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 128
+            ]
+            if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) {
+                let thumb = UIImage(cgImage: cgThumb)
+                thumbnailMemCache.setObject(thumb, forKey: key)
+                return thumb
+            }
+        }
+        return artworkImage(for: track)
+    }
+
     func clearArtworkCache() {
         artworkMemCache.removeAllObjects()
+        thumbnailMemCache.removeAllObjects()
+        ArtworkBackdropCache.shared.clearCache()
         try? FileManager.default.removeItem(at: artworkDir)
         try? FileManager.default.removeItem(at: indexURL)
         ensureDirectories()
         rescan()
     }
 
-    // MARK: - Derived Collections for Home & Library
+    // MARK: - Derived Collections for Home & Library (Cached)
+
+    private func rebuildDerivedCollections() {
+        cachedFolderGroups = nil
+        cachedRecentlyAddedTracks = Array(tracks.sorted { $0.dateAdded > $1.dateAdded }.prefix(12))
+        rebuildFavoriteCollection()
+        rebuildPlayDerivedCollections()
+    }
+
+    private func rebuildFavoriteCollection() {
+        cachedFavoriteTracks = tracks.filter { favoriteIDs.contains($0.id) }
+    }
+
+    private func rebuildPlayDerivedCollections() {
+        cachedTotalPlayCount = playCounts.values.reduce(0, +)
+        let sortedByPlays = tracks.sorted { (playCounts[$0.id] ?? 0) > (playCounts[$1.id] ?? 0) }
+        cachedDailyMixTracks = Array(sortedByPlays.prefix(15))
+
+        let grouped = Dictionary(grouping: tracks.filter {
+            $0.artist != "Неизвестный исполнитель" && !$0.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) { $0.artist }
+
+        cachedTopArtists = grouped.map { artist, artistTracks in
+            let totalPlays = artistTracks.reduce(0) { $0 + (playCounts[$1.id] ?? 0) }
+            let score = artistTracks.reduce(0) { $0 + max(1, playCounts[$1.id] ?? 0) }
+            let avatar = artistTracks.sorted { lhs, rhs in
+                let lp = playCounts[lhs.id] ?? 0
+                let rp = playCounts[rhs.id] ?? 0
+                if lp != rp { return lp > rp }
+                return (lhs.artworkFileName != nil) && (rhs.artworkFileName == nil)
+            }.first
+            return (score, ArtistMix(artist: artist, tracks: artistTracks, totalPlays: totalPlays, avatarTrack: avatar))
+        }
+        .sorted { lhs, rhs in
+            if lhs.0 != rhs.0 { return lhs.0 > rhs.0 }
+            return lhs.1.tracks.count > rhs.1.tracks.count
+        }
+        .prefix(12)
+        .map { $0.1 }
+
+        if let top = cachedTopArtists.first {
+            let capped = top.tracks.sorted { (playCounts[$0.id] ?? 0) > (playCounts[$1.id] ?? 0) }
+            cachedTopArtistMix = ArtistMix(
+                artist: top.artist,
+                tracks: Array(capped.prefix(15)),
+                totalPlays: top.totalPlays,
+                avatarTrack: top.avatarTrack
+            )
+        } else {
+            cachedTopArtistMix = nil
+        }
+    }
 
     var totalDuration: TimeInterval {
         tracks.reduce(0) { $0 + $1.duration }
     }
 
     var favoriteTracks: [Track] {
-        tracks.filter { favoriteIDs.contains($0.id) }
+        cachedFavoriteTracks
     }
 
     var recentlyAddedTracks: [Track] {
-        Array(tracks.sorted { $0.dateAdded > $1.dateAdded }.prefix(12))
-    }
-
-    var topArtistMix: (artist: String, tracks: [Track], totalPlays: Int)? {
-        var artistPlays: [String: Int] = [:]
-        for track in tracks {
-            let artist = track.artist
-            guard artist != "Неизвестный исполнитель" else { continue }
-            artistPlays[artist, default: 0] += max(1, playCounts[track.id] ?? 0)
-        }
-        guard let top = artistPlays.max(by: { $0.value < $1.value }) else { return nil }
-        let matching = tracks.filter { $0.artist == top.key }
-        let plays = matching.reduce(0) { $0 + (playCounts[$1.id] ?? 0) }
-        return (top.key, matching, plays)
+        cachedRecentlyAddedTracks
     }
 
     var dailyMixTracks: [Track] {
-        let sortedByPlays = tracks.sorted { (playCounts[$0.id] ?? 0) > (playCounts[$1.id] ?? 0) }
-        return Array(sortedByPlays.prefix(25))
+        cachedDailyMixTracks
+    }
+
+    func randomMixTracks(excludeIds: Set<String> = [], maxTracks: Int = 14) -> [Track] {
+        guard !tracks.isEmpty else { return [] }
+        let preferred = tracks.filter { !excludeIds.contains($0.id) }
+        let pool = preferred.count >= min(6, tracks.count) ? preferred : tracks
+        return Array(pool.shuffled().prefix(maxTracks))
+    }
+
+    func topArtistsList(maxCount: Int = 12) -> [ArtistMix] {
+        Array(cachedTopArtists.prefix(maxCount))
+    }
+
+    var topArtistMix: ArtistMix? {
+        cachedTopArtistMix
+    }
+
+    func folderGroups(strings: PulseStrings) -> [FolderGroup] {
+        if let cached = cachedFolderGroups,
+           cached.revision == tracksRevision,
+           cached.isEnglish == strings.isEnglish {
+            return cached.groups
+        }
+
+        var byFolder: [String: [Track]] = [:]
+        var importedBucket: [Track] = []
+
+        for track in tracks {
+            let rel = (track.relativePath ?? track.id).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let comps = rel.split(separator: "/").map(String.init)
+            if comps.count <= 1 || comps.first == "Imports" || comps.first == "Inbox" {
+                importedBucket.append(track)
+            } else if let topFolder = comps.first {
+                byFolder[topFolder, default: []].append(track)
+            }
+        }
+
+        var result = byFolder.keys
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .map { name in
+                FolderGroup(
+                    id: "folder:\(name)",
+                    displayName: name,
+                    tracks: byFolder[name] ?? [],
+                    isImportedBucket: false
+                )
+            }
+
+        if !importedBucket.isEmpty {
+            result.append(
+                FolderGroup(
+                    id: "folder:__imports__",
+                    displayName: strings.internalFolderName,
+                    tracks: importedBucket,
+                    isImportedBucket: true
+                )
+            )
+        }
+        cachedFolderGroups = (tracksRevision, strings.isEnglish, result)
+        return result
     }
 
     var totalPlayCount: Int {
-        playCounts.values.reduce(0, +)
+        cachedTotalPlayCount
     }
 
     // MARK: - Sorting
@@ -495,6 +719,7 @@ final class LibraryManager: ObservableObject {
         var trackNumber = 0
         var duration: TimeInterval = 0
         var sampleRateHz = 44100
+        var bitrateKbps = 0
         var artworkFileName: String?
 
         if let dur = try? await asset.load(.duration) {
@@ -503,12 +728,17 @@ final class LibraryManager: ObservableObject {
         }
 
         if let audioTracks = try? await asset.loadTracks(withMediaType: .audio),
-           let first = audioTracks.first,
-           let descs = try? await first.load(.formatDescriptions),
-           let desc = descs.first,
-           let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc) {
-            if asbd.pointee.mSampleRate > 0 {
-                sampleRateHz = Int(asbd.pointee.mSampleRate)
+           let first = audioTracks.first {
+            if let descs = try? await first.load(.formatDescriptions),
+               let desc = descs.first,
+               let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc) {
+                if asbd.pointee.mSampleRate > 0 {
+                    sampleRateHz = Int(asbd.pointee.mSampleRate)
+                }
+            }
+            if let dataRate = try? await first.load(.estimatedDataRate),
+               dataRate.isFinite && dataRate > 0 {
+                bitrateKbps = Int((dataRate / 1000.0).rounded())
             }
         }
 
@@ -575,6 +805,7 @@ final class LibraryManager: ObservableObject {
             duration: duration,
             formatLabel: fmtLabel,
             sampleRateHz: sampleRateHz,
+            bitrateKbps: bitrateKbps,
             fileSize: fileSize,
             dateAdded: dateAdded,
             modifiedDate: modifiedDate,

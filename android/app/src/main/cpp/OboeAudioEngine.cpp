@@ -14,11 +14,11 @@ constexpr size_t kInitialPreloadFrames = 16384; // ~0.34 s @ 48 kHz for fast sta
 constexpr size_t kLowWatermarkFrames = 96000;   // ~2.0 s @ 48 kHz
 constexpr size_t kHighWatermarkFrames = 192000; // ~4.0 s @ 48 kHz
 
-int32_t computeTargetBufferFrames(oboe::AudioStream* stream, double hwSr, bool isBackground) {
+int32_t computeTargetBufferFrames(oboe::AudioStream* stream, double hwSr, bool isBackground, bool powerSavingMode) {
     const int32_t capacity = std::max(1, stream->getBufferCapacityInFrames());
     const int32_t burst = std::max(128, stream->getFramesPerBurst());
     const int32_t minFrames = std::min(capacity, burst * 2);
-    const double targetSec = isBackground ? 0.150 : 0.024;
+    const double targetSec = isBackground ? (powerSavingMode ? 0.250 : 0.150) : 0.024;
     const int32_t desired = static_cast<int32_t>(std::round(hwSr * targetSec));
     return std::clamp(desired, minFrames, capacity);
 }
@@ -202,7 +202,7 @@ bool OboeAudioEngine::openAndStartStreamIfNeeded() {
     }
 
     const double hwSr = stream_->getSampleRate() > 8000 ? static_cast<double>(stream_->getSampleRate()) : 48000.0;
-    const int32_t targetFrames = computeTargetBufferFrames(stream_.get(), hwSr, bg);
+    const int32_t targetFrames = computeTargetBufferFrames(stream_.get(), hwSr, bg, powerSavingMode_.load(std::memory_order_relaxed));
     stream_->setBufferSizeInFrames(targetFrames);
 
     hardwareSampleRate_.store(hwSr, std::memory_order_relaxed);
@@ -377,13 +377,42 @@ void OboeAudioEngine::decoderThreadMain() {
                 hasPendingCmd_ = false;
                 gotCmd = true;
             } else {
+                const bool eofReached = eofReached_.load(std::memory_order_relaxed);
+                const bool eofAndDispatched = eofReached && trackFinishedDispatched_.load(std::memory_order_relaxed);
+                const bool isPlaying = isPlaying_.load(std::memory_order_relaxed);
+                const size_t avail = pipeline_.ringBuffer().availableRead();
                 const bool needMore = decoder_.isOpen() &&
-                                      !eofReached_.load(std::memory_order_relaxed) &&
-                                      (pipeline_.ringBuffer().availableRead() < kLowWatermarkFrames);
+                                      !eofReached &&
+                                      (avail < kLowWatermarkFrames);
                 if (!needMore) {
-                    cmdCV_.wait_for(lock, std::chrono::milliseconds(100), [this]() {
-                        return hasPendingCmd_;
-                    });
+                    if (!isPlaying || !decoder_.isOpen() || eofAndDispatched) {
+                        cmdCV_.wait(lock, [this]() {
+                            const bool eofDone = eofReached_.load(std::memory_order_relaxed) &&
+                                                 trackFinishedDispatched_.load(std::memory_order_relaxed);
+                            return hasPendingCmd_ ||
+                                   (isPlaying_.load(std::memory_order_relaxed) && decoder_.isOpen() && !eofDone);
+                        });
+                    } else if (eofReached) {
+                        const double hwSr = std::max(8000.0, hardwareSampleRate_.load(std::memory_order_relaxed));
+                        const double rate = std::max(0.5, static_cast<double>(playbackRate_.load(std::memory_order_relaxed)));
+                        const size_t drainFrames = avail > 256 ? (avail - 256) : 0;
+                        const int64_t waitMs = std::clamp(
+                            static_cast<int64_t>((drainFrames / (hwSr * rate)) * 1000.0),
+                            40LL, 1000LL);
+                        cmdCV_.wait_for(lock, std::chrono::milliseconds(waitMs), [this]() {
+                            return hasPendingCmd_ || !isPlaying_.load(std::memory_order_relaxed);
+                        });
+                    } else {
+                        const double hwSr = std::max(8000.0, hardwareSampleRate_.load(std::memory_order_relaxed));
+                        const double rate = std::max(0.5, static_cast<double>(playbackRate_.load(std::memory_order_relaxed)));
+                        const size_t headroom = avail > kLowWatermarkFrames ? (avail - kLowWatermarkFrames) : 0;
+                        const int64_t waitMs = std::clamp(
+                            static_cast<int64_t>((headroom / (hwSr * rate)) * 1000.0),
+                            150LL, 1200LL);
+                        cmdCV_.wait_for(lock, std::chrono::milliseconds(waitMs), [this]() {
+                            return hasPendingCmd_ || !isPlaying_.load(std::memory_order_relaxed);
+                        });
+                    }
                     if (hasPendingCmd_) {
                         cmd = pendingCmd_;
                         pendingCmd_ = DecoderCommand{};
@@ -592,7 +621,10 @@ bool OboeAudioEngine::loadFd(int fd, int64_t offset, int64_t length, bool autoPl
 }
 
 void OboeAudioEngine::play() {
-    isPlaying_.store(true, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(cmdMutex_);
+        isPlaying_.store(true, std::memory_order_release);
+    }
     openAndStartStreamIfNeeded();
     refreshOutputLatency();
     cmdCV_.notify_one();
@@ -644,7 +676,25 @@ void OboeAudioEngine::setBackgroundMode(bool isBackground) {
     if (stream_) {
         const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
         const double safeSr = hwSr > 8000.0 ? hwSr : 48000.0;
-        const int32_t targetFrames = computeTargetBufferFrames(stream_.get(), safeSr, isBackground);
+        const int32_t targetFrames = computeTargetBufferFrames(
+            stream_.get(), safeSr, isBackground, powerSavingMode_.load(std::memory_order_relaxed));
+        stream_->setBufferSizeInFrames(targetFrames);
+        const int32_t bufFrames = stream_->getBufferSizeInFrames();
+        actualBufferMs_.store((static_cast<double>(bufFrames) / safeSr) * 1000.0, std::memory_order_relaxed);
+        updateOutputLatency(stream_.get());
+    }
+}
+
+void OboeAudioEngine::setPowerSavingMode(bool enabled) {
+    const bool prev = powerSavingMode_.exchange(enabled, std::memory_order_relaxed);
+    if (prev == enabled) return;
+    if (!isBackground_.load(std::memory_order_relaxed)) return;
+
+    std::lock_guard<std::mutex> lock(streamMutex_);
+    if (stream_) {
+        const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
+        const double safeSr = hwSr > 8000.0 ? hwSr : 48000.0;
+        const int32_t targetFrames = computeTargetBufferFrames(stream_.get(), safeSr, true, enabled);
         stream_->setBufferSizeInFrames(targetFrames);
         const int32_t bufFrames = stream_->getBufferSizeInFrames();
         actualBufferMs_.store((static_cast<double>(bufFrames) / safeSr) * 1000.0, std::memory_order_relaxed);

@@ -1,13 +1,21 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct FullPlayerView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var lyricsManager: LyricsManager
 
+    @AppStorage(PulseSettingsKeys.artworkCornerRadius) private var artworkCornerRadius: Double = 16.0
+    @AppStorage(PulseSettingsKeys.keepScreenOnPlayer) private var keepScreenOnPlayer: Bool = false
+    @AppStorage(PulseSettingsKeys.keepScreenOnLyrics) private var keepScreenOnLyrics: Bool = false
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+
     @State private var displayMode: PlayerDisplayMode = .artwork
+    @State private var accentColor: Color = PulseTheme.accent
     @State private var isDSPSheetPresented = false
     @State private var isLrcEditorPresented = false
     @State private var isLrcImporterPresented = false
@@ -16,44 +24,50 @@ struct FullPlayerView: View {
 
     private var track: Track? { playback.currentTrack }
     private var isLyricsVisible: Bool { displayMode == .lyrics }
+    private var strings: PulseStrings { PulseStrings(languageCode) }
+
+    private var shouldKeepScreenOn: Bool {
+        scenePhase == .active && (keepScreenOnPlayer || (keepScreenOnLyrics && displayMode == .lyrics))
+    }
 
     var body: some View {
         ZStack {
-            StaticBlurredBackdropView(track: track)
+            StaticBlurredBackdropView(
+                track: track,
+                onAccentColor: { newColor in
+                    accentColor = newColor
+                }
+            )
 
             VStack(spacing: 0) {
-                // Top Header Bar (mode-aware swipe-down: closes only lyrics when lyrics visible)
+                // Top Header Bar (Android commit d775f980: centered grabber without back arrow, right menu only in Lyrics)
                 HStack {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Circle()
-                            .fill(Color.white.opacity(0.14))
-                            .frame(width: 36, height: 36)
-                            .overlay(
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundColor(.white)
-                            )
-                    }
+                    Color.clear.frame(width: 48, height: 36)
 
                     Spacer()
 
-                    Capsule()
-                        .fill(Color.white.opacity(0.35))
-                        .frame(width: 40, height: 5)
+                    Button {
+                        dismiss()
+                    } label: {
+                        Capsule()
+                            .fill(Color.white.opacity(0.30))
+                            .frame(width: 38, height: 5)
+                            .frame(width: 72, height: 28)
+                            .contentShape(Rectangle())
+                    }
 
                     Spacer()
 
                     if isLyricsVisible {
                         lyricsMenuButton
+                            .frame(width: 48, height: 36)
                     } else {
-                        Color.clear.frame(width: 36, height: 36)
+                        Color.clear.frame(width: 48, height: 36)
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 6)
                 .contentShape(Rectangle())
                 .gesture(headerSwipeGesture)
 
@@ -89,14 +103,24 @@ struct FullPlayerView: View {
                 // Shared Bottom Controls Bar
                 PlayerControlsBar(
                     displayMode: $displayMode,
+                    accentColor: accentColor,
                     onOpenDSP: { isDSPSheetPresented = true }
                 )
                 .padding(.horizontal, 22)
-                .padding(.bottom, 18)
+                .padding(.bottom, 16)
                 .padding(.top, 8)
             }
         }
         .offset(y: playerDragOffset)
+        .onAppear {
+            updateIdleTimer()
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+        .onChange(of: shouldKeepScreenOn) { _ in
+            updateIdleTimer()
+        }
         .onChange(of: displayMode) { _ in
             lyricsDragOffset = 0
             if displayMode != .artwork {
@@ -130,6 +154,10 @@ struct FullPlayerView: View {
                 }
             }
         }
+    }
+
+    private func updateIdleTimer() {
+        UIApplication.shared.isIdleTimerDisabled = shouldKeepScreenOn
     }
 
     private var headerSwipeGesture: some Gesture {
@@ -204,26 +232,50 @@ struct FullPlayerView: View {
     }
 
     private var artworkModeContent: some View {
-        VStack(spacing: 24) {
+        let corner = CGFloat(artworkCornerRadius)
+        let shadowRadius: CGFloat = playback.isPlaying ? 24 : 10
+        let shadowOpacity: Double = playback.isPlaying ? 0.48 : 0.26
+
+        return VStack(spacing: 18) {
+            Spacer(minLength: 4)
+
+            Group {
+                if let uiImage = library.artworkImage(for: track) {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                } else {
+                    ZStack {
+                        LinearGradient(
+                            colors: [Color(white: 0.18), Color(white: 0.10)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        Image(systemName: "music.note")
+                            .font(.system(size: 84, weight: .medium))
+                            .foregroundColor(.white.opacity(0.35))
+                    }
+                    .aspectRatio(1.0, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                }
+            }
+            .frame(maxWidth: 360, maxHeight: 360)
+            .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: playback.isPlaying ? 12 : 6)
+            .scaleEffect(playback.isPlaying ? 1.0 : 0.88)
+            .animation(.spring(response: 0.35, dampingFraction: 0.78), value: playback.isPlaying)
+            .padding(.horizontal, 18)
+
             Spacer(minLength: 8)
 
-            ArtworkImageView(track: track, cornerRadius: 16)
-                .aspectRatio(1.0, contentMode: .fit)
-                .frame(maxWidth: 340, maxHeight: 340)
-                .shadow(color: .black.opacity(0.45), radius: 24, y: 12)
-                .scaleEffect(playback.isPlaying ? 1.0 : 0.88)
-                .animation(.spring(response: 0.35, dampingFraction: 0.78), value: playback.isPlaying)
-                .padding(.horizontal, 26)
-
-            Spacer(minLength: 8)
-
-            // Title, Artist + Heart & ••• buttons
+            // Title, Artist + Heart & ••• buttons (matching Android FullPlayerScreen.kt)
             HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(track?.title ?? "Нет трека")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(track?.title ?? strings.noTrack)
                         .font(PulseTheme.playerTitleFont)
                         .foregroundColor(.white)
                         .lineLimit(2)
+                        .offset(x: -1)
 
                     Text(track?.artist ?? "")
                         .font(PulseTheme.playerSubtitleFont)
@@ -234,16 +286,17 @@ struct FullPlayerView: View {
                 Spacer(minLength: 8)
 
                 if let t = track {
+                    let isFav = library.isFavorite(t)
                     Button {
                         library.toggleFavorite(t)
                     } label: {
                         Circle()
                             .fill(Color.white.opacity(0.14))
-                            .frame(width: 38, height: 38)
+                            .frame(width: 40, height: 40)
                             .overlay(
-                                Image(systemName: library.isFavorite(t) ? "heart.fill" : "heart")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundColor(library.isFavorite(t) ? PulseTheme.accent : .white)
+                                Image(systemName: isFav ? "heart.fill" : "heart")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundColor(isFav ? PulseTheme.pulseAccent : .white)
                             )
                     }
 
@@ -251,32 +304,32 @@ struct FullPlayerView: View {
                         Button {
                             isLrcEditorPresented = true
                         } label: {
-                            Label("Редактор .lrc", systemImage: "quote.bubble")
+                            Label(strings.lrcEditor, systemImage: "quote.bubble")
                         }
                         Button {
                             isLrcImporterPresented = true
                         } label: {
-                            Label("Импортировать .lrc", systemImage: "doc.badge.plus")
+                            Label(strings.importLrc, systemImage: "doc.badge.plus")
                         }
                         Button {
                             isDSPSheetPresented = true
                         } label: {
-                            Label("DSP и RoughRider3", systemImage: "slider.horizontal.3")
+                            Label(strings.dspAndEffects, systemImage: "slider.horizontal.3")
                         }
                     } label: {
                         Circle()
                             .fill(Color.white.opacity(0.14))
-                            .frame(width: 38, height: 38)
+                            .frame(width: 40, height: 40)
                             .overlay(
                                 Image(systemName: "ellipsis")
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.system(size: 17, weight: .semibold))
                                     .foregroundColor(.white)
                             )
                     }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 6)
+            .padding(.horizontal, 22)
+            .padding(.bottom, 8)
         }
     }
 
@@ -285,25 +338,25 @@ struct FullPlayerView: View {
             Button {
                 isLrcEditorPresented = true
             } label: {
-                Label("Редактор .lrc", systemImage: "pencil")
+                Label(strings.lrcEditor, systemImage: "pencil")
             }
             Button {
                 isLrcImporterPresented = true
             } label: {
-                Label("Импортировать .lrc", systemImage: "doc.badge.plus")
+                Label(strings.importLrc, systemImage: "doc.badge.plus")
             }
             Button {
                 lyricsManager.loadLyrics(for: track, forceNetworkRetry: true)
             } label: {
-                Label("Найти текст заново", systemImage: "arrow.clockwise")
+                Label(strings.retryLyricsSearch, systemImage: "arrow.clockwise")
             }
         } label: {
             Circle()
-                .fill(Color.white.opacity(0.14))
-                .frame(width: 36, height: 36)
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 40, height: 40)
                 .overlay(
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.white)
                 )
         }

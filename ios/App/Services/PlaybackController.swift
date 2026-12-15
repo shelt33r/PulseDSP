@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import MediaPlayer
 import UIKit
@@ -34,6 +35,7 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var actualIOBufferMs: Double = 23.0
     @Published private(set) var hardwareSampleRate: Double = 48000.0
     @Published private(set) var activeFormatLabel: String = "PCM"
+    @Published private(set) var seekRevision: Int = 0
 
     var onTrackChangedForLyrics: ((Track?) -> Void)?
 
@@ -41,6 +43,7 @@ final class PlaybackController: ObservableObject {
     private weak var library: LibraryManager?
     private var uiTimer: Timer?
     private var isForeground: Bool = true
+    private var isHighFreqProgress: Bool = false
     private var originalQueueBeforeShuffle: [Track] = []
 
     init(library: LibraryManager) {
@@ -55,6 +58,16 @@ final class PlaybackController: ObservableObject {
 
     var auv3AudioUnit: AUAudioUnit? {
         engine.auv3AudioUnit
+    }
+
+    var outputLatencySeconds: TimeInterval {
+        let session = AVAudioSession.sharedInstance()
+        return max(0.0, session.outputLatency + session.ioBufferDuration)
+    }
+
+    var precisePositionSeconds: TimeInterval {
+        let raw = engine.currentPositionSeconds
+        return max(0.0, raw - outputLatencySeconds * Double(dspSettings.speed))
     }
 
     private func setupEngineCallbacks() {
@@ -88,6 +101,20 @@ final class PlaybackController: ObservableObject {
         engine.updateBufferDuration(forBackground: !isActive)
         refreshDiagnostics()
         updateTimerState()
+    }
+
+    func setHighFrequencyProgressEnabled(_ enabled: Bool) {
+        guard isHighFreqProgress != enabled else { return }
+        isHighFreqProgress = enabled
+        if enabled && isForeground && isPlaying {
+            currentTime = engine.currentPositionSeconds
+        }
+        updateTimerState()
+    }
+
+    func setPowerSavingMode(_ enabled: Bool) {
+        engine.setPowerSavingMode(enabled)
+        refreshDiagnostics()
     }
 
     private func refreshDiagnostics() {
@@ -217,6 +244,7 @@ final class PlaybackController: ObservableObject {
         let clamped = max(0, min(seconds, duration))
         engine.seek(toSeconds: clamped)
         currentTime = clamped
+        seekRevision &+= 1
         publishNowPlayingInfo()
     }
 
@@ -263,6 +291,7 @@ final class PlaybackController: ObservableObject {
         currentTime = 0
         duration = track.duration
         activeFormatLabel = track.formatLabel
+        seekRevision &+= 1
         onTrackChangedForLyrics?(track)
 
         do {
@@ -318,7 +347,8 @@ final class PlaybackController: ObservableObject {
         uiTimer?.invalidate()
         uiTimer = nil
         guard isForeground && isPlaying else { return }
-        uiTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        let interval: TimeInterval = isHighFreqProgress ? 0.25 : 1.0
+        uiTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 self.currentTime = self.engine.currentPositionSeconds

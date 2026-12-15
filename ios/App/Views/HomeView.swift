@@ -1,8 +1,17 @@
 import SwiftUI
 
+private struct HomePlaylistDestination: Hashable {
+    let title: String
+    let tracks: [Track]
+}
+
 struct HomeView: View {
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
+
+    @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+    @AppStorage(PulseSettingsKeys.customHomeTitle) private var customHomeTitle: String = ""
 
     let onOpenSettings: () -> Void
     let onOpenImport: () -> Void
@@ -12,206 +21,317 @@ struct HomeView: View {
     let onOpenDSP: () -> Void
 
     @State private var quickStartTracks: [Track] = []
+    @State private var randomMix1: [Track] = []
+    @State private var randomMix2: [Track] = []
+    @State private var navigationPath: [HomePlaylistDestination] = []
 
     private let twoColumns = [
         GridItem(.flexible(), spacing: 14),
         GridItem(.flexible(), spacing: 14)
     ]
 
+    private var strings: PulseStrings {
+        PulseStrings(languageCode)
+    }
+
+    private var headerTitle: String {
+        let trimmed = customHomeTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? strings.tabHome : trimmed
+    }
+
+    private var bottomScrollPadding: CGFloat {
+        playback.currentTrack != nil ? 154 : 95
+    }
+
     var body: some View {
-        ZStack(alignment: .top) {
-            RadialGradient(
-                colors: [
-                    PulseTheme.pulseAccent.opacity(0.16),
-                    PulseTheme.pulseAccent.opacity(0.04),
-                    PulseTheme.background
-                ],
-                center: .top,
-                startRadius: 10,
-                endRadius: 420
-            )
-            .ignoresSafeArea()
+        NavigationStack(path: $navigationPath) {
+            ZStack(alignment: .top) {
+                PulseTheme.background(oled: oledModeEnabled)
+                    .ignoresSafeArea()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    // Header
-                    HStack(spacing: 12) {
-                        PulseDSPLogoIcon(size: 32)
+                if !oledModeEnabled {
+                    RadialGradient(
+                        colors: [
+                            PulseTheme.accent.opacity(0.16),
+                            PulseTheme.accent.opacity(0.05),
+                            PulseTheme.background
+                        ],
+                        center: .top,
+                        startRadius: 10,
+                        endRadius: 420
+                    )
+                    .ignoresSafeArea()
+                } else {
+                    RadialGradient(
+                        colors: [
+                            PulseTheme.accent.opacity(0.10),
+                            Color.black
+                        ],
+                        center: .top,
+                        startRadius: 10,
+                        endRadius: 320
+                    )
+                    .ignoresSafeArea()
+                }
 
-                        Text("Главная")
-                            .font(.system(size: 30, weight: .bold))
-                            .foregroundColor(.white)
+                VStack(spacing: 0) {
+                    PulseMainTopBar(
+                        title: headerTitle,
+                        strings: strings,
+                        onRescan: { library.rescan() },
+                        onOpenFolderPicker: onOpenFolderPicker,
+                        onOpenImportFiles: onOpenImport,
+                        onOpenSettings: onOpenSettings
+                    )
 
-                        Spacer()
-
-                        Button {
-                            library.rescan()
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 18, weight: .medium))
-                                .foregroundColor(PulseTheme.accent)
-                                .frame(width: 34, height: 34)
-                        }
-
-                        Menu {
-                            Button {
-                                onOpenFolderPicker()
-                            } label: {
-                                Label("Выбрать папку с музыкой", systemImage: "folder.badge.plus")
-                            }
-                            Button {
-                                onOpenImport()
-                            } label: {
-                                Label("Импортировать файлы", systemImage: "plus.circle")
-                            }
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundColor(PulseTheme.accent)
-                                .frame(width: 34, height: 34)
-                        }
-
-                        Button {
-                            onOpenSettings()
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .font(.system(size: 18, weight: .medium))
-                                .foregroundColor(PulseTheme.accent)
-                                .frame(width: 34, height: 34)
-                        }
-                    }
-                    .padding(.top, 8)
-
-                    if library.tracks.isEmpty {
-                        EmptyLibraryCard(
-                            onPickFolder: onOpenFolderPicker,
-                            onImport: onOpenImport,
-                            onOpenFiles: { library.openInFilesApp() }
-                        )
-                    } else {
-                        // Section: Начать слушать (6-8 random tracks with shuffle refresh)
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Text("Начать слушать")
-                                    .font(.system(size: 21, weight: .bold))
-                                    .foregroundColor(.white)
-                                Spacer()
-                                Button {
-                                    refreshQuickStart()
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "shuffle")
-                                            .font(.system(size: 12, weight: .semibold))
-                                        Text("Обновить")
-                                            .font(.system(size: 12.5, weight: .semibold))
-                                    }
-                                    .foregroundColor(PulseTheme.accent)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Color.white.opacity(0.08))
-                                    .clipShape(Capsule())
-                                }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 22) {
+                            if library.isScanning {
+                                ScanProgressCardView(
+                                    title: strings.scanningProgress,
+                                    subtitle: library.scanProgress?.currentFileName,
+                                    processedCount: library.scanProgress?.processedCount ?? 0,
+                                    totalCount: library.scanProgress?.totalCount ?? 0
+                                )
                             }
 
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 12) {
-                                    ForEach(quickStartTracks) { track in
-                                        QuickStartTrackCard(track: track) {
-                                            playback.playTrack(track, in: quickStartTracks)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                            if library.tracks.isEmpty {
+                                EmptyLibraryCard(
+                                    strings: strings,
+                                    oledModeEnabled: oledModeEnabled,
+                                    onPickFolder: onOpenFolderPicker,
+                                    onImport: onOpenImport,
+                                    onOpenFiles: { library.openInFilesApp() }
+                                )
+                            } else {
+                                // 1. Начать слушать / Quick Picks
+                                quickStartSection
 
-                        // Section: Для вас
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Для вас")
-                                .font(.system(size: 21, weight: .bold))
-                                .foregroundColor(.white)
+                                // 2. Для вас / For You (4 cards opening full playlist screen)
+                                forYouSection
 
-                            LazyVGrid(columns: twoColumns, spacing: 14) {
-                                let dailyTracks = library.dailyMixTracks
-                                ForYouCollageCard(
-                                    title: "Ваши дни",
-                                    subtitle: "Что вы слушаете чаще · \(library.totalPlayCount) прослушиваний",
-                                    tracks: dailyTracks
-                                ) {
-                                    if let first = dailyTracks.first {
-                                        playback.playTrack(first, in: dailyTracks)
-                                    }
+                                // 3. Любимые исполнители / Top Artists
+                                let artists = library.topArtistsList(maxCount: 12)
+                                if !artists.isEmpty {
+                                    topArtistsSection(artists: artists)
                                 }
 
-                                if let mix = library.topArtistMix {
-                                    ForYouCollageCard(
-                                        title: "Микс:\n\(mix.artist)",
-                                        subtitle: "Вокруг: \(mix.artist) · \(mix.totalPlays) прослушиваний",
-                                        tracks: mix.tracks
-                                    ) {
-                                        if let first = mix.tracks.first {
-                                            playback.playTrack(first, in: mix.tracks)
-                                        }
-                                    }
-                                } else {
-                                    ForYouCollageCard(
-                                        title: "Случайный микс",
-                                        subtitle: "\(library.tracks.count) треков на устройстве",
-                                        tracks: library.tracks
-                                    ) {
-                                        if let first = library.tracks.randomElement() {
-                                            playback.playTrack(first, in: library.tracks, startShuffled: true)
-                                        }
-                                    }
-                                }
+                                // 4. Недавно добавленные / Recently Added
+                                recentlyAddedSection
                             }
                         }
-
-                        // Section: Недавно добавленные
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Text("Недавно добавленные")
-                                    .font(.system(size: 21, weight: .bold))
-                                    .foregroundColor(.white)
-                                Spacer()
-                                Button {
-                                    onOpenOnThisDevice()
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Text("Показать все")
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 12, weight: .semibold))
-                                    }
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundColor(PulseTheme.secondaryText)
-                                }
-                            }
-
-                            LazyVGrid(columns: twoColumns, spacing: 16) {
-                                ForEach(library.recentlyAddedTracks.prefix(6)) { track in
-                                    RecentTrackCard(track: track) {
-                                        playback.playTrack(track, in: library.recentlyAddedTracks)
-                                    }
-                                }
-                            }
-                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 16)
+                        .padding(.bottom, bottomScrollPadding)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, playback.currentTrack != nil ? 150 : 95)
             }
+            .navigationDestination(for: HomePlaylistDestination.self) { dest in
+                OnThisDeviceView(
+                    title: dest.title,
+                    tracks: dest.tracks,
+                    showSortPicker: false,
+                    onOpenLrcEditor: onOpenLrcEditor,
+                    onOpenDSP: onOpenDSP
+                )
+            }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .onAppear {
             if quickStartTracks.isEmpty && !library.tracks.isEmpty {
-                refreshQuickStart()
+                refreshCollections()
             }
         }
         .onChange(of: library.tracks.count) { _ in
-            refreshQuickStart()
+            refreshCollections()
         }
     }
 
-    private func refreshQuickStart() {
+    private var quickStartSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(strings.quickStart)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundColor(.white)
+                Spacer()
+                Button {
+                    quickStartTracks = Array(library.tracks.shuffled().prefix(8))
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "shuffle")
+                            .font(.system(size: 12, weight: .bold))
+                        Text(strings.refresh)
+                            .font(.system(size: 12.5, weight: .bold))
+                    }
+                    .foregroundColor(PulseTheme.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(Capsule())
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(quickStartTracks) { track in
+                        QuickStartTrackCard(track: track) {
+                            playback.playTrack(track, in: quickStartTracks)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var forYouSection: some View {
+        let dailyTracks = library.dailyMixTracks
+        let topArtist = library.topArtistMix
+        let mix1 = randomMix1.isEmpty ? library.randomMixTracks(maxTracks: 14) : randomMix1
+        let mix2 = randomMix2.isEmpty
+            ? library.randomMixTracks(excludeIds: Set(mix1.map(\.id)), maxTracks: 14)
+            : randomMix2
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(strings.forYou)
+                .font(.system(size: 21, weight: .bold))
+                .foregroundColor(.white)
+
+            LazyVGrid(columns: twoColumns, spacing: 14) {
+                ForYouCollageCard(
+                    title: strings.yourDays,
+                    subtitle: strings.yourDaysSub(library.totalPlayCount),
+                    tracks: dailyTracks
+                ) {
+                    navigationPath.append(HomePlaylistDestination(title: strings.yourDays, tracks: dailyTracks))
+                }
+
+                if let mix = topArtist {
+                    let cardTitle = "\(strings.mixPrefix)\n\(mix.artist)"
+                    let openTitle = "\(strings.mixPrefix) \(mix.artist)"
+                    ForYouCollageCard(
+                        title: cardTitle,
+                        subtitle: strings.mixArtistSub(mix.artist, mix.totalPlays),
+                        tracks: mix.tracks
+                    ) {
+                        navigationPath.append(HomePlaylistDestination(title: openTitle, tracks: mix.tracks))
+                    }
+                } else {
+                    let fallback = library.randomMixTracks(maxTracks: 15)
+                    let openTitle = strings.discoveryMix.replacingOccurrences(of: "\n", with: " ")
+                    ForYouCollageCard(
+                        title: strings.discoveryMix,
+                        subtitle: strings.discoveryMixSub(fallback.count),
+                        tracks: fallback
+                    ) {
+                        navigationPath.append(HomePlaylistDestination(title: openTitle, tracks: fallback))
+                    }
+                }
+
+                let title1 = strings.discoveryMix.replacingOccurrences(of: "\n", with: " ")
+                ForYouCollageCard(
+                    title: strings.discoveryMix,
+                    subtitle: strings.discoveryMixSub(mix1.count),
+                    tracks: mix1
+                ) {
+                    navigationPath.append(HomePlaylistDestination(title: title1, tracks: mix1))
+                }
+
+                let title2 = strings.freshMix.replacingOccurrences(of: "\n", with: " ")
+                ForYouCollageCard(
+                    title: strings.freshMix,
+                    subtitle: strings.freshMixSub(mix2.count),
+                    tracks: mix2
+                ) {
+                    navigationPath.append(HomePlaylistDestination(title: title2, tracks: mix2))
+                }
+            }
+        }
+    }
+
+    private func topArtistsSection(artists: [ArtistMix]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(strings.topArtists)
+                .font(.system(size: 21, weight: .bold))
+                .foregroundColor(.white)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(artists) { artistMix in
+                        TopArtistCircleCard(artistMix: artistMix) {
+                            navigationPath.append(
+                                HomePlaylistDestination(
+                                    title: artistMix.artist,
+                                    tracks: artistMix.tracks
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var recentlyAddedSection: some View {
+        let recent = Array(library.recentlyAddedTracks.prefix(6))
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(strings.recentlyAdded)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundColor(.white)
+                Spacer()
+                Button {
+                    onOpenOnThisDevice()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(strings.showAll)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(PulseTheme.secondaryText)
+                }
+            }
+
+            LazyVGrid(columns: twoColumns, spacing: 16) {
+                ForEach(recent) { track in
+                    RecentTrackCard(track: track) {
+                        playback.playTrack(track, in: recent)
+                    }
+                }
+            }
+        }
+    }
+
+    private func refreshCollections() {
         quickStartTracks = Array(library.tracks.shuffled().prefix(8))
+        let first = library.randomMixTracks(maxTracks: 14)
+        randomMix1 = first
+        randomMix2 = library.randomMixTracks(excludeIds: Set(first.map(\.id)), maxTracks: 14)
+    }
+}
+
+private struct TopArtistCircleCard: View {
+    let artistMix: ArtistMix
+    let onTap: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ArtworkImageView(
+                track: artistMix.avatarTrack ?? artistMix.tracks.first,
+                cornerRadius: 46,
+                size: 92
+            )
+            .clipShape(Circle())
+
+            Text(artistMix.artist)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+        }
+        .frame(width: 96)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
     }
 }
 
@@ -237,7 +357,7 @@ private struct QuickStartTrackCard: View {
             }
 
             Text(track.title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(1)
 
@@ -248,9 +368,7 @@ private struct QuickStartTrackCard: View {
         }
         .frame(width: 136)
         .contentShape(Rectangle())
-        .onTapGesture {
-            onTap()
-        }
+        .onTapGesture(perform: onTap)
     }
 }
 
@@ -263,7 +381,6 @@ private struct ForYouCollageCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomLeading) {
-                // 2x2 Artwork Collage
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         ArtworkImageView(track: tracks.indices.contains(0) ? tracks[0] : nil, cornerRadius: 0)
@@ -281,23 +398,11 @@ private struct ForYouCollageCard: View {
                 .aspectRatio(1.0, contentMode: .fit)
                 .overlay(
                     LinearGradient(
-                        colors: [.clear, .black.opacity(0.65)],
+                        colors: [.clear, .black.opacity(0.68)],
                         startPoint: .center,
                         endPoint: .bottom
                     )
                 )
-                .overlay(alignment: .topTrailing) {
-                    Circle()
-                        .fill(Color.black.opacity(0.55))
-                        .frame(width: 28, height: 28)
-                        .overlay(
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 11))
-                                .foregroundColor(.white)
-                                .offset(x: 1)
-                        )
-                        .padding(8)
-                }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                 Text(title)
@@ -313,9 +418,7 @@ private struct ForYouCollageCard: View {
                 .lineLimit(2)
         }
         .contentShape(Rectangle())
-        .onTapGesture {
-            onTap()
-        }
+        .onTapGesture(perform: onTap)
     }
 }
 
@@ -342,7 +445,7 @@ private struct RecentTrackCard: View {
             }
 
             Text(track.album != "Неизвестный альбом" ? track.album : track.title)
-                .font(.system(size: 14.5, weight: .semibold))
+                .font(.system(size: 14.5, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(1)
 
@@ -352,38 +455,36 @@ private struct RecentTrackCard: View {
                 .lineLimit(1)
         }
         .contentShape(Rectangle())
-        .onTapGesture {
-            onTap()
-        }
+        .onTapGesture(perform: onTap)
     }
 }
 
 private struct EmptyLibraryCard: View {
+    let strings: PulseStrings
+    let oledModeEnabled: Bool
     let onPickFolder: () -> Void
     let onImport: () -> Void
     let onOpenFiles: () -> Void
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             Image(systemName: "music.note.list")
                 .font(.system(size: 44, weight: .light))
                 .foregroundColor(PulseTheme.accent)
 
-            Text("Медиатека пуста")
+            Text(strings.emptyLibraryTitle)
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(.white)
 
-            Text("Выберите папку или файлы из любого места — они скопируются в собственную папку приложения PulseDSP (с сохранением подпапок альбомов).")
+            Text(strings.emptyLibraryDesc)
                 .font(.system(size: 14))
                 .foregroundColor(PulseTheme.secondaryText)
                 .multilineTextAlignment(.center)
 
             HStack(spacing: 10) {
-                Button {
-                    onPickFolder()
-                } label: {
-                    Text("Импорт папки")
-                        .font(.system(size: 14.5, weight: .semibold))
+                Button(action: onPickFolder) {
+                    Text(strings.addFolderAction)
+                        .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
@@ -391,30 +492,25 @@ private struct EmptyLibraryCard: View {
                         .clipShape(Capsule())
                 }
 
-                Button {
-                    onImport()
-                } label: {
-                    Text("Импорт файлов")
-                        .font(.system(size: 14.5, weight: .semibold))
+                Button(action: onImport) {
+                    Text(strings.importFile)
+                        .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(PulseTheme.accent)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(PulseTheme.elevatedSurface)
+                        .background(PulseTheme.elevatedSurface(oled: oledModeEnabled))
                         .clipShape(Capsule())
                 }
             }
 
-            Button {
-                onOpenFiles()
-            } label: {
-                Text("Открыть в «Файлах»")
+            Button(action: onOpenFiles) {
+                Text(strings.openInFiles)
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundColor(PulseTheme.secondaryText)
             }
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(PulseTheme.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .pulseCardStyle(oled: oledModeEnabled, cornerRadius: 18)
     }
 }

@@ -37,30 +37,53 @@ class LyricsManager(
 
     private var currentTrackId: String? = null
     private var activeJob: Job? = null
+    @Volatile
+    private var isForeground: Boolean = true
+    @Volatile
+    private var deferredNetworkTrack: Track? = null
+
+    fun setForeground(foreground: Boolean) {
+        isForeground = foreground
+        val pending = deferredNetworkTrack ?: return
+        if (foreground && pending.id == currentTrackId) {
+            deferredNetworkTrack = null
+            loadLyrics(pending, forceNetworkRetry = false)
+        }
+    }
 
     fun loadLyrics(track: Track?, forceNetworkRetry: Boolean = false) {
         activeJob?.cancel()
 
         if (track == null) {
             currentTrackId = null
+            deferredNetworkTrack = null
             _state.value = LyricsState.Idle
             return
         }
 
         currentTrackId = track.id
+        if (deferredNetworkTrack?.id != track.id) {
+            deferredNetworkTrack = null
+        }
         _state.value = LyricsState.Loading
+        val allowNetwork = isForeground || forceNetworkRetry
 
         activeJob = scope.launch {
             val resolved = withContext(Dispatchers.IO) {
-                resolveLyrics(track, forceNetworkRetry)
+                resolveLyrics(track, forceNetworkRetry, allowNetwork)
             }
             if (currentTrackId == track.id) {
+                if (resolved is LyricsState.NotFound && !allowNetwork) {
+                    deferredNetworkTrack = track
+                } else {
+                    deferredNetworkTrack = null
+                }
                 _state.value = resolved
             }
         }
     }
 
-    private fun resolveLyrics(track: Track, forceNetworkRetry: Boolean): LyricsState {
+    private fun resolveLyrics(track: Track, forceNetworkRetry: Boolean, allowNetwork: Boolean): LyricsState {
         // Step 1: Fast local priority (pre-indexed SAF .lrc/.txt -> file:// sibling -> local cache -> embedded tags)
         track.lrcUriString?.let { lrcUriStr ->
             try {
@@ -118,6 +141,10 @@ class LyricsManager(
             } else {
                 LyricsState.Plain(embedded)
             }
+        }
+
+        if (!allowNetwork) {
+            return LyricsState.NotFound
         }
 
         if (!forceNetworkRetry && track.id in notFoundTrackIds) {

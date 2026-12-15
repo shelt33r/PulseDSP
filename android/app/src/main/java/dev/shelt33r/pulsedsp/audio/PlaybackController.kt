@@ -194,6 +194,11 @@ class PlaybackController(
         }
     }
 
+    fun setPowerSavingMode(enabled: Boolean) {
+        engine.setPowerSavingMode(enabled)
+        refreshDiagnostics()
+    }
+
     fun samplePositionNow() {
         _currentTimeSec.value = engine.currentPositionSeconds
         val dur = engine.durationSeconds

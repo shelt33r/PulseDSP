@@ -51,6 +51,10 @@ struct DecoderCommand {
 
     AudioComponentInstance _remoteIO;
     BOOL _remoteIOStarted;
+    std::mutex _remoteIOMutex;
+    std::atomic<uint64_t> _pauseGeneration;
+    std::atomic<bool> _powerSavingMode;
+    BOOL _isBackgroundMode;
 
     // Pre-allocated real-time scratch buffers (never resized in AURenderCallback)
     std::vector<float> _rtInterleaved;
@@ -128,6 +132,9 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         _trackFinishedDispatched.store(false);
 
         _requestedCompMode.store(PulseCompressorModeAUv3);
+        _pauseGeneration.store(0);
+        _powerSavingMode.store(false);
+        _isBackgroundMode = NO;
         _hasPendingCmd = false;
         _extFile = nullptr;
         _decoderFileFramePos = 0;
@@ -162,6 +169,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     }
 
     if (_remoteIO) {
+        std::lock_guard<std::mutex> ioLock(_remoteIOMutex);
         if (_remoteIOStarted) {
             AudioOutputUnitStop(_remoteIO);
             _remoteIOStarted = NO;
@@ -258,19 +266,19 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                                                       maxFramesPerSlice:kMaxFramesPerSlice];
     _rtState = [_auv3Guard rtState];
 
-    __weak typeof(self) weakSelf = self;
+    __weak PulseAudioEngine *weakSelf = self;
     _auv3Guard.onStateUpdated = ^(NSInteger status, AUAudioUnit * _Nullable audioUnit, AURenderBlock _Nullable renderBlock) {
         (void)audioUnit;
         (void)renderBlock;
         dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
+            __strong PulseAudioEngine *strongSelf = weakSelf;
             if (!strongSelf) return;
             strongSelf.auv3Status = static_cast<PulseAUv3Status>(status);
         });
     };
 
     _auv3Guard.onInterruptionBegan = ^{
-        __strong typeof(weakSelf) strongSelf = weakSelf;
+        __strong PulseAudioEngine *strongSelf = weakSelf;
         if (!strongSelf) return;
         [strongSelf pause];
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -281,7 +289,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     };
 
     _auv3Guard.onInterruptionEnded = ^(BOOL shouldResume) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
+        __strong PulseAudioEngine *strongSelf = weakSelf;
         if (!strongSelf) return;
         if (shouldResume) {
             [strongSelf play];
@@ -294,7 +302,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     };
 
     _auv3Guard.onRouteChanged = ^(AVAudioSessionRouteChangeReason reason, double sampleRate, double ioBufferMs) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
+        __strong PulseAudioEngine *strongSelf = weakSelf;
         if (!strongSelf) return;
 
         if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) {
@@ -306,7 +314,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) mainSelf = weakSelf;
+            __strong PulseAudioEngine *mainSelf = weakSelf;
             if (!mainSelf) return;
             if (ioBufferMs > 0.0) {
                 mainSelf.actualIOBufferMs = ioBufferMs;
@@ -325,6 +333,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
     if (!_remoteIO) return;
 
+    std::lock_guard<std::mutex> ioLock(_remoteIOMutex);
     const BOOL wasStarted = _remoteIOStarted;
     if (wasStarted) {
         AudioOutputUnitStop(_remoteIO);
@@ -358,9 +367,11 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 }
 
 - (void)updateBufferDurationForBackground:(BOOL)isBackground {
+    _isBackgroundMode = isBackground;
     AVAudioSession *session = [AVAudioSession sharedInstance];
     NSError *err = nil;
-    NSTimeInterval target = isBackground ? 0.150 : 0.023;
+    const BOOL powerSave = _powerSavingMode.load(std::memory_order_relaxed);
+    NSTimeInterval target = isBackground ? (powerSave ? 0.250 : 0.150) : 0.023;
     [session setPreferredIOBufferDuration:target error:&err];
 
     double actualSr = session.sampleRate > 8000.0 ? session.sampleRate : _hardwareSampleRate.load();
@@ -374,6 +385,14 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         [_auv3Guard captureFullStateSnapshot];
     } else {
         [_auv3Guard handleAppDidBecomeActiveWithSampleRate:actualSr];
+    }
+}
+
+- (void)setPowerSavingMode:(BOOL)enabled {
+    const bool prev = _powerSavingMode.exchange(enabled ? true : false, std::memory_order_relaxed);
+    if (prev == static_cast<bool>(enabled)) return;
+    if (_isBackgroundMode) {
+        [self updateBufferDurationForBackground:YES];
     }
 }
 
@@ -416,7 +435,8 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     }
 
     pulsedsp_ios::AUv3RTState *rt = _rtState;
-    const bool wantAUv3 = (_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3);
+    const bool wantAUv3 = (_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3) &&
+                          !_powerSavingMode.load(std::memory_order_relaxed);
     const bool fallbackActive = (rt == nullptr) || rt->useFallbackCompressor.load(std::memory_order_acquire);
     const bool auReady = (rt != nullptr) && rt->auReady.load(std::memory_order_acquire);
     const void *rawBlockPtr = auReady ? rt->activeRenderBlockPtr.load(std::memory_order_acquire) : nullptr;
@@ -535,14 +555,43 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                     _hasPendingCmd = false;
                     gotCmd = true;
                 } else {
+                    const bool eofReached = _eofReached.load(std::memory_order_relaxed);
+                    const bool eofAndDispatched = eofReached && _trackFinishedDispatched.load(std::memory_order_relaxed);
+                    const bool isPlaying = _isPlaying.load(std::memory_order_relaxed);
+                    const size_t avail = _pipeline.ringBuffer().availableRead();
                     const bool needMoreData = (_extFile != nullptr) &&
-                                              !_eofReached.load(std::memory_order_relaxed) &&
-                                              (_pipeline.ringBuffer().availableRead() < kLowWatermarkFrames);
+                                              !eofReached &&
+                                              (avail < kLowWatermarkFrames);
                     if (!needMoreData) {
-                        bool *hasPendingPtr = &_hasPendingCmd;
-                        _cmdCV.wait_for(lock, std::chrono::milliseconds(250), [hasPendingPtr]() {
-                            return *hasPendingPtr;
-                        });
+                        auto wakePred = [this]() {
+                            const bool eofDone = _eofReached.load(std::memory_order_relaxed) &&
+                                                 _trackFinishedDispatched.load(std::memory_order_relaxed);
+                            return _hasPendingCmd ||
+                                   (_isPlaying.load(std::memory_order_relaxed) && _extFile != nullptr && !eofDone);
+                        };
+                        if (!isPlaying || _extFile == nullptr || eofAndDispatched) {
+                            _cmdCV.wait(lock, wakePred);
+                        } else if (eofReached) {
+                            const double hwSr = std::max(8000.0, _hardwareSampleRate.load(std::memory_order_relaxed));
+                            const double rate = std::max(0.5, static_cast<double>(_pipeline.speed()));
+                            const size_t drainFrames = avail > 256 ? (avail - 256) : 0;
+                            const int64_t waitMs = std::clamp(
+                                static_cast<int64_t>((drainFrames / (hwSr * rate)) * 1000.0),
+                                40LL, 1000LL);
+                            _cmdCV.wait_for(lock, std::chrono::milliseconds(waitMs), [this]() {
+                                return _hasPendingCmd || !_isPlaying.load(std::memory_order_relaxed);
+                            });
+                        } else {
+                            const double hwSr = std::max(8000.0, _hardwareSampleRate.load(std::memory_order_relaxed));
+                            const double rate = std::max(0.5, static_cast<double>(_pipeline.speed()));
+                            const size_t headroom = avail > kLowWatermarkFrames ? (avail - kLowWatermarkFrames) : 0;
+                            const int64_t waitMs = std::clamp(
+                                static_cast<int64_t>((headroom / (hwSr * rate)) * 1000.0),
+                                150LL, 1500LL);
+                            _cmdCV.wait_for(lock, std::chrono::milliseconds(waitMs), [this]() {
+                                return _hasPendingCmd || !_isPlaying.load(std::memory_order_relaxed);
+                            });
+                        }
                         if (_hasPendingCmd) {
                             cmd = _pendingCmd;
                             _pendingCmd = DecoderCommand{};
@@ -707,6 +756,15 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
 #pragma mark - Transport Controls
 
+- (void)ensureRemoteIOStarted {
+    std::lock_guard<std::mutex> ioLock(_remoteIOMutex);
+    if (_remoteIO && !_remoteIOStarted) {
+        if (AudioOutputUnitStart(_remoteIO) == noErr) {
+            _remoteIOStarted = YES;
+        }
+    }
+}
+
 - (BOOL)loadURL:(NSURL *)url startPlaying:(BOOL)autoPlay error:(NSError **)error {
     if (!url || ![[NSFileManager defaultManager] fileExistsAtPath:url.path]) {
         if (error) {
@@ -717,12 +775,8 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         return NO;
     }
 
-    if (_remoteIO && !_remoteIOStarted) {
-        OSStatus startErr = AudioOutputUnitStart(_remoteIO);
-        if (startErr == noErr) {
-            _remoteIOStarted = YES;
-        }
-    }
+    _pauseGeneration.fetch_add(1, std::memory_order_relaxed);
+    [self ensureRemoteIOStarted];
 
     {
         std::lock_guard<std::mutex> lock(_cmdMutex);
@@ -736,17 +790,33 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 }
 
 - (void)play {
-    if (_remoteIO && !_remoteIOStarted) {
-        if (AudioOutputUnitStart(_remoteIO) == noErr) {
-            _remoteIOStarted = YES;
-        }
+    _pauseGeneration.fetch_add(1, std::memory_order_relaxed);
+    [self ensureRemoteIOStarted];
+    {
+        std::lock_guard<std::mutex> lock(_cmdMutex);
+        _isPlaying.store(true, std::memory_order_release);
     }
-    _isPlaying.store(true, std::memory_order_release);
     _cmdCV.notify_one();
 }
 
 - (void)pause {
     _isPlaying.store(false, std::memory_order_release);
+    const uint64_t gen = _pauseGeneration.fetch_add(1, std::memory_order_relaxed) + 1;
+    __weak PulseAudioEngine *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong PulseAudioEngine *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (strongSelf->_pauseGeneration.load(std::memory_order_relaxed) != gen ||
+            strongSelf->_isPlaying.load(std::memory_order_relaxed)) {
+            return;
+        }
+        std::lock_guard<std::mutex> ioLock(strongSelf->_remoteIOMutex);
+        if (strongSelf->_remoteIO && strongSelf->_remoteIOStarted &&
+            !strongSelf->_isPlaying.load(std::memory_order_relaxed)) {
+            AudioOutputUnitStop(strongSelf->_remoteIO);
+            strongSelf->_remoteIOStarted = NO;
+        }
+    });
 }
 
 - (void)stop {
@@ -873,10 +943,10 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         return;
     }
 
-    __weak typeof(self) weakSelf = self;
+    __weak PulseAudioEngine *weakSelf = self;
     [_auv3Guard refreshOrInstantiateWithCompletion:^(NSInteger status) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
+            __strong PulseAudioEngine *strongSelf = weakSelf;
             PulseAUv3Status typedStatus = static_cast<PulseAUv3Status>(status);
             if (strongSelf) {
                 strongSelf.auv3Status = typedStatus;

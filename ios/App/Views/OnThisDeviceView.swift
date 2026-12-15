@@ -5,29 +5,36 @@ struct OnThisDeviceView: View {
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
 
+    @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+
     let title: String
     let tracks: [Track]
     let showSortPicker: Bool
     let onOpenLrcEditor: (Track) -> Void
     let onOpenDSP: () -> Void
 
+    private var strings: PulseStrings {
+        PulseStrings(languageCode)
+    }
+
+    private var language: AppLanguage {
+        AppLanguage.from(code: languageCode)
+    }
+
     private var summaryText: String {
         let totalSec = Int(tracks.reduce(0) { $0 + $1.duration })
         let hours = totalSec / 3600
         let mins = (totalSec % 3600) / 60
-        if hours > 0 {
-            return "\(tracks.count) песен · \(hours) ч \(mins) мин"
-        }
-        return "\(tracks.count) песен · \(mins) мин"
+        return strings.collectionSummary(tracks.count, hours, mins)
     }
 
     var body: some View {
         ZStack(alignment: .top) {
-            PulseTheme.background.ignoresSafeArea()
+            StaticBlurredBackdropView(track: tracks.first)
 
             ScrollView {
                 VStack(spacing: 16) {
-                    // Header artwork
                     ArtworkImageView(track: tracks.first, cornerRadius: 14, size: 190)
                         .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
                         .padding(.top, 56)
@@ -36,12 +43,12 @@ struct OnThisDeviceView: View {
                         Text(title)
                             .font(.system(size: 22, weight: .bold))
                             .foregroundColor(.white)
+                            .multilineTextAlignment(.center)
                         Text(summaryText)
-                            .font(.system(size: 13, weight: .regular).monospacedDigit())
+                            .font(.system(size: 13, weight: .medium).monospacedDigit())
                             .foregroundColor(PulseTheme.secondaryText)
                     }
 
-                    // Play & Shuffle pill buttons (Screenshot 3)
                     HStack(spacing: 12) {
                         Button {
                             if let first = tracks.first {
@@ -51,14 +58,18 @@ struct OnThisDeviceView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "play.fill")
                                     .font(.system(size: 15))
-                                Text("Воспроизвести")
-                                    .font(.system(size: 16, weight: .semibold))
+                                Text(strings.play)
+                                    .font(.system(size: 15, weight: .bold))
                             }
                             .foregroundColor(PulseTheme.accent)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(PulseTheme.cardSurface)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(oledModeEnabled ? Color.black : PulseTheme.cardSurface.opacity(0.9))
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(oledModeEnabled ? PulseTheme.oledBorderColor : .clear, lineWidth: 0.5)
+                            )
                         }
 
                         Button {
@@ -69,19 +80,22 @@ struct OnThisDeviceView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "shuffle")
                                     .font(.system(size: 15))
-                                Text("Перемешать")
-                                    .font(.system(size: 16, weight: .semibold))
+                                Text(strings.shuffle)
+                                    .font(.system(size: 15, weight: .bold))
                             }
                             .foregroundColor(PulseTheme.accent)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(PulseTheme.cardSurface)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(oledModeEnabled ? Color.black : PulseTheme.cardSurface.opacity(0.9))
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(oledModeEnabled ? PulseTheme.oledBorderColor : .clear, lineWidth: 0.5)
+                            )
                         }
                     }
                     .padding(.horizontal, 16)
 
-                    // Track rows
                     LazyVStack(spacing: 0) {
                         ForEach(tracks) { track in
                             TrackRowView(
@@ -90,15 +104,15 @@ struct OnThisDeviceView: View {
                                 onEditLyrics: { onOpenLrcEditor(track) },
                                 onOpenDSP: onOpenDSP
                             )
-                            Divider().background(Color.white.opacity(0.08)).padding(.leading, 62)
+                            Divider().background(PulseTheme.dividerColor).padding(.leading, 62)
                         }
                     }
                     .padding(.horizontal, 16)
                 }
-                .padding(.bottom, playback.currentTrack != nil ? 150 : 95)
+                .padding(.bottom, playback.currentTrack != nil ? 154 : 95)
             }
 
-            // Custom Top Nav Bar
+            // Custom Top Nav Bar matching Android TrackCollectionScreen
             HStack {
                 Button {
                     dismiss()
@@ -116,8 +130,9 @@ struct OnThisDeviceView: View {
                 Spacer()
 
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundColor(.white)
+                    .lineLimit(1)
 
                 Spacer()
 
@@ -128,7 +143,7 @@ struct OnThisDeviceView: View {
                                 library.sortOrder = order
                             } label: {
                                 HStack {
-                                    Text(order.displayTitle)
+                                    Text(order.localizedTitle(language))
                                     if library.sortOrder == order {
                                         Image(systemName: "checkmark")
                                     }
@@ -150,7 +165,8 @@ struct OnThisDeviceView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(.top, 10)
+            .padding(.bottom, 10)
         }
         .toolbar(.hidden, for: .navigationBar)
     }

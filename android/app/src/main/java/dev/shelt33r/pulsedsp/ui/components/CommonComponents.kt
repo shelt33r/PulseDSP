@@ -137,12 +137,13 @@ fun ArtworkImage(
 fun StaticBlurredBackdrop(
     library: LibraryManager,
     track: Track?,
+    blurEnabled: Boolean = true,
     onAccentColor: (Color) -> Unit = {}
 ) {
     var backdrop by remember { mutableStateOf<BackdropResult?>(null) }
 
-    LaunchedEffect(track?.id, track?.artworkFileName) {
-        if (track == null) {
+    LaunchedEffect(track?.id, track?.artworkFileName, blurEnabled) {
+        if (track == null || !blurEnabled) {
             backdrop = null
             onAccentColor(PulseTheme.Accent)
             return@LaunchedEffect
@@ -157,29 +158,31 @@ fun StaticBlurredBackdrop(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF101014))
+            .background(if (blurEnabled) Color(0xFF101014) else Color.Black)
     ) {
-        backdrop?.let {
-            Image(
-                bitmap = it.bitmap.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.Black.copy(alpha = 0.28f),
-                            Color.Black.copy(alpha = 0.45f),
-                            Color.Black.copy(alpha = 0.76f)
+        if (blurEnabled) {
+            backdrop?.let {
+                Image(
+                    bitmap = it.bitmap.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.28f),
+                                Color.Black.copy(alpha = 0.45f),
+                                Color.Black.copy(alpha = 0.76f)
+                            )
                         )
                     )
-                )
-        )
+            )
+        }
     }
 }
 

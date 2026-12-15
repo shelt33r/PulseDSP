@@ -4,13 +4,15 @@ struct DSPSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var playback: PlaybackController
 
+    @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+
     @State private var showAUv3Window = false
     @State private var showCompDetails = false
     @State private var showEQDetails = false
 
     var body: some View {
         ZStack {
-            Color(red: 18/255, green: 18/255, blue: 20/255).ignoresSafeArea()
+            PulseTheme.sheetBackground(oled: oledModeEnabled).ignoresSafeArea()
 
             VStack(spacing: 0) {
                 Capsule()
@@ -22,7 +24,10 @@ struct DSPSheetView: View {
                     .font(.system(size: 18, weight: .bold))
                     .foregroundColor(.white)
                     .padding(.top, 12)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 12)
+
+                Divider()
+                    .background(PulseTheme.dividerColor)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
@@ -103,8 +108,11 @@ struct DSPSheetView: View {
                                     .padding(.vertical, 13)
                                 }
                             }
-                            .background(Color(red: 30/255, green: 30/255, blue: 34/255))
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .pulseCardStyle(
+                                oled: oledModeEnabled,
+                                cornerRadius: 16,
+                                surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
+                            )
 
                             Text("Чистый ресемплинг (Speed + Pitch). Zero-CPU Bypass на 1.00x.")
                                 .font(.system(size: 12.5))
@@ -311,8 +319,11 @@ struct DSPSheetView: View {
                                     }
                                 }
                             }
-                            .background(Color(red: 30/255, green: 30/255, blue: 34/255))
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .pulseCardStyle(
+                                oled: oledModeEnabled,
+                                cornerRadius: 16,
+                                surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
+                            )
                         }
 
                         // Section 3: 10-band Parametric/Graphic EQ
@@ -403,8 +414,11 @@ struct DSPSheetView: View {
                                     .padding(.bottom, 14)
                                 }
                             }
-                            .background(Color(red: 30/255, green: 30/255, blue: 34/255))
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .pulseCardStyle(
+                                oled: oledModeEnabled,
+                                cornerRadius: 16,
+                                surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
+                            )
                         }
 
                         // Section 4: Защита от клиппинга
@@ -422,8 +436,11 @@ struct DSPSheetView: View {
                             .tint(PulseTheme.accent)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
-                            .background(Color(red: 30/255, green: 30/255, blue: 34/255))
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .pulseCardStyle(
+                                oled: oledModeEnabled,
+                                cornerRadius: 16,
+                                surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
+                            )
 
                             Text("Ограничивает пики сигнала на уровне -0.5 dB после микшера, предотвращая цифровые искажения.")
                                 .font(.system(size: 12.5))
@@ -432,6 +449,7 @@ struct DSPSheetView: View {
                         }
                     }
                     .padding(.horizontal, 16)
+                    .padding(.top, 14)
                     .padding(.bottom, 28)
                 }
             }

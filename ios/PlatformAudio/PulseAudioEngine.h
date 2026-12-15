@@ -45,6 +45,7 @@ typedef NS_ENUM(NSInteger, PulseAUv3Status) {
 - (void)seekToSeconds:(double)seconds;
 
 - (void)updateBufferDurationForBackground:(BOOL)isBackground;
+- (void)setPowerSavingMode:(BOOL)enabled;
 
 // DSP Controls
 - (void)setSpeed:(float)speed;

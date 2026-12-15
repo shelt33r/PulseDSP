@@ -6,7 +6,12 @@ struct LrcEditorView: View {
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var lyricsManager: LyricsManager
 
+    @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+
     let track: Track
+
+    private var strings: PulseStrings { PulseStrings(languageCode) }
 
     @State private var lines: [LyricLine] = []
     @State private var selectedIndex: Int = 0
@@ -78,7 +83,7 @@ struct LrcEditorView: View {
                             }
                             .buttonStyle(.plain)
 
-                            TextField("Текст строки", text: Binding(
+                            TextField(strings.lineTextHint, text: Binding(
                                 get: { lines.indices.contains(idx) ? lines[idx].text : "" },
                                 set: { newVal in
                                     if lines.indices.contains(idx) {
@@ -123,7 +128,7 @@ struct LrcEditorView: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "clock.badge.checkmark")
-                            Text("Вставить таймкод \(currentTimestampText)")
+                            Text("\(strings.insertTimecode) \(currentTimestampText)")
                                 .font(.system(size: 15, weight: .semibold).monospacedDigit())
                         }
                         .foregroundColor(.white)
@@ -137,12 +142,12 @@ struct LrcEditorView: View {
                 .padding(.vertical, 12)
                 .background(Color(white: 0.10))
             }
-            .background(PulseTheme.background.ignoresSafeArea())
-            .navigationTitle("Редактор .lrc")
+            .background(PulseTheme.background(oled: oledModeEnabled).ignoresSafeArea())
+            .navigationTitle(strings.lrcEditor)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button(strings.cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
@@ -152,7 +157,7 @@ struct LrcEditorView: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") {
+                    Button(strings.save) {
                         lyricsManager.saveLrc(lines: lines, for: track)
                         dismiss()
                     }

@@ -264,17 +264,18 @@ final class IncomingImportHandler: ObservableObject {
             let queueSource = library.tracks.isEmpty ? [track] : library.tracks
             playback.playTrack(track, in: queueSource)
         } else {
+            let isEnglish = UserDefaults.standard.string(forKey: PulseSettingsKeys.language) == AppLanguage.en.rawValue
             let audioCount = newTracks.count
             let lrcCount = result.importedLrc.count
             if audioCount > 0 && lrcCount > 0 {
-                showBanner("Добавлено треков: \(audioCount), текстов .lrc: \(lrcCount)")
+                showBanner(isEnglish ? "Added tracks: \(audioCount), .lrc: \(lrcCount)" : "Добавлено треков: \(audioCount), текстов .lrc: \(lrcCount)")
             } else if audioCount > 0 {
-                showBanner("Добавлено в медиатеку: \(audioCount)")
+                showBanner(isEnglish ? "Added to library: \(audioCount)" : "Добавлено в медиатеку: \(audioCount)")
             } else if lrcCount > 0 {
                 if matchedLyricsTracks > 0 {
-                    showBanner("Текст .lrc обновлён (\(matchedLyricsTracks))")
+                    showBanner(isEnglish ? "Updated .lrc lyrics (\(matchedLyricsTracks))" : "Текст .lrc обновлён (\(matchedLyricsTracks))")
                 } else {
-                    showBanner("Файл .lrc сохранён в Imports (\(lrcCount))")
+                    showBanner(isEnglish ? "Saved .lrc to Imports (\(lrcCount))" : "Файл .lrc сохранён в Imports (\(lrcCount))")
                 }
             }
         }

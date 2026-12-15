@@ -6,7 +6,7 @@ struct QueueView: View {
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                ForEach(Array(playback.queue.enumerated()), id: \.element.id) { index, track in
+                ForEach(Array(playback.queue.enumerated()), id: \.offset) { index, track in
                     let isActive = (index == playback.currentIndex)
                     HStack(spacing: 12) {
                         ArtworkImageView(track: track, cornerRadius: 8, size: 46)
@@ -14,7 +14,7 @@ struct QueueView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(track.title)
-                                    .font(.system(size: 16.5, weight: .semibold))
+                                    .font(.system(size: 16.5, weight: .bold))
                                     .foregroundColor(.white)
                                     .lineLimit(1)
                                 if isActive {
@@ -25,7 +25,7 @@ struct QueueView: View {
                             }
                             Text(track.artist)
                                 .font(.system(size: 14, weight: .regular))
-                                .foregroundColor(.white.opacity(0.65))
+                                .foregroundColor(PulseTheme.secondaryText)
                                 .lineLimit(1)
                         }
 
@@ -48,7 +48,7 @@ struct QueueView: View {
                     .onTapGesture {
                         playback.jumpToQueueIndex(index)
                     }
-                    .id(track.id)
+                    .id(index)
                 }
                 .onMove { source, destination in
                     playback.moveQueueItems(from: source, to: destination)
@@ -57,8 +57,15 @@ struct QueueView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .onAppear {
-                if let active = playback.currentTrack {
-                    proxy.scrollTo(active.id, anchor: .center)
+                if playback.queue.indices.contains(playback.currentIndex) {
+                    proxy.scrollTo(playback.currentIndex, anchor: .center)
+                }
+            }
+            .onChange(of: playback.currentIndex) { idx in
+                if playback.queue.indices.contains(idx) {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo(idx, anchor: .center)
+                    }
                 }
             }
         }

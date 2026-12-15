@@ -1,0 +1,277 @@
+import SwiftUI
+
+enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
+    case ru = "ru"
+    case en = "en"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .ru: return "Русский"
+        case .en: return "English"
+        }
+    }
+
+    static func from(code: String) -> AppLanguage {
+        AppLanguage(rawValue: code) ?? .ru
+    }
+}
+
+enum LyricsFontFamilyOption: String, CaseIterable, Identifiable, Sendable {
+    case `default` = "default"
+    case rounded = "rounded"
+    case serif = "serif"
+    case monospaced = "monospaced"
+
+    var id: String { rawValue }
+
+    var fontDesign: Font.Design {
+        switch self {
+        case .default:    return .default
+        case .rounded:    return .rounded
+        case .serif:      return .serif
+        case .monospaced: return .monospaced
+        }
+    }
+
+    func title(lang: AppLanguage) -> String {
+        switch self {
+        case .default:    return lang == .en ? "Default (SF Pro)" : "Стандартный (SF Pro)"
+        case .rounded:    return lang == .en ? "Rounded" : "Округлый"
+        case .serif:      return lang == .en ? "Serif" : "С засечками"
+        case .monospaced: return lang == .en ? "Monospaced" : "Моноширинный"
+        }
+    }
+}
+
+enum LyricsAlignmentOption: String, CaseIterable, Identifiable, Sendable {
+    case leading = "leading"
+    case center = "center"
+
+    var id: String { rawValue }
+
+    var textAlignment: TextAlignment {
+        self == .center ? .center : .leading
+    }
+
+    var horizontalAlignment: HorizontalAlignment {
+        self == .center ? .center : .leading
+    }
+
+    var frameAlignment: Alignment {
+        self == .center ? .center : .leading
+    }
+
+    var scaleAnchor: UnitPoint {
+        self == .center ? .center : .leading
+    }
+
+    func title(lang: AppLanguage) -> String {
+        switch self {
+        case .leading: return lang == .en ? "Leading" : "По левому краю"
+        case .center:  return lang == .en ? "Center" : "По центру"
+        }
+    }
+}
+
+enum ArtworkCornerOption: Double, CaseIterable, Identifiable, Sendable {
+    case rounded = 16.0
+    case square = 0.0
+
+    var id: Double { rawValue }
+
+    func title(lang: AppLanguage) -> String {
+        switch self {
+        case .rounded: return lang == .en ? "Rounded" : "Скруглённые"
+        case .square:  return lang == .en ? "Square" : "Прямые"
+        }
+    }
+}
+
+enum PulseSettingsKeys {
+    static let oledModeEnabled = "oledModeEnabled"
+    static let playerBlurEnabled = "playerBlurEnabled"
+    static let powerSavingModeEnabled = "powerSavingModeEnabled"
+    static let lyricsFontFamily = "lyricsFontFamily"
+    static let lyricsFontSize = "lyricsFontSize"
+    static let lyricsAlignment = "lyricsAlignment"
+    static let artworkCornerRadius = "artworkCornerRadius"
+    static let language = "app_language"
+    static let customHomeTitle = "custom_home_title"
+    static let keepScreenOnPlayer = "keep_screen_on_player"
+    static let keepScreenOnLyrics = "keep_screen_on_lyrics"
+}
+
+struct PulseStrings: Sendable {
+    let lang: AppLanguage
+    var isEnglish: Bool { lang == .en }
+
+    init(_ code: String) {
+        self.lang = AppLanguage.from(code: code)
+    }
+
+    init(_ lang: AppLanguage) {
+        self.lang = lang
+    }
+
+    // Tabs & Common
+    var tabHome: String { isEnglish ? "Home" : "Главная" }
+    var tabLibrary: String { isEnglish ? "Library" : "Медиатека" }
+    var tabSettings: String { isEnglish ? "Settings" : "Настройки" }
+    var play: String { isEnglish ? "Play" : "Воспроизвести" }
+    var pause: String { isEnglish ? "Pause" : "Пауза" }
+    var next: String { isEnglish ? "Next" : "Вперёд" }
+    var previous: String { isEnglish ? "Previous" : "Назад" }
+    var shuffle: String { isEnglish ? "Shuffle" : "Перемешать" }
+    var repeatLabel: String { isEnglish ? "Repeat" : "Повтор" }
+    var back: String { isEnglish ? "Back" : "Назад" }
+    var done: String { isEnglish ? "Done" : "Готово" }
+    var cancel: String { isEnglish ? "Cancel" : "Отмена" }
+    var reset: String { isEnglish ? "Reset" : "Сброс" }
+    var refresh: String { isEnglish ? "Refresh" : "Обновить" }
+    var add: String { isEnglish ? "Add" : "Добавить" }
+    var delete: String { isEnglish ? "Delete" : "Удалить" }
+    var clear: String { isEnglish ? "Clear" : "Очистить" }
+    var menu: String { isEnglish ? "Menu" : "Меню" }
+
+    // Home
+    var pickFolder: String { isEnglish ? "Select music folder" : "Выбрать папку с музыкой" }
+    var importFile: String { isEnglish ? "Import audio file" : "Импортировать файлы" }
+    var openInFiles: String { isEnglish ? "Open in Files" : "Открыть в «Файлах»" }
+    var emptyLibraryTitle: String { isEnglish ? "Library is empty" : "Медиатека пуста" }
+    var emptyLibraryDesc: String {
+        isEnglish
+            ? "Select a folder or audio files — they will be copied into PulseDSP's own folder (preserving album subfolders)."
+            : "Выберите папку или файлы из любого места — они скопируются в собственную папку приложения PulseDSP (с сохранением подпапок альбомов)."
+    }
+    var quickStart: String { isEnglish ? "Quick Picks" : "Начать слушать" }
+    var forYou: String { isEnglish ? "For You" : "Для вас" }
+    var yourDays: String { isEnglish ? "Heavy Rotation" : "Ваши дни" }
+    func yourDaysSub(_ plays: Int) -> String {
+        isEnglish ? "Most played · \(plays) plays" : "Чаще слушаете · \(plays) прослушиваний"
+    }
+    var mixPrefix: String { isEnglish ? "Mix:" : "Микс:" }
+    func mixArtistSub(_ artist: String, _ plays: Int) -> String {
+        isEnglish ? "Featuring \(artist) · \(plays) plays" : "Вокруг: \(artist) · \(plays) прослушиваний"
+    }
+    var discoveryMix: String { isEnglish ? "Discovery\nMix" : "Случайный\nмикс" }
+    func discoveryMixSub(_ count: Int) -> String {
+        isEnglish ? "\(count) random tracks" : "Подборка на \(count) треков"
+    }
+    var freshMix: String { isEnglish ? "Shuffle\nStream" : "Свежий\nпоток" }
+    func freshMixSub(_ count: Int) -> String {
+        isEnglish ? "\(count) fresh picks" : "Случайные \(count) треков"
+    }
+    var topArtists: String { isEnglish ? "Top Artists" : "Любимые исполнители" }
+    func tracksCountShort(_ count: Int) -> String {
+        isEnglish ? "\(count) tracks" : "\(count) треков"
+    }
+    var recentlyAdded: String { isEnglish ? "Recently Added" : "Недавно добавленные" }
+    var showAll: String { isEnglish ? "See All" : "Показать все" }
+
+    // Library & Folders
+    var searchPlaceholder: String {
+        isEnglish ? "Search tracks, artists, albums" : "Поиск по трекам, артистам, альбомам"
+    }
+    var onThisDevice: String { isEnglish ? "On This Device" : "На этом устройстве" }
+    var favorites: String { isEnglish ? "Favorites" : "Избранное" }
+    var folders: String { isEnglish ? "Folders" : "Папки" }
+    var internalFolderName: String { isEnglish ? "Imported (PulseDSP)" : "Импортированные (PulseDSP)" }
+    var noFoldersTitle: String { isEnglish ? "No folders added" : "Папки не добавлены" }
+    var noFoldersDesc: String {
+        isEnglish ? "Import a music folder to browse it here." : "Импортируйте папку с музыкой, чтобы она появилась здесь."
+    }
+    var addFolderAction: String { isEnglish ? "Select Folder" : "Выбрать папку" }
+    var tracksSection: String { isEnglish ? "Tracks" : "Треки" }
+    func foundCount(_ count: Int) -> String {
+        isEnglish ? "Found: \(count)" : "Найдено: \(count)"
+    }
+    var sorting: String { isEnglish ? "Sort" : "Сортировка" }
+    func collectionSummary(_ count: Int, _ hours: Int, _ mins: Int) -> String {
+        if isEnglish {
+            return hours > 0 ? "\(count) tracks · \(hours)h \(mins)m" : "\(count) tracks · \(mins)m"
+        }
+        return hours > 0 ? "\(count) треков · \(hours) ч \(mins) мин" : "\(count) треков · \(mins) мин"
+    }
+
+    // Track Menu
+    var addToFavorites: String { isEnglish ? "Favorite" : "В избранное" }
+    var removeFromFavorites: String { isEnglish ? "Unfavorite" : "Убрать из избранного" }
+    var lrcEditor: String { isEnglish ? ".lrc Editor" : "Редактор .lrc" }
+    var dspSettings: String { isEnglish ? "DSP Settings" : "Настройки DSP" }
+
+    // Player & Lyrics & Queue
+    var noTrack: String { isEnglish ? "No Track" : "Нет трека" }
+    var lyricsLabel: String { isEnglish ? "Lyrics" : "Текст песни" }
+    var queueLabel: String { isEnglish ? "Queue" : "Очередь" }
+    var importLrc: String { isEnglish ? "Import .lrc" : "Импортировать .lrc" }
+    var retryLyricsSearch: String { isEnglish ? "Search Lyrics Again" : "Найти текст заново" }
+    var searchingLyrics: String { isEnglish ? "Searching lyrics..." : "Поиск текста песни..." }
+    var noActiveTrack: String { isEnglish ? "No active track" : "Нет активного трека" }
+    var lyricsNotFound: String { isEnglish ? "Lyrics not found" : "Текст песни не найден" }
+    var dspAndEffects: String { isEnglish ? "DSP & RoughRider3" : "DSP и RoughRider3" }
+    var importingProgress: String {
+        isEnglish ? "Copying into PulseDSP..." : "Копирование в папку PulseDSP..."
+    }
+    var scanningProgress: String {
+        isEnglish ? "Scanning library..." : "Сканирование медиатеки..."
+    }
+
+    // Settings
+    var settingsTitle: String { isEnglish ? "Settings" : "Настройки" }
+    var settingsAppearance: String { isEnglish ? "Appearance" : "Оформление" }
+    var settingsOledMode: String { isEnglish ? "OLED Mode (#000000)" : "OLED-режим (#000000)" }
+    var settingsOledModeSub: String {
+        isEnglish ? "Pure black backgrounds with thin card borders" : "Чисто чёрный фон и тонкая обводка карточек"
+    }
+    var settingsPlayerBlur: String { isEnglish ? "Blurred player backdrop" : "Размытие фона в плеере" }
+    var settingsPlayerBlurSub: String {
+        isEnglish ? "Static cached texture generated per track" : "Статичная текстура из обложки (1 раз на трек)"
+    }
+    var settingsLyricsFont: String { isEnglish ? "Lyrics font" : "Шрифт текста песни" }
+    var settingsLyricsFontSize: String { isEnglish ? "Lyrics size" : "Размер текста песни" }
+    var settingsLyricsAlignment: String { isEnglish ? "Lyrics alignment" : "Выравнивание текста" }
+    var settingsArtworkCorners: String { isEnglish ? "Artwork corners" : "Углы обложки" }
+    var settingsLanguage: String { isEnglish ? "Language" : "Язык интерфейса" }
+    var settingsHomeTitle: String { isEnglish ? "Custom Home Title" : "Название экрана «Главная»" }
+    var settingsHomeTitleHint: String { isEnglish ? "Default: Home" : "По умолчанию: Главная" }
+
+    var settingsDisplay: String { isEnglish ? "Display & Power" : "Экран и питание" }
+    var settingsPowerSaving: String { isEnglish ? "Power Saving Mode" : "Режим энергосбережения" }
+    var settingsPowerSavingSub: String {
+        isEnglish
+            ? "Disables player blur, uses 250 ms background buffer and built-in C++ compressor"
+            : "Отключает размытие фона плеера, 250 мс буфер в фоне и встроенный C++ компрессор"
+    }
+    var keepScreenOnPlayer: String { isEnglish ? "Keep screen on in Player" : "Не выключать экран в плеере" }
+    var keepScreenOnPlayerSub: String {
+        isEnglish ? "While fullscreen player is open" : "Пока открыт полноэкранный плеер"
+    }
+    var keepScreenOnLyrics: String { isEnglish ? "Keep screen on in Lyrics" : "Не выключать экран в тексте песни" }
+    var keepScreenOnLyricsSub: String {
+        isEnglish ? "Only while Lyrics view is open" : "Только при открытой вкладке Lyrics"
+    }
+
+    var settingsLibraryAndFolders: String { isEnglish ? "Library & Folders" : "Медиатека и папки" }
+    var importFolderMenu: String { isEnglish ? "Import folder to PulseDSP" : "Импортировать папку в PulseDSP" }
+    var importFilesMenu: String { isEnglish ? "Import files to PulseDSP" : "Импортировать файлы в PulseDSP" }
+    var openFolderInFiles: String { isEnglish ? "Open PulseDSP folder in Files" : "Открыть папку PulseDSP в «Файлах»" }
+    var rescanLibrary: String { isEnglish ? "Rescan library" : "Пересканировать медиатеку" }
+    var clearArtworkCache: String { isEnglish ? "Clear artwork cache" : "Очистить кэш обложек" }
+
+    var settingsAudioEngine: String {
+        isEnglish ? "Audio Engine (C++17 Core Audio)" : "Аудиодвижок (C++17 Core Audio)"
+    }
+    var engineLabel: String { isEnglish ? "Engine" : "Движок" }
+    var outputRateLabel: String { isEnglish ? "Output rate" : "Частота вывода" }
+    var ioBufferLabel: String { isEnglish ? "I/O buffer" : "Текущий буфер I/O" }
+    var tracksInDbLabel: String { isEnglish ? "Tracks in library" : "Треков в базе" }
+    var settingsAbout: String { isEnglish ? "About" : "О приложении" }
+    var versionLabel: String { isEnglish ? "Version" : "Версия" }
+
+    // LRC Editor
+    var save: String { isEnglish ? "Save" : "Сохранить" }
+    var lineTextHint: String { isEnglish ? "Line text" : "Текст строки" }
+    var insertTimecode: String { isEnglish ? "Insert timestamp" : "Вставить таймкод" }
+}

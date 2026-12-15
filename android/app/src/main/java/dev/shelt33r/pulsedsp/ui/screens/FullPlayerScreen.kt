@@ -155,6 +155,7 @@ fun FullPlayerScreen(
     hasOpenModal: Boolean = false,
     keepScreenOnPlayer: Boolean = false,
     keepScreenOnLyrics: Boolean = false,
+    powerSavingMode: Boolean = false,
     onDismiss: () -> Unit,
     onOpenDSP: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
@@ -211,6 +212,7 @@ fun FullPlayerScreen(
         StaticBlurredBackdrop(
             library = library,
             track = track,
+            blurEnabled = !powerSavingMode,
             onAccentColor = { accentColor = it }
         )
 

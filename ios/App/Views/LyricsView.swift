@@ -4,38 +4,64 @@ struct LyricsView: View {
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var lyricsManager: LyricsManager
 
+    @AppStorage(PulseSettingsKeys.lyricsFontFamily) private var fontFamilyRaw: String = LyricsFontFamilyOption.default.rawValue
+    @AppStorage(PulseSettingsKeys.lyricsFontSize) private var fontSizeRaw: Double = 20.0
+    @AppStorage(PulseSettingsKeys.lyricsAlignment) private var alignmentRaw: String = LyricsAlignmentOption.leading.rawValue
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+
     let onOpenEditor: () -> Void
     let onRetrySearch: () -> Void
+
+    private var strings: PulseStrings {
+        PulseStrings(languageCode)
+    }
+
+    private var fontFamily: LyricsFontFamilyOption {
+        LyricsFontFamilyOption(rawValue: fontFamilyRaw) ?? .default
+    }
+
+    private var alignmentOption: LyricsAlignmentOption {
+        LyricsAlignmentOption(rawValue: alignmentRaw) ?? .leading
+    }
+
+    private var clampedFontSize: CGFloat {
+        CGFloat(min(32.0, max(14.0, fontSizeRaw)))
+    }
 
     var body: some View {
         Group {
             switch lyricsManager.state {
             case .idle:
-                emptyLyricsView(message: "Нет активного трека")
+                emptyLyricsView(message: strings.noActiveTrack)
             case .loading:
                 VStack(spacing: 12) {
                     ProgressView()
                         .tint(.white)
-                    Text("Поиск текста песни...")
+                    Text(strings.searchingLyrics)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundColor(.white.opacity(0.7))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .synced(let lines):
-                SyncedLyricsScrollView(lines: lines)
+                SyncedLyricsScrollView(
+                    lines: lines,
+                    fontDesign: fontFamily.fontDesign,
+                    fontSize: clampedFontSize,
+                    alignmentOption: alignmentOption
+                )
             case .plain(let text):
                 ScrollView {
                     Text(text)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: clampedFontSize, weight: .semibold, design: fontFamily.fontDesign))
                         .foregroundColor(.white.opacity(0.9))
-                        .multilineTextAlignment(.center)
+                        .multilineTextAlignment(alignmentOption.textAlignment)
                         .lineSpacing(8)
                         .padding(.horizontal, 24)
                         .padding(.vertical, 32)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
                 }
             case .notFound:
-                emptyLyricsView(message: "Текст песни не найден")
+                emptyLyricsView(message: strings.lyricsNotFound)
             }
         }
     }
@@ -46,25 +72,21 @@ struct LyricsView: View {
                 .font(.system(size: 38, weight: .light))
                 .foregroundColor(.white.opacity(0.5))
             Text(message)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 17, weight: .bold))
                 .foregroundColor(.white.opacity(0.85))
             HStack(spacing: 12) {
-                Button {
-                    onRetrySearch()
-                } label: {
-                    Text("Повторить поиск")
-                        .font(.system(size: 14, weight: .semibold))
+                Button(action: onRetrySearch) {
+                    Text(strings.retryLyricsSearch)
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
                         .background(Color.white.opacity(0.16))
                         .clipShape(Capsule())
                 }
-                Button {
-                    onOpenEditor()
-                } label: {
-                    Text("Редактор .lrc")
-                        .font(.system(size: 14, weight: .semibold))
+                Button(action: onOpenEditor) {
+                    Text(strings.lrcEditor)
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
@@ -78,31 +100,37 @@ struct LyricsView: View {
 }
 
 private struct SyncedLyricsScrollView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var playback: PlaybackController
+
     let lines: [LyricLine]
+    let fontDesign: Font.Design
+    let fontSize: CGFloat
+    let alignmentOption: LyricsAlignmentOption
 
     @State private var activeLineIndex: Int? = nil
     @State private var userScrollPauseUntil: Date = .distantPast
+    @State private var nextLineTimer: Timer? = nil
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 22) {
-                    Spacer(minLength: 44)
+                LazyVStack(alignment: alignmentOption.horizontalAlignment, spacing: 22) {
+                    Spacer(minLength: 60)
 
                     ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                         let isActive = (index == activeLineIndex)
                         let distance = activeLineIndex.map { abs(index - $0) } ?? 2
-                        let targetOpacity: Double = isActive ? 1.0 : (distance == 1 ? 0.45 : 0.25)
-                        let targetScale: CGFloat = isActive ? 1.0 : 0.93
+                        let targetOpacity: Double = isActive ? 1.0 : (distance == 1 ? 0.45 : 0.24)
+                        let targetScale: CGFloat = isActive ? 1.0 : 0.90
 
                         Text(line.text.isEmpty ? "•••" : line.text)
-                            .font(.system(size: 25, weight: .bold))
+                            .font(.system(size: fontSize, weight: .bold, design: fontDesign))
                             .foregroundColor(.white.opacity(targetOpacity))
-                            .multilineTextAlignment(.leading)
+                            .multilineTextAlignment(alignmentOption.textAlignment)
                             .lineSpacing(4)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .scaleEffect(targetScale, anchor: .leading)
+                            .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
+                            .scaleEffect(targetScale, anchor: alignmentOption.scaleAnchor)
                             .padding(.horizontal, 24)
                             .id(line.id)
                             .contentShape(Rectangle())
@@ -113,18 +141,19 @@ private struct SyncedLyricsScrollView: View {
                                     withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
                                         activeLineIndex = index
                                     }
+                                    rescheduleOneShotTimer(animated: true)
                                 }
                             }
                     }
 
-                    Spacer(minLength: 100)
+                    Spacer(minLength: 140)
                 }
             }
             .mask(
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0.0),
-                        .init(color: .black, location: 0.09),
+                        .init(color: .black, location: 0.10),
                         .init(color: .black, location: 0.88),
                         .init(color: .clear, location: 1.0)
                     ],
@@ -139,37 +168,101 @@ private struct SyncedLyricsScrollView: View {
                     }
             )
             .onAppear {
-                updateActiveLine(animated: false)
+                rescheduleOneShotTimer(animated: false)
             }
-            .onChange(of: playback.currentTime) { _ in
-                updateActiveLine(animated: true)
+            .onDisappear {
+                invalidateTimer()
+            }
+            .onChange(of: scenePhase) { newPhase in
+                if newPhase == .active {
+                    rescheduleOneShotTimer(animated: false)
+                } else {
+                    invalidateTimer()
+                }
+            }
+            .onChange(of: playback.isPlaying) { playing in
+                if playing {
+                    rescheduleOneShotTimer(animated: true)
+                } else {
+                    invalidateTimer()
+                    syncActiveLine(animated: false)
+                }
+            }
+            .onChange(of: playback.seekRevision) { _ in
+                rescheduleOneShotTimer(animated: true)
+            }
+            .onChange(of: playback.dspSettings.speed) { _ in
+                rescheduleOneShotTimer(animated: false)
             }
             .onChange(of: lines) { _ in
                 activeLineIndex = nil
-                updateActiveLine(animated: false)
+                rescheduleOneShotTimer(animated: false)
             }
             .onChange(of: activeLineIndex) { newIdx in
                 guard Date() >= userScrollPauseUntil,
                       let idx = newIdx,
                       lines.indices.contains(idx) else { return }
                 withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                    proxy.scrollTo(lines[idx].id, anchor: UnitPoint(x: 0.5, y: 0.30))
+                    proxy.scrollTo(lines[idx].id, anchor: UnitPoint(x: 0.5, y: 0.38))
                 }
             }
         }
     }
 
-    private func updateActiveLine(animated: Bool) {
-        let currentMs = Int(playback.currentTime * 1000.0)
+    @MainActor
+    private func invalidateTimer() {
+        nextLineTimer?.invalidate()
+        nextLineTimer = nil
+    }
+
+    /// Event-driven one-shot scheduler: computes current audible position once,
+    /// jumps to active line via binary search, and schedules a single timer
+    /// strictly until the next lyric timestamp (zero 0.1s polling).
+    @MainActor
+    private func rescheduleOneShotTimer(animated: Bool) {
+        invalidateTimer()
+        guard scenePhase == .active else { return }
+
+        let currentMs = syncActiveLine(animated: animated)
+        guard playback.isPlaying else { return }
+
+        let searchStart = (activeLineIndex ?? -1) + 1
+        guard searchStart < lines.count else { return }
+
+        var nextLineMs: Int? = nil
+        for idx in max(0, searchStart)..<lines.count {
+            if let candidate = lines[idx].timeMs, candidate > currentMs {
+                nextLineMs = candidate
+                break
+            }
+        }
+
+        guard let targetMs = nextLineMs else { return }
+        let speed = max(0.5, min(2.0, Double(playback.dspSettings.speed)))
+        let delaySec = max(0.016, (Double(targetMs - currentMs) / 1000.0) / speed)
+
+        nextLineTimer = Timer.scheduledTimer(withTimeInterval: delaySec, repeats: false) { _ in
+            Task { @MainActor in
+                rescheduleOneShotTimer(animated: true)
+            }
+        }
+    }
+
+    @MainActor
+    @discardableResult
+    private func syncActiveLine(animated: Bool) -> Int {
+        let currentMs = max(0, Int((playback.precisePositionSeconds * 1000.0).rounded()))
         let next = Self.findActiveLyricIndex(lines: lines, currentMs: currentMs)
-        guard next != activeLineIndex else { return }
-        if animated {
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+        if next != activeLineIndex {
+            if animated {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                    activeLineIndex = next
+                }
+            } else {
                 activeLineIndex = next
             }
-        } else {
-            activeLineIndex = next
         }
+        return currentMs
     }
 
     private static func findActiveLyricIndex(lines: [LyricLine], currentMs: Int) -> Int? {

@@ -107,7 +107,8 @@ fun RootScreen(
     library: LibraryManager,
     playback: PlaybackController,
     lyricsManager: LyricsManager,
-    uiPreferences: UiPreferencesManager
+    uiPreferences: UiPreferencesManager,
+    onHighFreqProgressChange: (Boolean) -> Unit = {}
 ) {
     val s = LocalStrings.current
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
@@ -127,7 +128,12 @@ fun RootScreen(
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
     val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
     val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
+    val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
     val importBannerMessage by library.importBannerMessage.collectAsState()
+
+    LaunchedEffect(isPlayerOpen, lrcEditorTrack) {
+        onHighFreqProgressChange(isPlayerOpen || lrcEditorTrack != null)
+    }
 
     LaunchedEffect(currentTrack?.id) {
         lyricsManager.loadLyrics(currentTrack)
@@ -408,6 +414,7 @@ fun RootScreen(
                 hasOpenModal = isDspOpen || isSettingsOpen || lrcEditorTrack != null,
                 keepScreenOnPlayer = keepScreenOnPlayer,
                 keepScreenOnLyrics = keepScreenOnLyrics,
+                powerSavingMode = powerSavingMode,
                 onDismiss = { isPlayerOpen = false },
                 onOpenDSP = { isDspOpen = true },
                 onOpenLrcEditor = { lrcEditorTrack = it },

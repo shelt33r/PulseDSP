@@ -8,6 +8,17 @@ final class LyricsManager: ObservableObject {
 
     private var notFoundTrackIDs: Set<String> = []
     private var activeTask: Task<Void, Never>?
+    private var isForeground: Bool = true
+    private var deferredNetworkTrack: Track? = nil
+
+    func setForeground(_ foreground: Bool) {
+        isForeground = foreground
+        guard foreground,
+              let pending = deferredNetworkTrack,
+              pending.id == currentTrackID else { return }
+        deferredNetworkTrack = nil
+        loadLyrics(for: pending, forceNetworkRetry: false)
+    }
 
     private nonisolated static var lyricsCacheDir: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -31,13 +42,24 @@ final class LyricsManager: ObservableObject {
         }
 
         currentTrackID = track.id
-        let skipNetwork = !forceNetworkRetry && notFoundTrackIDs.contains(track.id)
+        if deferredNetworkTrack?.id != track.id {
+            deferredNetworkTrack = nil
+        }
+        let allowNetwork = isForeground || forceNetworkRetry
+        let skipNetwork = !allowNetwork || (!forceNetworkRetry && notFoundTrackIDs.contains(track.id))
 
         activeTask = Task {
             let resolved = await Self.resolveLyrics(for: track, skipNetwork: skipNetwork)
             guard !Task.isCancelled, self.currentTrackID == track.id else { return }
             if case .notFound = resolved {
-                self.notFoundTrackIDs.insert(track.id)
+                if allowNetwork {
+                    self.notFoundTrackIDs.insert(track.id)
+                    self.deferredNetworkTrack = nil
+                } else {
+                    self.deferredNetworkTrack = track
+                }
+            } else {
+                self.deferredNetworkTrack = nil
             }
             self.state = resolved
         }

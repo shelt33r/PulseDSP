@@ -1,14 +1,35 @@
 import SwiftUI
 
+enum LibraryRoute: Hashable {
+    case onThisDevice
+    case favorites
+    case folders
+    case folderDetail(FolderGroup)
+}
+
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
 
+    @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+
+    @Binding var navigationPath: [LibraryRoute]
     let onOpenFolderPicker: () -> Void
+    let onOpenImportFiles: () -> Void
+    let onOpenSettings: () -> Void
     let onOpenLrcEditor: (Track) -> Void
     let onOpenDSP: () -> Void
 
     @State private var searchQuery: String = ""
+
+    private var strings: PulseStrings {
+        PulseStrings(languageCode)
+    }
+
+    private var language: AppLanguage {
+        AppLanguage.from(code: languageCode)
+    }
 
     private var trimmedQuery: String {
         searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,134 +46,182 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Медиатека")
-                        .font(.system(size: 32, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.top, 8)
+        NavigationStack(path: $navigationPath) {
+            ZStack {
+                PulseTheme.background(oled: oledModeEnabled)
+                    .ignoresSafeArea()
 
-                    // Embedded Search Bar
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundColor(PulseTheme.secondaryText)
-                        TextField("Поиск по трекам, артистам, альбомам", text: $searchQuery)
-                            .foregroundColor(.white)
-                            .autocorrectionDisabled()
-                        if !searchQuery.isEmpty {
-                            Button {
-                                searchQuery = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
+                VStack(spacing: 0) {
+                    PulseMainTopBar(
+                        title: strings.tabLibrary,
+                        strings: strings,
+                        onRescan: { library.rescan() },
+                        onOpenFolderPicker: onOpenFolderPicker,
+                        onOpenImportFiles: onOpenImportFiles,
+                        onOpenSettings: onOpenSettings
+                    )
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            // Embedded Search Bar
+                            HStack(spacing: 10) {
+                                Image(systemName: "magnifyingglass")
                                     .foregroundColor(PulseTheme.secondaryText)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(PulseTheme.cardSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                    if trimmedQuery.isEmpty {
-                        VStack(spacing: 0) {
-                            NavigationLink {
-                                OnThisDeviceView(
-                                    title: "На этом устройстве",
-                                    tracks: library.tracks,
-                                    showSortPicker: true,
-                                    onOpenLrcEditor: onOpenLrcEditor,
-                                    onOpenDSP: onOpenDSP
-                                )
-                            } label: {
-                                LibraryCategoryRow(
-                                    icon: "iphone",
-                                    title: "На этом устройстве",
-                                    countText: "\(library.tracks.count)"
-                                )
-                            }
-
-                            Divider().background(Color.white.opacity(0.08)).padding(.leading, 48)
-
-                            NavigationLink {
-                                OnThisDeviceView(
-                                    title: "Избранное",
-                                    tracks: library.favoriteTracks,
-                                    showSortPicker: false,
-                                    onOpenLrcEditor: onOpenLrcEditor,
-                                    onOpenDSP: onOpenDSP
-                                )
-                            } label: {
-                                LibraryCategoryRow(
-                                    icon: "heart.fill",
-                                    title: "Избранное",
-                                    countText: "\(library.favoriteTracks.count)"
-                                )
-                            }
-
-                            Divider().background(Color.white.opacity(0.08)).padding(.leading, 48)
-
-                            Button {
-                                onOpenFolderPicker()
-                            } label: {
-                                LibraryCategoryRow(
-                                    icon: "folder.badge.plus",
-                                    title: "Импортировать папку в PulseDSP",
-                                    countText: nil
-                                )
-                            }
-                        }
-                        .background(PulseTheme.cardSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-
-                    if !displayedTracks.isEmpty {
-                        HStack {
-                            Text(trimmedQuery.isEmpty ? "Треки" : "Найдено: \(displayedTracks.count)")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundColor(.white)
-                            Spacer()
-                            Menu {
-                                ForEach(TrackSortOrder.allCases) { order in
+                                TextField(strings.searchPlaceholder, text: $searchQuery)
+                                    .foregroundColor(.white)
+                                    .autocorrectionDisabled()
+                                if !searchQuery.isEmpty {
                                     Button {
-                                        library.sortOrder = order
+                                        searchQuery = ""
                                     } label: {
-                                        HStack {
-                                            Text(order.displayTitle)
-                                            if library.sortOrder == order {
-                                                Image(systemName: "checkmark")
-                                            }
-                                        }
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundColor(PulseTheme.secondaryText)
                                     }
                                 }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.up.arrow.down")
-                                    Text(library.sortOrder.displayTitle)
-                                }
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(PulseTheme.accent)
                             }
-                        }
-                        .padding(.top, 4)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .pulseCardStyle(oled: oledModeEnabled, cornerRadius: 12)
 
-                        LazyVStack(spacing: 0) {
-                            ForEach(displayedTracks) { track in
-                                TrackRowView(
-                                    track: track,
-                                    onTap: { playback.playTrack(track, in: displayedTracks) },
-                                    onEditLyrics: { onOpenLrcEditor(track) },
-                                    onOpenDSP: onOpenDSP
+                            if library.isScanning {
+                                ScanProgressCardView(
+                                    title: strings.scanningProgress,
+                                    subtitle: library.scanProgress?.currentFileName,
+                                    processedCount: library.scanProgress?.processedCount ?? 0,
+                                    totalCount: library.scanProgress?.totalCount ?? 0
                                 )
-                                Divider().background(Color.white.opacity(0.07)).padding(.leading, 62)
+                            }
+
+                            if trimmedQuery.isEmpty {
+                                let folders = library.folderGroups(strings: strings)
+                                VStack(spacing: 0) {
+                                    NavigationLink(value: LibraryRoute.onThisDevice) {
+                                        LibraryCategoryRow(
+                                            icon: "iphone",
+                                            title: strings.onThisDevice,
+                                            countText: "\(library.tracks.count)"
+                                        )
+                                    }
+
+                                    Divider().background(PulseTheme.dividerColor).padding(.leading, 52)
+
+                                    NavigationLink(value: LibraryRoute.favorites) {
+                                        LibraryCategoryRow(
+                                            icon: "heart.fill",
+                                            title: strings.favorites,
+                                            countText: "\(library.favoriteTracks.count)"
+                                        )
+                                    }
+
+                                    Divider().background(PulseTheme.dividerColor).padding(.leading, 52)
+
+                                    NavigationLink(value: LibraryRoute.folders) {
+                                        LibraryCategoryRow(
+                                            icon: "folder.fill",
+                                            title: strings.folders,
+                                            countText: "\(folders.count)"
+                                        )
+                                    }
+
+                                    Divider().background(PulseTheme.dividerColor).padding(.leading, 52)
+
+                                    Button(action: onOpenFolderPicker) {
+                                        LibraryCategoryRow(
+                                            icon: "folder.badge.plus",
+                                            title: strings.pickFolder,
+                                            countText: nil
+                                        )
+                                    }
+                                }
+                                .pulseCardStyle(oled: oledModeEnabled, cornerRadius: 14)
+                            }
+
+                            if !displayedTracks.isEmpty {
+                                HStack {
+                                    Text(trimmedQuery.isEmpty ? strings.tracksSection : strings.foundCount(displayedTracks.count))
+                                        .font(.system(size: 20, weight: .bold))
+                                        .foregroundColor(.white)
+                                    Spacer()
+                                    Menu {
+                                        ForEach(TrackSortOrder.allCases) { order in
+                                            Button {
+                                                library.sortOrder = order
+                                            } label: {
+                                                HStack {
+                                                    Text(order.localizedTitle(language))
+                                                    if library.sortOrder == order {
+                                                        Image(systemName: "checkmark")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "arrow.up.arrow.down")
+                                            Text(library.sortOrder.localizedTitle(language))
+                                        }
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundColor(PulseTheme.accent)
+                                    }
+                                }
+                                .padding(.top, 4)
+
+                                LazyVStack(spacing: 0) {
+                                    ForEach(displayedTracks) { track in
+                                        TrackRowView(
+                                            track: track,
+                                            onTap: { playback.playTrack(track, in: displayedTracks) },
+                                            onEditLyrics: { onOpenLrcEditor(track) },
+                                            onOpenDSP: onOpenDSP
+                                        )
+                                        Divider().background(PulseTheme.dividerColor).padding(.leading, 62)
+                                    }
+                                }
                             }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 14)
+                        .padding(.bottom, playback.currentTrack != nil ? 154 : 95)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, playback.currentTrack != nil ? 150 : 95)
             }
-            .background(PulseTheme.background.ignoresSafeArea())
+            .navigationDestination(for: LibraryRoute.self) { route in
+                switch route {
+                case .onThisDevice:
+                    OnThisDeviceView(
+                        title: strings.onThisDevice,
+                        tracks: library.tracks,
+                        showSortPicker: true,
+                        onOpenLrcEditor: onOpenLrcEditor,
+                        onOpenDSP: onOpenDSP
+                    )
+                case .favorites:
+                    OnThisDeviceView(
+                        title: strings.favorites,
+                        tracks: library.favoriteTracks,
+                        showSortPicker: false,
+                        onOpenLrcEditor: onOpenLrcEditor,
+                        onOpenDSP: onOpenDSP
+                    )
+                case .folders:
+                    LibraryFoldersView(
+                        onOpenFolderPicker: onOpenFolderPicker,
+                        onSelectFolder: { group in
+                            navigationPath.append(.folderDetail(group))
+                        }
+                    )
+                case .folderDetail(let group):
+                    let liveTracks = library.folderGroups(strings: strings)
+                        .first(where: { $0.id == group.id })?.tracks ?? group.tracks
+                    OnThisDeviceView(
+                        title: group.displayName,
+                        tracks: liveTracks,
+                        showSortPicker: true,
+                        onOpenLrcEditor: onOpenLrcEditor,
+                        onOpenDSP: onOpenDSP
+                    )
+                }
+            }
             .toolbar(.hidden, for: .navigationBar)
         }
     }
@@ -166,12 +235,12 @@ private struct LibraryCategoryRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundColor(PulseTheme.accent)
-                .frame(width: 26)
+                .frame(width: 24)
 
             Text(title)
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 17, weight: .bold))
                 .foregroundColor(.white)
 
             Spacer()
@@ -188,5 +257,6 @@ private struct LibraryCategoryRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 14)
+        .contentShape(Rectangle())
     }
 }

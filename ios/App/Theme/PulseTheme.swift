@@ -1,24 +1,69 @@
 import SwiftUI
+import UIKit
 
 enum PulseTheme {
-    static let accent = Color(red: 233.0 / 255.0, green: 30.0 / 255.0, blue: 90.0 / 255.0)
-    static let pulseAccent = Color(red: 1.0, green: 45.0 / 255.0, blue: 85.0 / 255.0) // #FF2D55
-    static let background = Color(red: 13.0 / 255.0, green: 13.0 / 255.0, blue: 15.0 / 255.0)
-    static let cardSurface = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 32.0 / 255.0)
-    static let elevatedSurface = Color(red: 36.0 / 255.0, green: 36.0 / 255.0, blue: 41.0 / 255.0)
+    // Source of truth: android/app/src/main/java/dev/shelt33r/pulsedsp/ui/theme/PulseTheme.kt
+    static let accent = Color(red: 233.0 / 255.0, green: 30.0 / 255.0, blue: 90.0 / 255.0) // #E91E5A
+    static let pulseAccent = Color(red: 1.0, green: 45.0 / 255.0, blue: 85.0 / 255.0)     // #FF2D55
+    static let background = Color(red: 13.0 / 255.0, green: 13.0 / 255.0, blue: 15.0 / 255.0) // #0D0D0F
+    static let sheetBackground = Color(red: 18.0 / 255.0, green: 18.0 / 255.0, blue: 20.0 / 255.0) // #121214
+    static let playerBackground = Color(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 20.0 / 255.0) // #101014
+    static let cardSurface = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 32.0 / 255.0) // #1C1C20
+    static let settingsCardSurface = Color(red: 30.0 / 255.0, green: 30.0 / 255.0, blue: 34.0 / 255.0) // #1E1E22
+    static let elevatedSurface = Color(red: 36.0 / 255.0, green: 36.0 / 255.0, blue: 41.0 / 255.0) // #242429
     static let pillBackground = Color.white.opacity(0.12)
     static let secondaryText = Color.white.opacity(0.65)
     static let tertiaryText = Color.white.opacity(0.45)
+    static let dividerColor = Color.white.opacity(0.08)
+    static let oledBorderColor = Color.white.opacity(0.08)
 
-    // Typography (SF Pro)
-    static let listTitleFont = Font.system(size: 17, weight: .semibold)
+    static func background(oled: Bool) -> Color {
+        oled ? .black : background
+    }
+
+    static func sheetBackground(oled: Bool) -> Color {
+        oled ? .black : sheetBackground
+    }
+
+    static func playerBackground(oled: Bool) -> Color {
+        oled ? .black : playerBackground
+    }
+
+    static func cardSurface(oled: Bool) -> Color {
+        oled ? .black : cardSurface
+    }
+
+    static func settingsCardSurface(oled: Bool) -> Color {
+        oled ? .black : settingsCardSurface
+    }
+
+    static func elevatedSurface(oled: Bool) -> Color {
+        oled ? sheetBackground : elevatedSurface
+    }
+
+    // Typography (native SF Pro .default with clear weight hierarchy)
+    static let listTitleFont = Font.system(size: 17, weight: .bold)
     static let listSubtitleFont = Font.system(size: 14, weight: .regular)
     static let playerTitleFont = Font.system(size: 22, weight: .bold)
     static let playerSubtitleFont = Font.system(size: 16, weight: .regular)
     static let techMonoFont = Font.system(size: 12, weight: .medium).monospacedDigit()
 }
 
-/// Custom DSP rotary knob icon matching the bottom-bar icon in the player screenshots.
+extension View {
+    @ViewBuilder
+    func pulseCardStyle(oled: Bool, cornerRadius: CGFloat = 16, surface: Color? = nil) -> some View {
+        let fill = surface ?? PulseTheme.cardSurface(oled: oled)
+        self
+            .background(fill)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(oled ? PulseTheme.oledBorderColor : .clear, lineWidth: 0.5)
+            )
+    }
+}
+
+/// Custom DSP rotary knob icon matching Android DSPKnobIcon.
 struct DSPKnobIcon: View {
     var size: CGFloat = 22
     var color: Color = .white
@@ -31,17 +76,14 @@ struct DSPKnobIcon: View {
             let cy = h * 0.56
             let r = min(w, h) * 0.25
 
-            // Center knob circle
             let circleRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
             context.stroke(Path(ellipseIn: circleRect), with: .color(color), lineWidth: 1.7)
 
-            // Pointer line inside knob
             var ptr = Path()
             ptr.move(to: CGPoint(x: cx, y: cy))
             ptr.addLine(to: CGPoint(x: cx, y: cy - r * 0.78))
             context.stroke(ptr, with: .color(color), style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
 
-            // 5 radial tick dots around upper arc
             let angles: [Double] = [-145, -112, -90, -68, -35]
             let tickRadius = min(w, h) * 0.42
             for deg in angles {
@@ -95,6 +137,66 @@ struct PulseDSPLogoIcon: View {
     }
 }
 
+/// Pinned main top bar matching Android PulseMainTopBar (CommonComponents.kt).
+struct PulseMainTopBar: View {
+    let title: String
+    let strings: PulseStrings
+    let onRescan: () -> Void
+    let onOpenFolderPicker: () -> Void
+    let onOpenImportFiles: () -> Void
+    let onOpenSettings: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                PulseDSPLogoIcon(size: 32)
+
+                Text(title)
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(action: onRescan) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(PulseTheme.accent)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+
+                Menu {
+                    Button(action: onOpenFolderPicker) {
+                        Label(strings.pickFolder, systemImage: "folder.badge.plus")
+                    }
+                    Button(action: onOpenImportFiles) {
+                        Label(strings.importFile, systemImage: "plus.circle")
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundColor(PulseTheme.accent)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+
+                Button(action: onOpenSettings) {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(PulseTheme.accent)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+
+            Divider()
+                .background(PulseTheme.dividerColor)
+        }
+    }
+}
+
 struct ArtworkImageView: View {
     @EnvironmentObject private var library: LibraryManager
     let track: Track?
@@ -102,8 +204,11 @@ struct ArtworkImageView: View {
     var size: CGFloat? = nil
 
     var body: some View {
+        let img: UIImage? = (size ?? 80) <= 64
+            ? library.thumbnailImage(for: track)
+            : library.artworkImage(for: track)
         Group {
-            if let uiImage = library.artworkImage(for: track) {
+            if let uiImage = img {
                 Image(uiImage: uiImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -127,49 +232,139 @@ struct ArtworkImageView: View {
 
 struct StaticBlurredBackdropView: View {
     @EnvironmentObject private var library: LibraryManager
+    @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
+    @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
+
     let track: Track?
+    var forceBlurEnabled: Bool? = nil
+    var onAccentColor: ((Color) -> Void)? = nil
+
     @State private var backdropImage: UIImage?
+    @State private var loadedKey: String = ""
+
+    private var effectiveBlurEnabled: Bool {
+        forceBlurEnabled ?? (playerBlurEnabled && !powerSavingModeEnabled)
+    }
 
     var body: some View {
         ZStack {
-            Color(red: 16/255, green: 16/255, blue: 20/255)
-            if let img = backdropImage {
+            PulseTheme.playerBackground(oled: oledModeEnabled)
+
+            if effectiveBlurEnabled, let img = backdropImage {
                 Image(uiImage: img)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .ignoresSafeArea()
             }
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.28),
-                    Color.black.opacity(0.45),
-                    Color.black.opacity(0.72)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+
+            if effectiveBlurEnabled {
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(oledModeEnabled ? 0.38 : 0.28),
+                        Color.black.opacity(oledModeEnabled ? 0.56 : 0.45),
+                        Color.black.opacity(oledModeEnabled ? 0.88 : 0.76)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            }
         }
         .ignoresSafeArea()
         .onAppear { loadBackdrop() }
         .onChange(of: track?.id) { _ in loadBackdrop() }
+        .onChange(of: effectiveBlurEnabled) { _ in loadBackdrop() }
+        .onChange(of: powerSavingModeEnabled) { _ in loadBackdrop() }
     }
 
     private func loadBackdrop() {
         guard let track = track else {
             backdropImage = nil
+            loadedKey = ""
+            onAccentColor?(PulseTheme.accent)
             return
         }
-        let art = library.artworkImage(for: track)
-        ArtworkBackdropCache.shared.backdrop(for: track.artworkFileName ?? track.id, sourceImage: art) { img in
-            self.backdropImage = img
+        guard effectiveBlurEnabled else {
+            // Do not create or retain a blurred backdrop texture when playerBlurEnabled is off.
+            backdropImage = nil
+            loadedKey = ""
+            onAccentColor?(PulseTheme.accent)
+            return
         }
+        let key = track.artworkFileName ?? track.id
+        if key == loadedKey, backdropImage != nil { return }
+        loadedKey = key
+        let art = library.artworkImage(for: track)
+        ArtworkBackdropCache.shared.backdrop(for: key, sourceImage: art) { result in
+            guard self.loadedKey == key, self.effectiveBlurEnabled else { return }
+            self.backdropImage = result?.image
+            self.onAccentColor?(result?.accentColor ?? PulseTheme.accent)
+        }
+    }
+}
+
+struct ScanProgressCardView: View {
+    let title: String
+    let subtitle: String?
+    let processedCount: Int
+    let totalCount: Int
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .tint(PulseTheme.pulseAccent)
+                    .scaleEffect(0.85)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .bold).monospacedDigit())
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    if let subtitle = subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundColor(PulseTheme.secondaryText)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            if totalCount > 0 {
+                GeometryReader { geo in
+                    let pct = min(1.0, max(0.0, Double(processedCount) / Double(totalCount)))
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(Color.white.opacity(0.10))
+                        Rectangle()
+                            .fill(PulseTheme.pulseAccent)
+                            .frame(width: geo.size.width * pct)
+                    }
+                }
+                .frame(height: 3)
+            } else {
+                ProgressView()
+                    .progressViewStyle(.linear)
+                    .tint(PulseTheme.pulseAccent)
+                    .frame(height: 3)
+            }
+        }
+        .background(PulseTheme.cardSurface.opacity(0.94))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.white.opacity(0.10), lineWidth: 0.5)
+        )
     }
 }
 
 struct TrackRowView: View {
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
 
     let track: Track
     let onTap: () -> Void
@@ -178,6 +373,10 @@ struct TrackRowView: View {
 
     private var isActive: Bool {
         playback.currentTrack?.id == track.id
+    }
+
+    private var strings: PulseStrings {
+        PulseStrings(languageCode)
     }
 
     var body: some View {
@@ -214,14 +413,14 @@ struct TrackRowView: View {
                 Button {
                     onTap()
                 } label: {
-                    Label("Воспроизвести", systemImage: "play.fill")
+                    Label(strings.play, systemImage: "play.fill")
                 }
 
                 Button {
                     library.toggleFavorite(track)
                 } label: {
                     Label(
-                        library.isFavorite(track) ? "Убрать из избранного" : "В избранное",
+                        library.isFavorite(track) ? strings.removeFromFavorites : strings.addToFavorites,
                         systemImage: library.isFavorite(track) ? "heart.slash" : "heart"
                     )
                 }
@@ -230,7 +429,7 @@ struct TrackRowView: View {
                     Button {
                         onEditLyrics()
                     } label: {
-                        Label("Редактор .lrc", systemImage: "quote.bubble")
+                        Label(strings.lrcEditor, systemImage: "quote.bubble")
                     }
                 }
 
@@ -238,18 +437,18 @@ struct TrackRowView: View {
                     Button {
                         onOpenDSP()
                     } label: {
-                        Label("Настройки DSP", systemImage: "slider.horizontal.3")
+                        Label(strings.dspSettings, systemImage: "slider.horizontal.3")
                     }
                 }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundColor(.white.opacity(0.7))
-                    .frame(width: 30, height: 30)
+                    .frame(width: 34, height: 34)
                     .contentShape(Rectangle())
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
         .contentShape(Rectangle())
         .onTapGesture {
             onTap()

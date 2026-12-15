@@ -87,7 +87,11 @@ targets:
           - Info.plist
           - PulseDSP.entitlements
           - IncomingImportHandler.swift
+          - Theme/PulseSettings.swift
+          - Views/LibraryFoldersView.swift
       - path: App/IncomingImportHandler.swift
+      - path: App/Theme/PulseSettings.swift
+      - path: App/Views/LibraryFoldersView.swift
       - path: PlatformAudio
         excludes:
           - AUv3LifecycleGuard.h

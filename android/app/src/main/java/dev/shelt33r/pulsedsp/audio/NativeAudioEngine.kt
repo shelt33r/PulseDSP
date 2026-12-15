@@ -103,6 +103,11 @@ class NativeAudioEngine(
         if (handle != 0L) nativeSetBackgroundMode(handle, isBackground)
     }
 
+    fun setPowerSavingMode(enabled: Boolean) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetPowerSavingMode(handle, enabled)
+    }
+
     fun setAudioBackend(useOpenSLES: Boolean) {
         val handle = nativeHandle
         if (handle != 0L) nativeSetAudioBackend(handle, useOpenSLES)
@@ -201,6 +206,7 @@ class NativeAudioEngine(
     private external fun nativeGetActiveAudioApi(handle: Long): Int
 
     private external fun nativeSetBackgroundMode(handle: Long, isBackground: Boolean)
+    private external fun nativeSetPowerSavingMode(handle: Long, enabled: Boolean)
     private external fun nativeSetAudioBackend(handle: Long, useOpenSLES: Boolean)
     private external fun nativeOnAudioOutputRouteChanged(handle: Long)
 

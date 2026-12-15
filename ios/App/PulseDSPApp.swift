@@ -36,6 +36,7 @@ struct PulseDSPApp: App {
     init() {
         let lib = LibraryManager()
         let pb = PlaybackController(library: lib)
+        pb.setPowerSavingMode(UserDefaults.standard.bool(forKey: PulseSettingsKeys.powerSavingModeEnabled))
         let lyr = LyricsManager()
         pb.onTrackChangedForLyrics = { [weak lyr] track in
             lyr?.loadLyrics(for: track)
@@ -56,10 +57,13 @@ struct PulseDSPApp: App {
                     switch newPhase {
                     case .active:
                         playback.handleScenePhaseChange(isActive: true)
-                        library.rescan()
-                    case .background:
+                        lyricsManager.setForeground(true)
+                        library.rescanIfNeeded()
+                    case .inactive, .background:
                         playback.handleScenePhaseChange(isActive: false)
-                    default:
+                        lyricsManager.setForeground(false)
+                        UIApplication.shared.isIdleTimerDisabled = false
+                    @unknown default:
                         break
                     }
                 }

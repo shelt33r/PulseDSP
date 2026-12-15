@@ -272,6 +272,13 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetBackgroundMode(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetPowerSavingMode(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean enabled) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setPowerSavingMode(enabled == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetAudioBackend(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean useOpenSLES) {
     auto* wrapper = fromHandle(handle);

@@ -93,6 +93,7 @@ private:
     std::atomic<float> compReleaseMs_{85.0f};
     std::atomic<float> compMix_{0.85f};
     std::atomic<float> compressorOutputGainDb_{0.0f};
+    std::atomic<float> compressorOutputGainLin_{1.0f};
 
     std::atomic<bool> eqBypass_{false};
     std::array<std::atomic<float>, BiquadEQ::kNumBands> eqBandGains_{};

@@ -14,12 +14,17 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.session.MediaController
@@ -69,14 +74,31 @@ class MainActivity : ComponentActivity() {
             PulseDSPTheme(fontOption = fontOption, language = language) {
                 val lifecycleOwner = LocalLifecycleOwner.current
                 val isPlaying by app.playbackController.isPlaying.collectAsState()
+                var highFreqProgress by remember { mutableStateOf(false) }
+
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_START -> app.lyricsManager.setForeground(true)
+                            Lifecycle.Event.ON_STOP -> app.lyricsManager.setForeground(false)
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
+                }
 
                 // Energy-efficient UI progress polling: strictly stops when Activity is below STARTED or paused.
-                LaunchedEffect(lifecycleOwner, isPlaying) {
+                // Uses 250 ms only when FullPlayer/LrcEditor is open, and 1000 ms for MiniPlayer bar.
+                LaunchedEffect(lifecycleOwner, isPlaying, highFreqProgress) {
                     if (!isPlaying) return@LaunchedEffect
+                    val intervalMs = if (highFreqProgress) 250L else 1000L
                     lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                         while (true) {
                             app.playbackController.samplePositionNow()
-                            delay(250L)
+                            delay(intervalMs)
                         }
                     }
                 }
@@ -85,7 +107,8 @@ class MainActivity : ComponentActivity() {
                     library = app.libraryManager,
                     playback = app.playbackController,
                     lyricsManager = app.lyricsManager,
-                    uiPreferences = app.uiPreferences
+                    uiPreferences = app.uiPreferences,
+                    onHighFreqProgressChange = { highFreqProgress = it }
                 )
             }
         }

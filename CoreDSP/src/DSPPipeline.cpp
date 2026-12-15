@@ -27,7 +27,7 @@ void DSPPipeline::resetDSPState() noexcept {
     compressor_.reset();
     eq_.reset();
     limiter_.reset();
-    smoothedOutputGainLin_ = std::pow(10.0f, compressorOutputGainDb_.load(std::memory_order_relaxed) * 0.05f);
+    smoothedOutputGainLin_ = compressorOutputGainLin_.load(std::memory_order_relaxed);
     fadeInSamplesRemaining_ = 64;
     compParamsDirty_.store(true, std::memory_order_release);
     eqDirty_.store(true, std::memory_order_release);
@@ -63,7 +63,9 @@ void DSPPipeline::setCompressorParams(float thresholdDb, float ratio, float atta
 }
 
 void DSPPipeline::setCompressorOutputGainDb(float gainDb) noexcept {
-    compressorOutputGainDb_.store(std::clamp(gainDb, -18.0f, 12.0f), std::memory_order_relaxed);
+    const float clamped = std::clamp(gainDb, -18.0f, 12.0f);
+    compressorOutputGainDb_.store(clamped, std::memory_order_relaxed);
+    compressorOutputGainLin_.store(std::pow(10.0f, clamped * 0.05f), std::memory_order_relaxed);
 }
 
 void DSPPipeline::setEQBypass(bool bypass) noexcept {
@@ -144,8 +146,7 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
 
     // Apply compressor Output Level only when compressor is active (not bypassed).
     if (!compressorBypass_.load(std::memory_order_relaxed)) {
-        const float targetDb = compressorOutputGainDb_.load(std::memory_order_relaxed);
-        const float targetLin = std::pow(10.0f, targetDb * 0.05f);
+        const float targetLin = compressorOutputGainLin_.load(std::memory_order_relaxed);
         if (std::fabs(targetLin - smoothedOutputGainLin_) > 1e-4f || std::fabs(targetLin - 1.0f) > 1e-4f) {
             constexpr float kSmooth = 0.005f;
             for (size_t i = 0; i < frames; ++i) {

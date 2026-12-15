@@ -103,6 +103,7 @@ fun SettingsSheet(
     val language by uiPreferences.language.collectAsState()
     val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
     val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
+    val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
     val s = LocalStrings.current
 
@@ -349,13 +350,16 @@ fun SettingsSheet(
                 }
             }
 
-            // 2. Display / Keep Screen On
-            val displaySummary = when {
-                keepScreenOnPlayer && keepScreenOnLyrics -> if (s.isEnglish) "Player & Lyrics" else "Плеер и Текст"
-                keepScreenOnPlayer -> if (s.isEnglish) "Fullscreen Player" else "Плеер"
-                keepScreenOnLyrics -> if (s.isEnglish) "Lyrics" else "Текст песни"
-                else -> if (s.isEnglish) "Off" else "Выкл."
-            }
+            // 2. Display & Power (Power Saving Mode + Keep Screen On)
+            val displaySummary = buildList {
+                if (powerSavingMode) add(if (s.isEnglish) "Power Save" else "Эконом.")
+                when {
+                    keepScreenOnPlayer && keepScreenOnLyrics -> add(if (s.isEnglish) "Player & Lyrics" else "Плеер и Текст")
+                    keepScreenOnPlayer -> add(if (s.isEnglish) "Player" else "Плеер")
+                    keepScreenOnLyrics -> add(if (s.isEnglish) "Lyrics" else "Текст песни")
+                }
+            }.joinToString(" · ").ifEmpty { if (s.isEnglish) "Off" else "Выкл." }
+
             ExpandableSettingsSection(
                 icon = Icons.Rounded.ScreenLockPortrait,
                 title = s.settingsDisplay,
@@ -363,6 +367,16 @@ fun SettingsSheet(
                 expanded = displayExpanded,
                 onToggle = { displayExpanded = !displayExpanded }
             ) {
+                KeepScreenOnRow(
+                    title = s.powerSavingMode,
+                    subtitle = s.powerSavingModeSub,
+                    checked = powerSavingMode,
+                    onCheckedChange = {
+                        uiPreferences.setPowerSavingMode(it)
+                        playback.setPowerSavingMode(it)
+                    }
+                )
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
                 KeepScreenOnRow(
                     title = s.keepScreenOnPlayer,
                     subtitle = s.keepScreenOnPlayerSub,

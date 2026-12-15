@@ -6,11 +6,11 @@ enum AppTab: Int, CaseIterable, Sendable {
     case library = 1
     case settings = 2
 
-    var title: String {
+    func localizedTitle(_ strings: PulseStrings) -> String {
         switch self {
-        case .home:     return "Главная"
-        case .library:  return "Медиатека"
-        case .settings: return "Настройки"
+        case .home:     return strings.tabHome
+        case .library:  return strings.tabLibrary
+        case .settings: return strings.tabSettings
         }
     }
 
@@ -29,7 +29,12 @@ struct RootView: View {
     @EnvironmentObject private var lyricsManager: LyricsManager
     @StateObject private var incomingImporter = IncomingImportHandler()
 
+    @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+
     @State private var selectedTab: AppTab = .home
+    @State private var libraryNavigationPath: [LibraryRoute] = []
     @State private var isPlayerPresented: Bool = false
     @State private var isSettingsPresented: Bool = false
     @State private var isDSPPresented: Bool = false
@@ -37,9 +42,13 @@ struct RootView: View {
     @State private var isFolderImporterPresented: Bool = false
     @State private var lrcEditorTrack: Track? = nil
 
+    private var strings: PulseStrings {
+        PulseStrings(languageCode)
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
-            PulseTheme.background.ignoresSafeArea()
+            PulseTheme.background(oled: oledModeEnabled).ignoresSafeArea()
 
             Group {
                 switch selectedTab {
@@ -48,13 +57,19 @@ struct RootView: View {
                         onOpenSettings: { isSettingsPresented = true },
                         onOpenImport: { isImporterPresented = true },
                         onOpenFolderPicker: { isFolderImporterPresented = true },
-                        onOpenOnThisDevice: { selectedTab = .library },
+                        onOpenOnThisDevice: {
+                            selectedTab = .library
+                            libraryNavigationPath = [.onThisDevice]
+                        },
                         onOpenLrcEditor: { track in lrcEditorTrack = track },
                         onOpenDSP: { isDSPPresented = true }
                     )
                 case .library:
                     LibraryView(
+                        navigationPath: $libraryNavigationPath,
                         onOpenFolderPicker: { isFolderImporterPresented = true },
+                        onOpenImportFiles: { isImporterPresented = true },
+                        onOpenSettings: { isSettingsPresented = true },
                         onOpenLrcEditor: { track in lrcEditorTrack = track },
                         onOpenDSP: { isDSPPresented = true }
                     )
@@ -68,16 +83,18 @@ struct RootView: View {
                         ProgressView()
                             .tint(.white)
                             .scaleEffect(0.85)
-                        Text("Копирование в папку PulseDSP...")
+                        Text(strings.importingProgress)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.white)
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.ultraThinMaterial)
-                    .background(Color.black.opacity(0.65))
+                    .padding(.vertical, 9)
+                    .background(Color.black.opacity(0.88))
                     .clipShape(Capsule())
-                    .padding(.top, 8)
+                    .overlay(
+                        Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.5)
+                    )
+                    .padding(.top, 10)
                     Spacer()
                 }
                 .allowsHitTesting(false)
@@ -86,43 +103,55 @@ struct RootView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundColor(PulseTheme.accent)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                         Text(banner)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.white)
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.ultraThinMaterial)
-                    .background(Color.black.opacity(0.75))
+                    .padding(.vertical, 9)
+                    .background(Color.black.opacity(0.88))
                     .clipShape(Capsule())
-                    .padding(.top, 8)
+                    .overlay(
+                        Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.5)
+                    )
+                    .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
+                    .padding(.top, 10)
                     Spacer()
                 }
                 .allowsHitTesting(false)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            // Floating MiniPlayer + Capsule Tab Bar
+            // Floating MiniPlayer + Capsule Tab Bar (matched to Android RootScreen.kt)
             VStack(spacing: 10) {
                 if let track = playback.currentTrack {
-                    MiniPlayerView(track: track) {
-                        isPlayerPresented = true
-                    }
+                    MiniPlayerView(
+                        track: track,
+                        oledModeEnabled: oledModeEnabled,
+                        onTap: { isPlayerPresented = true }
+                    )
                     .padding(.horizontal, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
                 CapsuleTabBar(
                     activeTab: isSettingsPresented ? .settings : selectedTab,
+                    oledModeEnabled: oledModeEnabled,
+                    strings: strings,
                     onSelectTab: { tab in
                         if tab == .settings {
                             isSettingsPresented = true
-                        } else {
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                selectedTab = tab
-                            }
+                            return
+                        }
+                        if tab == .library && selectedTab == .library {
+                            libraryNavigationPath.removeAll()
+                        } else if tab != .library {
+                            libraryNavigationPath.removeAll()
+                        }
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            selectedTab = tab
                         }
                     }
                 )
@@ -176,6 +205,15 @@ struct RootView: View {
         .onChange(of: playback.currentTrack?.id) { _ in
             lyricsManager.loadLyrics(for: playback.currentTrack)
         }
+        .onChange(of: isPlayerPresented) { _ in
+            playback.setHighFrequencyProgressEnabled(isPlayerPresented || lrcEditorTrack != nil)
+        }
+        .onChange(of: lrcEditorTrack?.id) { _ in
+            playback.setHighFrequencyProgressEnabled(isPlayerPresented || lrcEditorTrack != nil)
+        }
+        .onChange(of: powerSavingModeEnabled) { enabled in
+            playback.setPowerSavingMode(enabled)
+        }
         .onOpenURL { url in
             incomingImporter.handleIncomingURL(
                 url,
@@ -190,6 +228,7 @@ struct RootView: View {
 struct MiniPlayerView: View {
     @EnvironmentObject private var playback: PlaybackController
     let track: Track
+    let oledModeEnabled: Bool
     let onTap: () -> Void
 
     private var progress: Double {
@@ -202,9 +241,9 @@ struct MiniPlayerView: View {
             HStack(spacing: 12) {
                 ArtworkImageView(track: track, cornerRadius: 8, size: 42)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(track.title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 15, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
                     Text(track.artist)
@@ -213,7 +252,16 @@ struct MiniPlayerView: View {
                         .lineLimit(1)
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
+
+                Button {
+                    playback.previousTrack()
+                } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 34, height: 34)
+                }
 
                 Button {
                     playback.togglePlayPause()
@@ -228,9 +276,9 @@ struct MiniPlayerView: View {
                     playback.nextTrack()
                 } label: {
                     Image(systemName: "forward.fill")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.white)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 34, height: 34)
                 }
             }
             .padding(.horizontal, 12)
@@ -241,7 +289,7 @@ struct MiniPlayerView: View {
                     Rectangle().fill(Color.white.opacity(0.12))
                     Rectangle()
                         .fill(PulseTheme.accent)
-                        .frame(width: geo.size.width * progress)
+                        .frame(width: max(geo.size.width * 0.01, geo.size.width * progress))
                 }
             }
             .frame(height: 2.5)
@@ -250,18 +298,18 @@ struct MiniPlayerView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.white.opacity(0.10), lineWidth: 0.5)
+                .stroke(oledModeEnabled ? PulseTheme.oledBorderColor : Color.white.opacity(0.10), lineWidth: 0.5)
         )
         .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
         .contentShape(Rectangle())
-        .onTapGesture {
-            onTap()
-        }
+        .onTapGesture(perform: onTap)
     }
 }
 
 struct CapsuleTabBar: View {
     let activeTab: AppTab
+    let oledModeEnabled: Bool
+    let strings: PulseStrings
     let onSelectTab: (AppTab) -> Void
 
     var body: some View {
@@ -274,12 +322,13 @@ struct CapsuleTabBar: View {
                     VStack(spacing: 3) {
                         Image(systemName: tab.systemImage)
                             .font(.system(size: 18, weight: .medium))
-                        Text(tab.title)
-                            .font(.system(size: 10.5, weight: .medium))
+                        Text(tab.localizedTitle(strings))
+                            .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
+                            .lineLimit(1)
                     }
                     .foregroundColor(isSelected ? PulseTheme.accent : Color.white.opacity(0.75))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 7)
                     .background(
                         Capsule()
                             .fill(isSelected ? PulseTheme.accent.opacity(0.18) : Color.clear)
@@ -291,7 +340,7 @@ struct CapsuleTabBar: View {
         .background(Color.black)
         .clipShape(Capsule())
         .overlay(
-            Capsule().stroke(Color.white.opacity(0.10), lineWidth: 0.5)
+            Capsule().stroke(oledModeEnabled ? PulseTheme.oledBorderColor : Color.white.opacity(0.10), lineWidth: 0.5)
         )
         .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
     }

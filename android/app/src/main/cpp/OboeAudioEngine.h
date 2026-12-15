@@ -42,6 +42,7 @@ public:
 
     // Power & Audio Backend
     void setBackgroundMode(bool isBackground);
+    void setPowerSavingMode(bool enabled);
     void setAudioBackend(bool useOpenSLES);
     void onAudioOutputRouteChanged();
     void setExternalEffectSessionState(bool active, double extraLatencyMs = 0.0);
@@ -109,6 +110,7 @@ private:
     int32_t sessionId_{0};
     std::atomic<bool> useOpenSLES_{false};
     std::atomic<bool> isBackground_{false};
+    std::atomic<bool> powerSavingMode_{false};
 
     std::atomic<bool> isPlaying_{false};
     std::atomic<bool> audioReady_{false};
