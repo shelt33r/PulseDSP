@@ -26,6 +26,10 @@ final class ArtworkBackdropCache: @unchecked Sendable {
         cache.countLimit = 16
     }
 
+    func cachedBackdrop(for key: String) -> BackdropResult? {
+        cache.object(forKey: key as NSString)
+    }
+
     func backdrop(for key: String, sourceImage: UIImage?, completion: @escaping (BackdropResult?) -> Void) {
         let nsKey = key as NSString
         if let cached = cache.object(forKey: nsKey) {

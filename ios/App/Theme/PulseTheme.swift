@@ -226,10 +226,23 @@ struct StaticBlurredBackdropView: View {
     var onAccentColor: ((Color) -> Void)? = nil
 
     @State private var backdropImage: UIImage?
-    @State private var loadedKey: String = ""
+
+    private struct BackdropTaskID: Equatable {
+        let trackId: String?
+        let artworkFileName: String?
+        let blurEnabled: Bool
+    }
 
     private var effectiveBlurEnabled: Bool {
         forceBlurEnabled ?? (playerBlurEnabled && !powerSavingModeEnabled)
+    }
+
+    private var backdropTaskID: BackdropTaskID {
+        BackdropTaskID(
+            trackId: track?.id,
+            artworkFileName: track?.artworkFileName,
+            blurEnabled: effectiveBlurEnabled
+        )
     }
 
     var body: some View {
@@ -261,35 +274,37 @@ struct StaticBlurredBackdropView: View {
             .clipped()
         }
         .ignoresSafeArea()
-        .onAppear { loadBackdrop() }
-        .onChange(of: track?.id) { _ in loadBackdrop() }
-        .onChange(of: effectiveBlurEnabled) { _ in loadBackdrop() }
-        .onChange(of: powerSavingModeEnabled) { _ in loadBackdrop() }
+        .task(id: backdropTaskID) {
+            await loadBackdrop(for: backdropTaskID)
+        }
     }
 
-    private func loadBackdrop() {
-        guard let track = track else {
+    @MainActor
+    private func loadBackdrop(for request: BackdropTaskID) async {
+        guard request.blurEnabled, let track = track else {
+            // Do not create or retain a blurred backdrop texture when blur is disabled.
             backdropImage = nil
-            loadedKey = ""
             onAccentColor?(PulseTheme.accent)
             return
         }
-        guard effectiveBlurEnabled else {
-            // Do not create or retain a blurred backdrop texture when playerBlurEnabled is off.
-            backdropImage = nil
-            loadedKey = ""
-            onAccentColor?(PulseTheme.accent)
-            return
-        }
+
         let key = track.artworkFileName ?? track.id
-        if key == loadedKey, backdropImage != nil { return }
-        loadedKey = key
-        let art = library.artworkImage(for: track)
-        ArtworkBackdropCache.shared.backdrop(for: key, sourceImage: art) { result in
-            guard self.loadedKey == key, self.effectiveBlurEnabled else { return }
-            self.backdropImage = result?.image
-            self.onAccentColor?(result?.accentColor ?? PulseTheme.accent)
+        if let cached = ArtworkBackdropCache.shared.cachedBackdrop(for: key) {
+            backdropImage = cached.image
+            onAccentColor?(cached.accentColor)
+            return
         }
+
+        let art = library.artworkImage(for: track)
+        let result: BackdropResult? = await withCheckedContinuation { continuation in
+            ArtworkBackdropCache.shared.backdrop(for: key, sourceImage: art) { res in
+                continuation.resume(returning: res)
+            }
+        }
+
+        guard !Task.isCancelled else { return }
+        backdropImage = result?.image
+        onAccentColor?(result?.accentColor ?? PulseTheme.accent)
     }
 }
 
