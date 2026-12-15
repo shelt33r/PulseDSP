@@ -20,3 +20,6 @@
 - **Конфигурация iOS-проекта (`ios/project.yml`):** обязательно регистрировать все новые `.swift`, `.cpp`, `.h`, шрифты (`UIAppFonts`), `UIFileSharingEnabled` и `LSSupportsOpeningDocumentsInPlace` в `ios/project.yml` под `xcodegen generate` и `.github/workflows/build-ios.yml`; запрещены `iCloud` entitlements и `App Groups`.
 - **Графика, анимации и таймеры:** запрещены живой `.blur()`, частые polling-таймеры (`100–150 мс`) для синхронизации текстов и бесконечные фоновые анимации; все UI-таймеры обязаны останавливаться на паузе и при уходе приложения в фон.
 - **Верификация `CoreDSP/`:** после любых правок в `CoreDSP/` обязателен прогон standalone C++17 юнит-тестов (`CoreDSP/tests/test_coredsp.cpp`).
+
+## 4. Git и CI/CD
+- **Автоматический push после исправления ошибок GitHub Actions:** если в запросе присланы ошибки, возникшие при запуске workflow в GitHub Actions, после внесения исправлений обязательно сразу закоммитить и запушить изменения (`git push`), не дожидаясь отдельной команды.
