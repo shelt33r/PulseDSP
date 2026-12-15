@@ -8,7 +8,7 @@
 
 A cross-platform, power-efficient native local audio player for **iOS 16.0+** (`dev.shelt33r.PulseDSP`, SwiftUI + Core Audio) and **Android 9.0+ / API 28+** (`dev.shelt33r.pulsedsp`, Jetpack Compose + Oboe), powered by a shared pure **C++17 DSP core (`CoreDSP`)**.
 
-Completely offline-first (no cloud dependencies, analytics, or third-party SDKs) — fully compatible with iOS sideloading (AltStore / SideStore / GBox) and direct Android APK installation (`arm64-v8a` + `armeabi-v7a`).
+Completely offline-first (no cloud dependencies, analytics, or third-party SDKs) — fully compatible with iOS sideloading (AltStore / SideStore / GBox) and direct Android APK installation (`arm64-v8a`).
 
 ---
 
@@ -77,7 +77,7 @@ PulseDSP/
 
 ### Android (`.apk`)
 1. Triggers automatically on `push`/`pull_request` to `CoreDSP/**` or `android/**`, or manually via **Actions -> Build Android APK -> Run workflow**.
-2. The workflow runs `CoreDSP` C++17 unit tests and builds a release APK for `arm64-v8a` and `armeabi-v7a` (artifact **`PulseDSP-apk`**, file `PulseDSP.apk`).
+2. The workflow runs `CoreDSP` C++17 unit tests and builds a release APK for `arm64-v8a` (artifact **`PulseDSP-apk`**, file `PulseDSP.apk`).
 3. Install `PulseDSP.apk` directly on any Android 9.0+ device.
 
 ---

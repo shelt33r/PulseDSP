@@ -80,7 +80,7 @@ jobs:
           echo "PULSEDSP_KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
           echo "PULSEDSP_KEY_PASSWORD=android" >> "$GITHUB_ENV"
 
-      - name: Build PulseDSP.apk (arm64-v8a + armeabi-v7a)
+      - name: Build PulseDSP.apk (arm64-v8a)
         env:
           PULSEDSP_VERSION_NAME: ${{ github.event.inputs.version_name }}
           PULSEDSP_VERSION_CODE: ${{ github.event.inputs.version_code }}
