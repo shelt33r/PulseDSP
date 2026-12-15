@@ -67,7 +67,14 @@ class PlaybackController(
     private val focusAndNoisy = AudioFocusAndNoisyManager(
         context = context,
         onPauseRequested = { pause() },
-        onResumeRequested = { play() }
+        onResumeRequested = { play() },
+        onOutputRouteChanged = {
+            engine.onAudioOutputRouteChanged()
+            scope.launch {
+                delay(250)
+                refreshDiagnostics()
+            }
+        }
     )
 
     private val _queue = MutableStateFlow<List<Track>>(emptyList())
@@ -115,6 +122,7 @@ class PlaybackController(
             notifyMediaSession()
         }
         applyDspToEngine(_dspSettings.value)
+        focusAndNoisy.registerAudioDeviceCallback()
         refreshDiagnostics()
     }
 
@@ -295,6 +303,7 @@ class PlaybackController(
         releaseWakeLock()
         updateAnchor(positionMs = 0L, playing = false)
         focusAndNoisy.unregisterNoisyReceiver()
+        focusAndNoisy.unregisterAudioDeviceCallback()
         focusAndNoisy.abandonFocus()
         notifyMediaSession()
     }
@@ -559,6 +568,7 @@ class PlaybackController(
         onMediaSessionStateChanged = null
         releaseWakeLock()
         focusAndNoisy.unregisterNoisyReceiver()
+        focusAndNoisy.unregisterAudioDeviceCallback()
         focusAndNoisy.abandonFocus()
         sessionManager.closeSession()
         engine.destroy()

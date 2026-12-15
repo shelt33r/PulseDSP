@@ -41,6 +41,7 @@ public:
     // Power & Audio Backend
     void setBackgroundMode(bool isBackground);
     void setAudioBackend(bool useOpenSLES);
+    void onAudioOutputRouteChanged();
 
     // DSP Controls (thread-safe, lock-free)
     void setSpeed(float speed);
@@ -89,7 +90,7 @@ private:
 
     bool openAndStartStreamIfNeeded();
     void closeStream();
-    void reopenStream();
+    bool reopenStream();
     void quiesceAudioCallback();
     void decoderThreadMain();
     void refillRingBuffer(std::vector<float>& scratch, size_t targetFrames);
@@ -107,6 +108,8 @@ private:
     std::atomic<bool> audioReady_{false};
     std::atomic<bool> inAudioCallback_{false};
     std::atomic<bool> shuttingDown_{false};
+    std::atomic<bool> streamNeedsReopen_{false};
+    std::atomic<int64_t> lastStreamOpenMs_{0};
     std::atomic<float> playbackRate_{1.0f};
     std::atomic<double> hardwareSampleRate_{48000.0};
     std::atomic<double> sourceSampleRate_{44100.0};

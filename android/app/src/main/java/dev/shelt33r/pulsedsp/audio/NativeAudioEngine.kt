@@ -96,6 +96,11 @@ class NativeAudioEngine(
         if (handle != 0L) nativeSetAudioBackend(handle, useOpenSLES)
     }
 
+    fun onAudioOutputRouteChanged() {
+        val handle = nativeHandle
+        if (handle != 0L) nativeOnAudioOutputRouteChanged(handle)
+    }
+
     fun setSpeed(speed: Float) {
         val handle = nativeHandle
         if (handle != 0L) nativeSetSpeed(handle, speed)
@@ -176,6 +181,7 @@ class NativeAudioEngine(
 
     private external fun nativeSetBackgroundMode(handle: Long, isBackground: Boolean)
     private external fun nativeSetAudioBackend(handle: Long, useOpenSLES: Boolean)
+    private external fun nativeOnAudioOutputRouteChanged(handle: Long)
 
     private external fun nativeSetSpeed(handle: Long, speed: Float)
     private external fun nativeSetCompressorBypass(handle: Long, bypass: Boolean)

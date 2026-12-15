@@ -239,6 +239,13 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetAudioBackend(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeOnAudioOutputRouteChanged(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->onAudioOutputRouteChanged();
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetSpeed(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat speed) {
     auto* wrapper = fromHandle(handle);

@@ -5,18 +5,58 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 
 class AudioFocusAndNoisyManager(
     private val context: Context,
     private val onPauseRequested: () -> Unit,
-    private val onResumeRequested: () -> Unit
+    private val onResumeRequested: () -> Unit,
+    private val onOutputRouteChanged: () -> Unit = {}
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var resumeOnFocusGain = false
     private var noisyRegistered = false
+    private var deviceCallbackRegistered = false
+    private var ignoreInitialDeviceCallback = true
+    private val routeChangedRunnable = Runnable { onOutputRouteChanged() }
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (ignoreInitialDeviceCallback) {
+                ignoreInitialDeviceCallback = false
+                return
+            }
+            if (hasExternalAudioSink(addedDevices)) {
+                scheduleRouteChanged()
+            }
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            if (hasExternalAudioSink(removedDevices)) {
+                scheduleRouteChanged()
+            }
+        }
+    }
+
+    private fun hasExternalAudioSink(devices: Array<out AudioDeviceInfo>): Boolean {
+        return devices.any {
+            it.isSink &&
+                it.type != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE &&
+                it.type != AudioDeviceInfo.TYPE_TELEPHONY
+        }
+    }
+
+    private fun scheduleRouteChanged() {
+        mainHandler.removeCallbacks(routeChangedRunnable)
+        mainHandler.postDelayed(routeChangedRunnable, 180L)
+    }
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -86,5 +126,19 @@ class AudioFocusAndNoisyManager(
         } catch (_: IllegalArgumentException) {
         }
         noisyRegistered = false
+    }
+
+    fun registerAudioDeviceCallback() {
+        if (deviceCallbackRegistered) return
+        ignoreInitialDeviceCallback = true
+        audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
+        deviceCallbackRegistered = true
+    }
+
+    fun unregisterAudioDeviceCallback() {
+        mainHandler.removeCallbacks(routeChangedRunnable)
+        if (!deviceCallbackRegistered) return
+        audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
+        deviceCallbackRegistered = false
     }
 }

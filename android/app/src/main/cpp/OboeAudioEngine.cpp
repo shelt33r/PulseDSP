@@ -11,6 +11,11 @@ namespace {
 constexpr size_t kDecodeChunkFrames = 8192;
 constexpr size_t kLowWatermarkFrames = 72000;   // ~1.5 s @ 48 kHz
 constexpr size_t kHighWatermarkFrames = 168000; // ~3.5 s @ 48 kHz
+
+int64_t steadyNowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 } // namespace
 
 OboeAudioEngine::OboeAudioEngine(int32_t audioSessionId, bool useOpenSLES)
@@ -55,13 +60,39 @@ void OboeAudioEngine::setErrorCallback(ErrorCallback cb) {
 }
 
 bool OboeAudioEngine::openAndStartStreamIfNeeded() {
+    std::shared_ptr<oboe::AudioStream> staleStream;
+    {
+        std::lock_guard<std::mutex> lock(streamMutex_);
+        if (stream_) {
+            const oboe::StreamState state = stream_->getState();
+            const bool isHealthy =
+                (state == oboe::StreamState::Open ||
+                 state == oboe::StreamState::Starting ||
+                 state == oboe::StreamState::Started ||
+                 state == oboe::StreamState::Pausing ||
+                 state == oboe::StreamState::Paused);
+            if (isHealthy && !streamNeedsReopen_.load(std::memory_order_acquire)) {
+                if (isPlaying_.load(std::memory_order_relaxed) &&
+                    (state == oboe::StreamState::Paused ||
+                     state == oboe::StreamState::Open)) {
+                    if (stream_->requestStart() == oboe::Result::OK) {
+                        return true;
+                    }
+                } else {
+                    return true;
+                }
+            }
+            staleStream = std::move(stream_);
+        }
+    }
+    if (staleStream) {
+        staleStream->requestStop();
+        staleStream->close();
+        staleStream.reset();
+    }
+
     std::lock_guard<std::mutex> lock(streamMutex_);
     if (stream_) {
-        if (isPlaying_.load(std::memory_order_relaxed) &&
-            (stream_->getState() == oboe::StreamState::Paused ||
-             stream_->getState() == oboe::StreamState::Open)) {
-            stream_->requestStart();
-        }
         return true;
     }
 
@@ -116,24 +147,45 @@ bool OboeAudioEngine::openAndStartStreamIfNeeded() {
     actualBufferMs_.store((static_cast<double>(bufFrames) / hwSr) * 1000.0, std::memory_order_relaxed);
     activeAudioApi_.store(stream_->getAudioApi() == oboe::AudioApi::OpenSLES ? 1 : 0, std::memory_order_relaxed);
 
+    streamNeedsReopen_.store(false, std::memory_order_release);
+    lastStreamOpenMs_.store(steadyNowMs(), std::memory_order_relaxed);
+
     if (isPlaying_.load(std::memory_order_relaxed)) {
-        stream_->requestStart();
+        const oboe::Result startRes = stream_->requestStart();
+        if (startRes != oboe::Result::OK) {
+            auto failed = std::move(stream_);
+            failed->close();
+            return false;
+        }
     }
     return true;
 }
 
 void OboeAudioEngine::closeStream() {
-    std::lock_guard<std::mutex> lock(streamMutex_);
-    if (stream_) {
-        stream_->requestStop();
-        stream_->close();
-        stream_.reset();
+    std::shared_ptr<oboe::AudioStream> oldStream;
+    {
+        std::lock_guard<std::mutex> lock(streamMutex_);
+        oldStream = std::move(stream_);
+    }
+    if (oldStream) {
+        oldStream->requestStop();
+        oldStream->close();
     }
 }
 
-void OboeAudioEngine::reopenStream() {
+bool OboeAudioEngine::reopenStream() {
+    streamNeedsReopen_.store(false, std::memory_order_release);
     closeStream();
-    openAndStartStreamIfNeeded();
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (shuttingDown_.load(std::memory_order_acquire)) {
+            return false;
+        }
+        if (openAndStartStreamIfNeeded()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(80 * (attempt + 1)));
+    }
+    return false;
 }
 
 void OboeAudioEngine::quiesceAudioCallback() {
@@ -144,23 +196,60 @@ void OboeAudioEngine::quiesceAudioCallback() {
 }
 
 void OboeAudioEngine::onErrorAfterClose(oboe::AudioStream* /*oboeStream*/, oboe::Result error) {
-    if (shuttingDown_.load(std::memory_order_acquire)) {
+    if (shuttingDown_.load(std::memory_order_acquire) || error == oboe::Result::OK) {
         return;
     }
-    if (error == oboe::Result::ErrorDisconnected) {
-        const double resumePos = currentPositionSeconds();
-        {
-            std::lock_guard<std::mutex> lock(cmdMutex_);
-            if (pendingCmd_.type == DecoderCommand::Type::LoadFd && pendingCmd_.fd >= 0) {
-                ::close(pendingCmd_.fd);
-            }
+    streamNeedsReopen_.store(true, std::memory_order_release);
+    const double resumePos = currentPositionSeconds();
+    {
+        std::lock_guard<std::mutex> lock(cmdMutex_);
+        if (pendingCmd_.type == DecoderCommand::Type::None ||
+            pendingCmd_.type == DecoderCommand::Type::ReconnectStream) {
             pendingCmd_ = DecoderCommand{};
             pendingCmd_.type = DecoderCommand::Type::ReconnectStream;
             pendingCmd_.seekSeconds = resumePos;
             hasPendingCmd_ = true;
         }
-        cmdCV_.notify_one();
     }
+    cmdCV_.notify_one();
+}
+
+void OboeAudioEngine::onAudioOutputRouteChanged() {
+    if (shuttingDown_.load(std::memory_order_acquire)) {
+        return;
+    }
+    bool healthy = false;
+    {
+        std::lock_guard<std::mutex> lock(streamMutex_);
+        if (stream_) {
+            const oboe::StreamState st = stream_->getState();
+            healthy = (st == oboe::StreamState::Started ||
+                       st == oboe::StreamState::Starting ||
+                       st == oboe::StreamState::Paused ||
+                       st == oboe::StreamState::Open);
+        }
+    }
+    const int64_t ageMs = steadyNowMs() - lastStreamOpenMs_.load(std::memory_order_relaxed);
+    if (healthy &&
+        !streamNeedsReopen_.load(std::memory_order_acquire) &&
+        !useOpenSLES_.load(std::memory_order_relaxed) &&
+        ageMs < 350) {
+        return;
+    }
+
+    streamNeedsReopen_.store(true, std::memory_order_release);
+    const double resumePos = currentPositionSeconds();
+    {
+        std::lock_guard<std::mutex> lock(cmdMutex_);
+        if (pendingCmd_.type == DecoderCommand::Type::None ||
+            pendingCmd_.type == DecoderCommand::Type::ReconnectStream) {
+            pendingCmd_ = DecoderCommand{};
+            pendingCmd_.type = DecoderCommand::Type::ReconnectStream;
+            pendingCmd_.seekSeconds = resumePos;
+            hasPendingCmd_ = true;
+        }
+    }
+    cmdCV_.notify_one();
 }
 
 // STRICTLY REAL-TIME SAFE: no new/malloc, no mutex, no JNI, no logging, no disk I/O.
@@ -253,6 +342,11 @@ void OboeAudioEngine::decoderThreadMain() {
                 continue;
             } else if (cmd.type == DecoderCommand::Type::LoadFd) {
                 quiesceAudioCallback();
+                if (streamNeedsReopen_.exchange(false, std::memory_order_acq_rel)) {
+                    reopenStream();
+                } else {
+                    openAndStartStreamIfNeeded();
+                }
                 decoder_.close();
                 pipeline_.ringBuffer().clear();
                 pipeline_.resetDSPState();
@@ -270,6 +364,7 @@ void OboeAudioEngine::decoderThreadMain() {
                     audioReady_.store(true, std::memory_order_release);
                     if (cmd.autoPlay) {
                         isPlaying_.store(true, std::memory_order_release);
+                        openAndStartStreamIfNeeded();
                     }
                 } else {
                     std::lock_guard<std::mutex> lock(cbMutex_);
@@ -393,6 +488,9 @@ void OboeAudioEngine::refillRingBuffer(std::vector<float>& scratch, size_t targe
 
 bool OboeAudioEngine::loadFd(int fd, int64_t offset, int64_t length, bool autoPlay) {
     if (fd < 0) return false;
+    if (autoPlay) {
+        isPlaying_.store(true, std::memory_order_release);
+    }
     openAndStartStreamIfNeeded();
 
     {
