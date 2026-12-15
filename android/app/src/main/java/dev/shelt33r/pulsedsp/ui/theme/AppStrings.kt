@@ -445,6 +445,7 @@ fun PulseFontOption.localizedSubtitle(lang: AppLanguage): String = when (lang) {
         PulseFontOption.ONEST -> "Balanced modern UI sans for Cyrillic & Latin"
         PulseFontOption.NUNITO -> "Soft rounded sans with full Cyrillic"
         PulseFontOption.NUNITO_QUICKSAND -> "Lune Quicksand for Latin + Nunito Cyrillic"
+        PulseFontOption.GOOGLE_SANS_FLEX -> "Modern geometric Google sans font"
         PulseFontOption.SYSTEM -> "Device default system font"
     }
 }

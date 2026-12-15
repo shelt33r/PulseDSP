@@ -85,6 +85,24 @@ void pulse_dsp_set_compressor_output_db(PulseDSPHandle handle, float gain_db) {
     }
 }
 
+void pulse_dsp_set_compressor_makeup_db(PulseDSPHandle handle, float makeup_db) {
+    if (handle) {
+        handle->pipeline.setCompressorMakeupDb(makeup_db);
+    }
+}
+
+void pulse_dsp_set_compressor_sidechain_hpf_hz(PulseDSPHandle handle, float hz) {
+    if (handle) {
+        handle->pipeline.setCompressorSidechainHpfHz(hz);
+    }
+}
+
+void pulse_dsp_set_post_eq_output_db(PulseDSPHandle handle, float gain_db) {
+    if (handle) {
+        handle->pipeline.setPostEqOutputGainDb(gain_db);
+    }
+}
+
 void pulse_dsp_set_eq_bypass(PulseDSPHandle handle, int32_t bypass) {
     if (handle) {
         handle->pipeline.setEQBypass(bypass != 0);

@@ -942,6 +942,18 @@ initialPositionSeconds:(double)initialPositionSeconds
     _pipeline.setCompressorOutputGainDb(gainDb);
 }
 
+- (void)setCompressorMakeupDb:(float)makeupDb {
+    _pipeline.setCompressorMakeupDb(makeupDb);
+}
+
+- (void)setCompressorSidechainHpfHz:(float)hz {
+    _pipeline.setCompressorSidechainHpfHz(hz);
+}
+
+- (void)setPostEqOutputGainDb:(float)gainDb {
+    _pipeline.setPostEqOutputGainDb(gainDb);
+}
+
 - (void)setEQBypass:(BOOL)bypass {
     _pipeline.setEQBypass(bypass);
 }

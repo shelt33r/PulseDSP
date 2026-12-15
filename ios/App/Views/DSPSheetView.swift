@@ -304,6 +304,28 @@ struct DSPSheetView: View {
                                             )
 
                                             compParamSlider(
+                                                label: "Makeup",
+                                                valueText: String(format: "%+.1f dB", playback.dspSettings.compressorMakeupDb),
+                                                value: Binding(
+                                                    get: { Double(playback.dspSettings.compressorMakeupDb) },
+                                                    set: { playback.dspSettings.compressorMakeupDb = Float(($0 * 2).rounded() / 2) }
+                                                ),
+                                                range: -12.0...24.0,
+                                                step: 0.5
+                                            )
+
+                                            compParamSlider(
+                                                label: "Sidechain HPF",
+                                                valueText: "\(Int(playback.dspSettings.compressorSidechainHpfHz.rounded())) Hz",
+                                                value: Binding(
+                                                    get: { Double(playback.dspSettings.compressorSidechainHpfHz) },
+                                                    set: { playback.dspSettings.compressorSidechainHpfHz = Float(($0 / 5.0).rounded() * 5.0) }
+                                                ),
+                                                range: 20.0...500.0,
+                                                step: 5.0
+                                            )
+
+                                            compParamSlider(
                                                 label: "Mix",
                                                 valueText: "\(Int((playback.dspSettings.compressorMix * 100).rounded()))%",
                                                 value: Binding(
@@ -413,6 +435,34 @@ struct DSPSheetView: View {
                                     .padding(.horizontal, 16)
                                     .padding(.bottom, 14)
                                 }
+                            }
+                            .pulseCardStyle(
+                                oled: oledModeEnabled,
+                                cornerRadius: 16,
+                                surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
+                            )
+                        }
+
+                        // Section 3.5: Выходной уровень (после EQ)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Выходной уровень (после EQ)")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(PulseTheme.secondaryText)
+                                .padding(.horizontal, 4)
+
+                            VStack(spacing: 0) {
+                                compParamSlider(
+                                    label: "Output Level",
+                                    valueText: String(format: "%+.1f dB", playback.dspSettings.postEqOutputDb),
+                                    value: Binding(
+                                        get: { Double(playback.dspSettings.postEqOutputDb) },
+                                        set: { playback.dspSettings.postEqOutputDb = Float(($0 * 2).rounded() / 2) }
+                                    ),
+                                    range: -18.0...12.0,
+                                    step: 0.5
+                                )
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
                             }
                             .pulseCardStyle(
                                 oled: oledModeEnabled,

@@ -460,6 +460,9 @@ final class PlaybackController: ObservableObject {
         )
         engine.setCompressorBypass(dspSettings.compressorBypass)
         engine.setCompressorOutputGainDb(dspSettings.compressorOutputDb)
+        engine.setCompressorMakeupDb(dspSettings.compressorMakeupDb)
+        engine.setCompressorSidechainHpfHz(dspSettings.compressorSidechainHpfHz)
+        engine.setPostEqOutputGainDb(dspSettings.postEqOutputDb)
         engine.setEQBypass(dspSettings.eqBypass)
         for (idx, gain) in dspSettings.eqBands.enumerated() {
             engine.setEQBand(idx, gainDb: gain)
