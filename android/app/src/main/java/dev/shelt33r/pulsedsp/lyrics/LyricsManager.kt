@@ -78,13 +78,14 @@ class LyricsManager(
         }
         _state.value = LyricsState.Loading
         val lrclibOn = uiPreferences.lyricsOnlineLrclib.value
+        val neteaseOn = uiPreferences.lyricsOnlineNetease.value
         val kugouOn = uiPreferences.lyricsOnlineKugou.value
-        val anyOnlineEnabled = lrclibOn || kugouOn
+        val anyOnlineEnabled = lrclibOn || neteaseOn || kugouOn
         val allowNetwork = anyOnlineEnabled && (isForeground || forceNetworkRetry)
 
         activeJob = scope.launch {
             val resolved = withContext(Dispatchers.IO) {
-                resolveLyrics(track, forceNetworkRetry, allowNetwork, lrclibOn, kugouOn)
+                resolveLyrics(track, forceNetworkRetry, allowNetwork, lrclibOn, neteaseOn, kugouOn)
             }
             if (currentTrackId == track.id) {
                 if (resolved is LyricsState.NotFound && anyOnlineEnabled && !allowNetwork) {
@@ -102,6 +103,7 @@ class LyricsManager(
         forceNetworkRetry: Boolean,
         allowNetwork: Boolean,
         useLrclib: Boolean,
+        useNetease: Boolean,
         useKugou: Boolean
     ): LyricsState {
         // Step 1: Fast local priority (pre-indexed SAF .lrc/.txt -> file:// sibling -> local cache -> embedded tags)
@@ -189,7 +191,22 @@ class LyricsManager(
             }
         }
 
-        // Step 3: KuGou fallback (opt-in)
+        // Step 3: NetEase fallback (opt-in)
+        if (useNetease) {
+            val neteaseRaw = fetchFromNetEase(track)
+            if (!neteaseRaw.isNullOrBlank()) {
+                val parsed = parseLrcWithCoreDSP(neteaseRaw)
+                return if (parsed.any { it.timeMs != null }) {
+                    saveSiblingOrCache(track, "lrc", neteaseRaw)
+                    LyricsState.Synced(parsed)
+                } else {
+                    saveSiblingOrCache(track, "txt", neteaseRaw)
+                    LyricsState.Plain(neteaseRaw)
+                }
+            }
+        }
+
+        // Step 4: KuGou fallback (opt-in)
         if (useKugou) {
             val kugouRaw = fetchFromKuGou(track)
             if (!kugouRaw.isNullOrBlank()) {
@@ -402,6 +419,17 @@ class LyricsManager(
             trimmed.equals("<unknown>", ignoreCase = true)
     }
 
+    private fun cleanedSearchTitle(raw: String): String {
+        var s = raw
+            .replace(Regex("^\\d{1,3}[.\\s-]+"), "")
+            .replace(Regex("\\([^)]*(feat|ft\\.|prod|remix|slowed|reverb|speed|official)[^)]*\\)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\[[^\\]]*\\]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (s.isEmpty()) s = raw.trim()
+        return s
+    }
+
     // --- LRCLIB API ---
 
     private fun fetchFromLrclib(track: Track): Pair<String?, String?>? {
@@ -422,7 +450,18 @@ class LyricsManager(
         }
 
         val q = if (artistQuery.isBlank()) track.title else "$artistQuery ${track.title}"
-        val searchUrl = "https://lrclib.net/api/search?q=${URLEncoder.encode(q, "UTF-8")}"
+        searchLrclib(q)?.let { return it }
+
+        val cleanTitle = cleanedSearchTitle(track.title)
+        val cleanQuery = if (artistQuery.isBlank()) cleanTitle else "$artistQuery $cleanTitle"
+        if (cleanQuery != q) {
+            searchLrclib(cleanQuery)?.let { return it }
+        }
+        return null
+    }
+
+    private fun searchLrclib(query: String): Pair<String?, String?>? {
+        val searchUrl = "https://lrclib.net/api/search?q=${URLEncoder.encode(query, "UTF-8")}"
         httpGet(searchUrl, "PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)")?.let { body ->
             try {
                 val arr = JSONArray(body)
@@ -443,6 +482,58 @@ class LyricsManager(
             }
         }
         return null
+    }
+
+    // --- NetEase Cloud Music Fallback ---
+
+    private fun fetchFromNetEase(track: Track): String? {
+        val artistQuery = if (isUnknownArtist(track.artist)) "" else track.artist.trim()
+        val titleQuery = cleanedSearchTitle(track.title)
+        val keyword = if (artistQuery.isEmpty()) titleQuery else "$artistQuery $titleQuery"
+        if (keyword.isBlank()) return null
+
+        val ua = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+        val headers = mapOf("Referer" to "https://music.163.com/")
+        val searchUrl = "https://music.163.com/api/search/get?s=${URLEncoder.encode(keyword, "UTF-8")}&type=1&limit=5"
+        val searchJson = httpGet(searchUrl, ua, headers) ?: return null
+
+        val targetMs = (track.durationSec * 1000.0).roundToInt().toLong()
+        val songId = try {
+            val songs = JSONObject(searchJson).optJSONObject("result")?.optJSONArray("songs") ?: return null
+            if (songs.length() == 0) return null
+            var bestId: Long = songs.getJSONObject(0).optLong("id", 0L)
+            if (targetMs > 1000L) {
+                for (i in 0 until songs.length()) {
+                    val sObj = songs.getJSONObject(i)
+                    val dur = sObj.optLong("duration", 0L)
+                    if (dur > 0L && kotlin.math.abs(dur - targetMs) <= 10_000L) {
+                        bestId = sObj.optLong("id", bestId)
+                        break
+                    }
+                }
+            }
+            bestId.takeIf { it > 0L }
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+
+        val lyrUrl = "https://music.163.com/api/song/lyric?os=pc&id=$songId&lv=-1&kv=-1&tv=-1"
+        val lyrJson = httpGet(lyrUrl, ua, headers) ?: return null
+
+        return try {
+            val raw = JSONObject(lyrJson).optJSONObject("lrc")?.optString("lyric")
+            if (raw.isNullOrBlank() || raw == "null") {
+                null
+            } else {
+                val normalized = raw
+                    .replace("\r\n", "\n")
+                    .replace("\r", "\n")
+                    .trim()
+                if (normalized.isEmpty() || normalized.contains("纯音乐，请欣赏")) null else normalized
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     // --- KuGou Fallback ---
@@ -498,7 +589,11 @@ class LyricsManager(
         }
     }
 
-    private fun httpGet(urlStr: String, userAgent: String): String? {
+    private fun httpGet(
+        urlStr: String,
+        userAgent: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): String? {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -506,6 +601,9 @@ class LyricsManager(
                 readTimeout = 8000
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", userAgent)
+                for ((k, v) in extraHeaders) {
+                    setRequestProperty(k, v)
+                }
             }
             if (conn.responseCode == 200) {
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }

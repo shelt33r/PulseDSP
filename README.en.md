@@ -33,7 +33,7 @@ RingBuffer -> Varispeed Resampler -> Compressor -> 10-Band Biquad EQ -> Peak Lim
 - Sorting **by track number** (`discNumber -> trackNumber -> natural filename sort`), as well as by date added, title, artist, and file size.
 
 ### 120 FPS Synced Lyrics & `.lrc` Editor
-- Source priority: local `[TrackName].lrc` / `.txt` and embedded tags -> optional online search (disabled by default in **Settings**): **LRCLIB** (`lrclib.net`) -> **KuGou** (`lyrics.kugou.com`, `.lrc` fallback).
+- Source priority: local `[TrackName].lrc` / `.txt` and embedded tags -> optional online search (disabled by default in **Settings**): **LRCLIB** (`lrclib.net`) -> **NetEase** (`music.163.com`) -> **KuGou** (`lyrics.kugou.com`).
 - 120 FPS synced lyrics: `O(log N)` binary search for the active line, spring animation, tap-to-seek on any line, and swipe-down dismiss without conflicting with scrolling.
 - Built-in `.lrc` editor with file import and one-tap timecode insertion (`[mm:ss.xx]`).
 
@@ -55,7 +55,7 @@ PulseDSP/
 │   └── tests/                                    # Standalone C++17 unit tests
 ├── ios/
 │   ├── PlatformAudio/                            # ExtAudioFile, AudioUnit RemoteIO, AUv3HostViewController (RoughRider3)
-│   ├── App/                                      # SwiftUI interface, media library, lyrics (local + opt-in LRCLIB/KuGou) + .lrc editor
+│   ├── App/                                      # SwiftUI interface, media library, lyrics (local + opt-in LRCLIB/NetEase/KuGou) + .lrc editor
 │   └── project.yml                               # XcodeGen configuration
 ├── android/
 │   ├── app/src/main/cpp/                         # OboeAudioEngine (AAudio/OpenSL ES), MediaCodecDecoder (NDK), JNI bridge, CMakeLists.txt

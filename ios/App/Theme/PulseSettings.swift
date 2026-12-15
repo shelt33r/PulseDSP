@@ -102,6 +102,7 @@ enum PulseSettingsKeys {
     static let keepScreenOnPlayer = "keep_screen_on_player"
     static let keepScreenOnLyrics = "keep_screen_on_lyrics"
     static let lyricsOnlineLrclibEnabled = "lyrics_online_lrclib_enabled"
+    static let lyricsOnlineNeteaseEnabled = "lyrics_online_netease_enabled"
     static let lyricsOnlineKugouEnabled = "lyrics_online_kugou_enabled"
 }
 
@@ -277,6 +278,12 @@ struct PulseStrings: Sendable {
         isEnglish
             ? "Synced (.lrc) and plain lyrics, saved locally"
             : "Синхронизированные (.lrc) и обычные тексты с кэшированием"
+    }
+    var lyricsSourceNetease: String { "NetEase (music.163.com)" }
+    var lyricsSourceNeteaseSub: String {
+        isEnglish
+            ? "Synced (.lrc) lyrics including Russian and global tracks"
+            : "Синхронизированные (.lrc) тексты, включая русскоязычные треки"
     }
     var lyricsSourceKugou: String { "KuGou (lyrics.kugou.com)" }
     var lyricsSourceKugouSub: String {

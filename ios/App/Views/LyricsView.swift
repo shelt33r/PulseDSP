@@ -9,6 +9,7 @@ struct LyricsView: View {
     @AppStorage(PulseSettingsKeys.lyricsAlignment) private var alignmentRaw: String = LyricsAlignmentOption.leading.rawValue
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
     @AppStorage(PulseSettingsKeys.lyricsOnlineLrclibEnabled) private var lyricsOnlineLrclibEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.lyricsOnlineNeteaseEnabled) private var lyricsOnlineNeteaseEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsOnlineKugouEnabled) private var lyricsOnlineKugouEnabled: Bool = false
 
     let onOpenEditor: () -> Void
@@ -65,7 +66,7 @@ struct LyricsView: View {
             case .notFound:
                 emptyLyricsView(
                     message: strings.lyricsNotFound,
-                    hint: (!lyricsOnlineLrclibEnabled && !lyricsOnlineKugouEnabled) ? strings.onlineLyricsDisabledHint : nil
+                    hint: (!lyricsOnlineLrclibEnabled && !lyricsOnlineNeteaseEnabled && !lyricsOnlineKugouEnabled) ? strings.onlineLyricsDisabledHint : nil
                 )
             }
         }

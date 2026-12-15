@@ -109,6 +109,7 @@ fun SettingsSheet(
     val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
     val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
+    val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
     val lyricsOnlineKugou by uiPreferences.lyricsOnlineKugou.collectAsState()
     val s = LocalStrings.current
 
@@ -467,6 +468,7 @@ fun SettingsSheet(
             // 4. Online Lyrics Search (opt-in, off by default)
             val onlineLyricsSummary = buildList {
                 if (lyricsOnlineLrclib) add("LRCLIB")
+                if (lyricsOnlineNetease) add("NetEase")
                 if (lyricsOnlineKugou) add("KuGou")
             }.joinToString(" · ").ifEmpty { s.settingsOnlineLyricsOffSummary }
 
@@ -483,6 +485,18 @@ fun SettingsSheet(
                     checked = lyricsOnlineLrclib,
                     onCheckedChange = { enabled ->
                         uiPreferences.setLyricsOnlineLrclib(enabled)
+                        if (enabled) {
+                            lyricsManager.clearNotFoundCacheAndReload(playback.currentTrack.value)
+                        }
+                    }
+                )
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+                KeepScreenOnRow(
+                    title = s.lyricsSourceNetease,
+                    subtitle = s.lyricsSourceNeteaseSub,
+                    checked = lyricsOnlineNetease,
+                    onCheckedChange = { enabled ->
+                        uiPreferences.setLyricsOnlineNetease(enabled)
                         if (enabled) {
                             lyricsManager.clearNotFoundCacheAndReload(playback.currentTrack.value)
                         }

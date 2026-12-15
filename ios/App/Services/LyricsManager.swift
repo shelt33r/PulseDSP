@@ -15,6 +15,10 @@ final class LyricsManager: ObservableObject {
         UserDefaults.standard.bool(forKey: PulseSettingsKeys.lyricsOnlineLrclibEnabled)
     }
 
+    private nonisolated static var isNeteaseEnabled: Bool {
+        UserDefaults.standard.bool(forKey: PulseSettingsKeys.lyricsOnlineNeteaseEnabled)
+    }
+
     private nonisolated static var isKugouEnabled: Bool {
         UserDefaults.standard.bool(forKey: PulseSettingsKeys.lyricsOnlineKugouEnabled)
     }
@@ -62,8 +66,9 @@ final class LyricsManager: ObservableObject {
             deferredNetworkTrack = nil
         }
         let lrclibOn = Self.isLrclibEnabled
+        let neteaseOn = Self.isNeteaseEnabled
         let kugouOn = Self.isKugouEnabled
-        let anyOnlineEnabled = lrclibOn || kugouOn
+        let anyOnlineEnabled = lrclibOn || neteaseOn || kugouOn
         let allowNetwork = anyOnlineEnabled && (isForeground || forceNetworkRetry)
         let skipNetwork = !allowNetwork || (!forceNetworkRetry && notFoundTrackIDs.contains(track.id))
 
@@ -72,6 +77,7 @@ final class LyricsManager: ObservableObject {
                 for: track,
                 skipNetwork: skipNetwork,
                 useLrclib: lrclibOn,
+                useNetease: neteaseOn,
                 useKugou: kugouOn
             )
             guard !Task.isCancelled, self.currentTrackID == track.id else { return }
@@ -191,12 +197,13 @@ final class LyricsManager: ObservableObject {
         return result
     }
 
-    // MARK: - Background Resolution (Local -> Embedded -> Optional LRCLIB -> Optional KuGou)
+    // MARK: - Background Resolution (Local -> Embedded -> Optional LRCLIB -> Optional NetEase -> Optional KuGou)
 
     private nonisolated static func resolveLyrics(
         for track: Track,
         skipNetwork: Bool,
         useLrclib: Bool,
+        useNetease: Bool,
         useKugou: Bool
     ) async -> LyricsState {
         // Step 1: Local sibling .lrc -> .txt -> cache -> embedded tags
@@ -250,7 +257,18 @@ final class LyricsManager: ObservableObject {
             }
         }
 
-        // Step 3: KuGou fallback (opt-in)
+        // Step 3: NetEase fallback (opt-in)
+        if useNetease, let neteaseRaw = await fetchFromNetEase(track: track), !neteaseRaw.isEmpty {
+            let parsed = parseLrcWithCoreDSP(neteaseRaw)
+            if parsed.contains(where: { $0.timeMs != nil }) {
+                saveLyricsText(neteaseRaw, for: track, ext: "lrc")
+                return .synced(parsed)
+            }
+            saveLyricsText(neteaseRaw, for: track, ext: "txt")
+            return .plain(neteaseRaw)
+        }
+
+        // Step 4: KuGou fallback (opt-in)
         if useKugou, let kugouRaw = await fetchFromKuGou(track: track), !kugouRaw.isEmpty {
             let parsed = parseLrcWithCoreDSP(kugouRaw)
             if parsed.contains(where: { $0.timeMs != nil }) {
@@ -351,6 +369,17 @@ final class LyricsManager: ObservableObject {
             || trimmed.caseInsensitiveCompare("<unknown>") == .orderedSame
     }
 
+    private nonisolated static func cleanedSearchTitle(_ raw: String) -> String {
+        var s = raw
+            .replacingOccurrences(of: "^\\d{1,3}[.\\s-]+", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\([^)]*(feat|ft\\.|prod|remix|slowed|reverb|speed|official)[^)]*\\)", with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "\\[[^\\]]*\\]", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty { s = raw.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return s
+    }
+
     private nonisolated static func fetchFromLRCLIB(track: Track) async -> (synced: String?, plain: String?)? {
         let artistQuery = isUnknownArtist(track.artist) ? "" : track.artist
         var comps = URLComponents(string: "https://lrclib.net/api/get")
@@ -365,9 +394,22 @@ final class LyricsManager: ObservableObject {
         }
 
         // Fallback to /api/search
-        var searchComps = URLComponents(string: "https://lrclib.net/api/search")
         let q = artistQuery.isEmpty ? track.title : "\(artistQuery) \(track.title)"
-        searchComps?.queryItems = [URLQueryItem(name: "q", value: q)]
+        if let hit = await searchLRCLIB(query: q) {
+            return hit
+        }
+
+        let cleanTitle = cleanedSearchTitle(track.title)
+        let cleanQuery = artistQuery.isEmpty ? cleanTitle : "\(artistQuery) \(cleanTitle)"
+        if cleanQuery != q {
+            return await searchLRCLIB(query: cleanQuery)
+        }
+        return nil
+    }
+
+    private nonisolated static func searchLRCLIB(query: String) async -> (synced: String?, plain: String?)? {
+        var searchComps = URLComponents(string: "https://lrclib.net/api/search")
+        searchComps?.queryItems = [URLQueryItem(name: "q", value: query)]
         guard let searchURL = searchComps?.url else { return nil }
 
         var req = URLRequest(url: searchURL, timeoutInterval: 8.0)
@@ -399,6 +441,94 @@ final class LyricsManager: ObservableObject {
             return (decoded.syncedLyrics, decoded.plainLyrics)
         }
         return nil
+    }
+
+    // MARK: - NetEase Cloud Music Public Fallback
+
+    private struct NetEaseSearchResponse: Decodable {
+        struct Result: Decodable {
+            struct Song: Decodable {
+                let id: Int64
+                let duration: Int64?
+            }
+            let songs: [Song]?
+        }
+        let result: Result?
+    }
+
+    private struct NetEaseLyricResponse: Decodable {
+        struct LrcBlock: Decodable {
+            let lyric: String?
+        }
+        let lrc: LrcBlock?
+    }
+
+    private nonisolated static func fetchFromNetEase(track: Track) async -> String? {
+        let artistQuery = isUnknownArtist(track.artist) ? "" : track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let titleQuery = cleanedSearchTitle(track.title)
+        let keyword = artistQuery.isEmpty ? titleQuery : "\(artistQuery) \(titleQuery)"
+        guard !keyword.isEmpty else { return nil }
+
+        var searchComps = URLComponents(string: "https://music.163.com/api/search/get")
+        searchComps?.queryItems = [
+            URLQueryItem(name: "s", value: keyword),
+            URLQueryItem(name: "type", value: "1"),
+            URLQueryItem(name: "limit", value: "5")
+        ]
+        guard let searchURL = searchComps?.url else { return nil }
+
+        var searchReq = URLRequest(url: searchURL, timeoutInterval: 8.0)
+        searchReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+        searchReq.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+
+        guard let (searchData, searchResp) = try? await URLSession.shared.data(for: searchReq),
+              let searchHttp = searchResp as? HTTPURLResponse, searchHttp.statusCode == 200,
+              let decoded = try? JSONDecoder().decode(NetEaseSearchResponse.self, from: searchData),
+              let songs = decoded.result?.songs, !songs.isEmpty else {
+            return nil
+        }
+
+        let targetMs = Int64((track.duration * 1000.0).rounded())
+        let chosen: NetEaseSearchResponse.Result.Song = {
+            if targetMs > 1000,
+               let match = songs.first(where: { song in
+                   guard let dur = song.duration, dur > 0 else { return false }
+                   return abs(dur - targetMs) <= 10_000
+               }) {
+                return match
+            }
+            return songs[0]
+        }()
+
+        var lyrComps = URLComponents(string: "https://music.163.com/api/song/lyric")
+        lyrComps?.queryItems = [
+            URLQueryItem(name: "os", value: "pc"),
+            URLQueryItem(name: "id", value: String(chosen.id)),
+            URLQueryItem(name: "lv", value: "-1"),
+            URLQueryItem(name: "kv", value: "-1"),
+            URLQueryItem(name: "tv", value: "-1")
+        ]
+        guard let lyrURL = lyrComps?.url else { return nil }
+
+        var lyrReq = URLRequest(url: lyrURL, timeoutInterval: 8.0)
+        lyrReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+        lyrReq.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+
+        guard let (lyrData, lyrResp) = try? await URLSession.shared.data(for: lyrReq),
+              let lyrHttp = lyrResp as? HTTPURLResponse, lyrHttp.statusCode == 200,
+              let lyrDecoded = try? JSONDecoder().decode(NetEaseLyricResponse.self, from: lyrData),
+              let raw = lyrDecoded.lrc?.lyric else {
+            return nil
+        }
+
+        let normalized = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if normalized.isEmpty || normalized.contains("纯音乐，请欣赏") {
+            return nil
+        }
+        return normalized
     }
 
     // MARK: - KuGou Public Fallback

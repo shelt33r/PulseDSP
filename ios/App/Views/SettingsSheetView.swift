@@ -18,6 +18,7 @@ struct SettingsSheetView: View {
     @AppStorage(PulseSettingsKeys.keepScreenOnPlayer) private var keepScreenOnPlayer: Bool = false
     @AppStorage(PulseSettingsKeys.keepScreenOnLyrics) private var keepScreenOnLyrics: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsOnlineLrclibEnabled) private var lyricsOnlineLrclibEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.lyricsOnlineNeteaseEnabled) private var lyricsOnlineNeteaseEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsOnlineKugouEnabled) private var lyricsOnlineKugouEnabled: Bool = false
 
     @State private var appearanceExpanded: Bool = true
@@ -339,6 +340,7 @@ struct SettingsSheetView: View {
                         let onlineLyricsSummary: String = {
                             var active: [String] = []
                             if lyricsOnlineLrclibEnabled { active.append("LRCLIB") }
+                            if lyricsOnlineNeteaseEnabled { active.append("NetEase") }
                             if lyricsOnlineKugouEnabled { active.append("KuGou") }
                             return active.isEmpty ? strings.settingsOnlineLyricsOffSummary : active.joined(separator: " · ")
                         }()
@@ -358,6 +360,12 @@ struct SettingsSheetView: View {
                                 )
                                 Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
                                 SettingsToggleRow(
+                                    title: strings.lyricsSourceNetease,
+                                    subtitle: strings.lyricsSourceNeteaseSub,
+                                    isOn: $lyricsOnlineNeteaseEnabled
+                                )
+                                Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
+                                SettingsToggleRow(
                                     title: strings.lyricsSourceKugou,
                                     subtitle: strings.lyricsSourceKugouSub,
                                     isOn: $lyricsOnlineKugouEnabled
@@ -365,6 +373,11 @@ struct SettingsSheetView: View {
                             }
                         }
                         .onChange(of: lyricsOnlineLrclibEnabled) { enabled in
+                            if enabled {
+                                lyricsManager.clearNotFoundCacheAndReload(for: playback.currentTrack)
+                            }
+                        }
+                        .onChange(of: lyricsOnlineNeteaseEnabled) { enabled in
                             if enabled {
                                 lyricsManager.clearNotFoundCacheAndReload(for: playback.currentTrack)
                             }

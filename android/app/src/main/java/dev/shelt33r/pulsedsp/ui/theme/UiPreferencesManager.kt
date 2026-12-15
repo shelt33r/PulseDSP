@@ -94,6 +94,11 @@ class UiPreferencesManager(context: Context) {
     )
     val lyricsOnlineLrclib: StateFlow<Boolean> = _lyricsOnlineLrclib.asStateFlow()
 
+    private val _lyricsOnlineNetease = MutableStateFlow(
+        prefs.getBoolean(KEY_LYRICS_ONLINE_NETEASE, false)
+    )
+    val lyricsOnlineNetease: StateFlow<Boolean> = _lyricsOnlineNetease.asStateFlow()
+
     private val _lyricsOnlineKugou = MutableStateFlow(
         prefs.getBoolean(KEY_LYRICS_ONLINE_KUGOU, false)
     )
@@ -142,6 +147,12 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putBoolean(KEY_LYRICS_ONLINE_LRCLIB, enabled).apply()
     }
 
+    fun setLyricsOnlineNetease(enabled: Boolean) {
+        if (_lyricsOnlineNetease.value == enabled) return
+        _lyricsOnlineNetease.value = enabled
+        prefs.edit().putBoolean(KEY_LYRICS_ONLINE_NETEASE, enabled).apply()
+    }
+
     fun setLyricsOnlineKugou(enabled: Boolean) {
         if (_lyricsOnlineKugou.value == enabled) return
         _lyricsOnlineKugou.value = enabled
@@ -157,6 +168,7 @@ class UiPreferencesManager(context: Context) {
         const val KEY_POWER_SAVING_MODE = "power_saving_mode_enabled"
         const val KEY_CUSTOM_HOME_TITLE = "custom_home_title"
         const val KEY_LYRICS_ONLINE_LRCLIB = "lyrics_online_lrclib_enabled"
+        const val KEY_LYRICS_ONLINE_NETEASE = "lyrics_online_netease_enabled"
         const val KEY_LYRICS_ONLINE_KUGOU = "lyrics_online_kugou_enabled"
     }
 }
