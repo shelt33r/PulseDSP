@@ -54,6 +54,9 @@ public:
     void setCompressorPreset(int presetIndex);
     void setCompressorParams(float thresholdDb, float ratio, float attackMs, float releaseMs, float mix);
     void setCompressorOutputGainDb(float gainDb);
+    void setCompressorMakeupDb(float makeupDb);
+    void setCompressorSidechainHpfHz(float hz);
+    void setPostEqOutputGainDb(float gainDb);
     void setEQBypass(bool bypass);
     void setEQBandGain(size_t bandIndex, float gainDb);
     void setLimiterEnabled(bool enabled);

@@ -28,6 +28,7 @@ void DSPPipeline::resetDSPState() noexcept {
     eq_.reset();
     limiter_.reset();
     smoothedOutputGainLin_ = compressorOutputGainLin_.load(std::memory_order_relaxed);
+    smoothedPostEqGainLin_ = postEqOutputGainLin_.load(std::memory_order_relaxed);
     fadeInSamplesRemaining_ = 64;
     compParamsDirty_.store(true, std::memory_order_release);
     eqDirty_.store(true, std::memory_order_release);
@@ -49,6 +50,7 @@ void DSPPipeline::setCompressorBypass(bool bypass) noexcept {
 void DSPPipeline::setCompressorPreset(CompressorPreset preset) noexcept {
     compressorPreset_.store(static_cast<int>(preset), std::memory_order_relaxed);
     compUseCustom_.store(false, std::memory_order_relaxed);
+    compCustomMakeup_.store(false, std::memory_order_relaxed);
     compParamsDirty_.store(true, std::memory_order_release);
 }
 
@@ -62,10 +64,27 @@ void DSPPipeline::setCompressorParams(float thresholdDb, float ratio, float atta
     compParamsDirty_.store(true, std::memory_order_release);
 }
 
+void DSPPipeline::setCompressorMakeupDb(float makeupDb) noexcept {
+    compMakeupDb_.store(std::clamp(makeupDb, -12.0f, 24.0f), std::memory_order_relaxed);
+    compCustomMakeup_.store(true, std::memory_order_relaxed);
+    compParamsDirty_.store(true, std::memory_order_release);
+}
+
+void DSPPipeline::setCompressorSidechainHpfHz(float hz) noexcept {
+    compSidechainHpfHz_.store(std::clamp(hz, 20.0f, 500.0f), std::memory_order_relaxed);
+    compParamsDirty_.store(true, std::memory_order_release);
+}
+
 void DSPPipeline::setCompressorOutputGainDb(float gainDb) noexcept {
     const float clamped = std::clamp(gainDb, -18.0f, 12.0f);
     compressorOutputGainDb_.store(clamped, std::memory_order_relaxed);
     compressorOutputGainLin_.store(std::pow(10.0f, clamped * 0.05f), std::memory_order_relaxed);
+}
+
+void DSPPipeline::setPostEqOutputGainDb(float gainDb) noexcept {
+    const float clamped = std::clamp(gainDb, -18.0f, 12.0f);
+    postEqOutputGainDb_.store(clamped, std::memory_order_relaxed);
+    postEqOutputGainLin_.store(std::pow(10.0f, clamped * 0.05f), std::memory_order_relaxed);
 }
 
 void DSPPipeline::setEQBypass(bool bypass) noexcept {
@@ -135,6 +154,10 @@ void DSPPipeline::processBuiltInCompressor(float* interleaved, size_t frames) no
             compressor_.setReleaseMs(compReleaseMs_.load(std::memory_order_relaxed));
             compressor_.setMix(compMix_.load(std::memory_order_relaxed));
         }
+        if (compCustomMakeup_.load(std::memory_order_relaxed)) {
+            compressor_.setMakeupDb(compMakeupDb_.load(std::memory_order_relaxed));
+        }
+        compressor_.setSidechainHpfHz(compSidechainHpfHz_.load(std::memory_order_relaxed));
     }
     compressor_.process(interleaved, frames);
 }
@@ -159,6 +182,16 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
 
     syncEQParamsRT();
     eq_.process(interleaved, frames);
+
+    const float targetPostEqLin = postEqOutputGainLin_.load(std::memory_order_relaxed);
+    if (std::fabs(targetPostEqLin - smoothedPostEqGainLin_) > 1e-4f || std::fabs(targetPostEqLin - 1.0f) > 1e-4f) {
+        constexpr float kSmooth = 0.005f;
+        for (size_t i = 0; i < frames; ++i) {
+            smoothedPostEqGainLin_ += (targetPostEqLin - smoothedPostEqGainLin_) * kSmooth;
+            interleaved[i * 2] *= smoothedPostEqGainLin_;
+            interleaved[i * 2 + 1] *= smoothedPostEqGainLin_;
+        }
+    }
 
     limiter_.setEnabled(limiterEnabled_.load(std::memory_order_relaxed));
     limiter_.process(interleaved, frames);

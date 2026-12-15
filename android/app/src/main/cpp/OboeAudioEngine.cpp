@@ -761,6 +761,18 @@ void OboeAudioEngine::setCompressorOutputGainDb(float gainDb) {
     pipeline_.setCompressorOutputGainDb(gainDb);
 }
 
+void OboeAudioEngine::setCompressorMakeupDb(float makeupDb) {
+    pipeline_.setCompressorMakeupDb(makeupDb);
+}
+
+void OboeAudioEngine::setCompressorSidechainHpfHz(float hz) {
+    pipeline_.setCompressorSidechainHpfHz(hz);
+}
+
+void OboeAudioEngine::setPostEqOutputGainDb(float gainDb) {
+    pipeline_.setPostEqOutputGainDb(gainDb);
+}
+
 void OboeAudioEngine::setEQBypass(bool bypass) {
     pipeline_.setEQBypass(bypass);
 }

@@ -389,6 +389,36 @@ fun DSPSheet(
                         }
 
                         CompParamSlider(
+                            label = "Makeup",
+                            valueText = String.format(Locale.US, "%+.1f dB", dsp.compressorMakeupDb),
+                            value = dsp.compressorMakeupDb,
+                            range = -12f..24f
+                        ) { raw ->
+                            val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(-12f, 24f)
+                            playback.updateDspSettings {
+                                it.copy(
+                                    compressorBypass = false,
+                                    compressorMakeupDb = snapped
+                                )
+                            }
+                        }
+
+                        CompParamSlider(
+                            label = "Sidechain HPF",
+                            valueText = "${dsp.compressorSidechainHpfHz.roundToInt()} Hz",
+                            value = dsp.compressorSidechainHpfHz,
+                            range = 20f..500f
+                        ) { raw ->
+                            val snapped = ((raw / 5f).roundToInt() * 5f).coerceIn(20f, 500f)
+                            playback.updateDspSettings {
+                                it.copy(
+                                    compressorBypass = false,
+                                    compressorSidechainHpfHz = snapped
+                                )
+                            }
+                        }
+
+                        CompParamSlider(
                             label = "Mix",
                             valueText = "${(dsp.compressorMix * 100f).roundToInt()}%",
                             value = dsp.compressorMix * 100f,
@@ -536,6 +566,21 @@ fun DSPSheet(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            // Section 3.5: Post-EQ Output Level
+            DspSection(title = if (s.isEnglish) "Output Level (Post-EQ)" else "Выходной уровень (после EQ)") {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    CompParamSlider(
+                        label = "Output Level",
+                        valueText = String.format(Locale.US, "%+.1f dB", dsp.postEqOutputDb),
+                        value = dsp.postEqOutputDb,
+                        range = -18f..12f
+                    ) { raw ->
+                        val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(-18f, 12f)
+                        playback.updateDspSettings { it.copy(postEqOutputDb = snapped) }
                     }
                 }
             }

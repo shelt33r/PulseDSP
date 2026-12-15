@@ -6,7 +6,6 @@ namespace pulsedsp {
 
 namespace {
 constexpr float kEpsilon = 1e-9f;
-constexpr float kSidechainHpfHz = 110.0f;
 constexpr double kPi = 3.14159265358979323846;
 
 inline float linToDb(float x) noexcept {
@@ -70,6 +69,18 @@ void Compressor::setReleaseMs(float releaseMs) noexcept {
     updateCoefficients();
 }
 
+void Compressor::setMakeupDb(float makeupDb) noexcept {
+    params_.makeupDb = std::clamp(makeupDb, -12.0f, 24.0f);
+}
+
+void Compressor::setSidechainHpfHz(float hz) noexcept {
+    const float clamped = std::clamp(hz, 20.0f, 500.0f);
+    if (std::fabs(clamped - sidechainHpfHz_) > 0.1f) {
+        sidechainHpfHz_ = clamped;
+        updateCoefficients();
+    }
+}
+
 void Compressor::setMix(float mix) noexcept {
     params_.mix = std::clamp(mix, 0.0f, 1.0f);
 }
@@ -92,8 +103,8 @@ void Compressor::updateCoefficients() noexcept {
     attackCoeff_ = static_cast<float>(std::exp(-1.0 / (0.001 * params_.attackMs * sr)));
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.001 * params_.releaseMs * sr)));
 
-    // 2nd-order Butterworth Sidechain High-Pass Filter (~110 Hz)
-    const double w0 = 2.0 * kPi * static_cast<double>(kSidechainHpfHz) / sr;
+    // 2nd-order Butterworth Sidechain High-Pass Filter
+    const double w0 = 2.0 * kPi * static_cast<double>(sidechainHpfHz_) / sr;
     const double cosw0 = std::cos(w0);
     const double sinw0 = std::sin(w0);
     const double alpha = sinw0 / (2.0 * 0.7071067811865476);

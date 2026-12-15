@@ -38,6 +38,11 @@ enum class PulseFontOption(
         title = "Nunito + Quicksand",
         subtitle = "Латиница и цифры из Lune, кириллица Nunito"
     ),
+    GOOGLE_SANS_FLEX(
+        id = "google_sans_flex",
+        title = "Google Sans Flex Plus",
+        subtitle = "Современный геометрический шрифт Google"
+    ),
     SYSTEM(
         id = "system",
         title = "Системный",

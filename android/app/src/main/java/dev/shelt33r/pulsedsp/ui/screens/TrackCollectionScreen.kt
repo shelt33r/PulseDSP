@@ -213,15 +213,6 @@ fun TrackCollectionScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            Text(
-                text = title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-
-            Spacer(modifier = Modifier.weight(1f))
-
             if (showSortPicker) {
                 Box {
                     Box(

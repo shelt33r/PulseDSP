@@ -496,6 +496,15 @@ class PlaybackController(
         if (prev.compressorOutputDb != next.compressorOutputDb) {
             engine.setCompressorOutputDb(next.compressorOutputDb)
         }
+        if (prev.compressorMakeupDb != next.compressorMakeupDb) {
+            engine.setCompressorMakeupDb(next.compressorMakeupDb)
+        }
+        if (prev.compressorSidechainHpfHz != next.compressorSidechainHpfHz) {
+            engine.setCompressorSidechainHpfHz(next.compressorSidechainHpfHz)
+        }
+        if (prev.postEqOutputDb != next.postEqOutputDb) {
+            engine.setPostEqOutputDb(next.postEqOutputDb)
+        }
         if (prev.eqBypass != next.eqBypass) {
             engine.setEqBypass(next.eqBypass)
         }
@@ -535,6 +544,9 @@ class PlaybackController(
         )
         engine.setCompressorBypass(s.compressorBypass)
         engine.setCompressorOutputDb(s.compressorOutputDb)
+        engine.setCompressorMakeupDb(s.compressorMakeupDb)
+        engine.setCompressorSidechainHpfHz(s.compressorSidechainHpfHz)
+        engine.setPostEqOutputDb(s.postEqOutputDb)
         engine.setEqBypass(s.eqBypass)
         s.eqBands.forEachIndexed { idx, gain ->
             engine.setEqBand(idx, gain)

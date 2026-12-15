@@ -49,8 +49,11 @@ data class DSPSettings(
     val compressorRatio: Float = 4.0f,
     val compressorAttackMs: Float = 10.0f,
     val compressorReleaseMs: Float = 85.0f,
+    val compressorMakeupDb: Float = 2.5f,
+    val compressorSidechainHpfHz: Float = 160.0f,
     val compressorMix: Float = 0.85f,
     val compressorOutputDb: Float = 0.0f,
+    val postEqOutputDb: Float = 0.0f,
     val eqBypass: Boolean = false,
     val eqBands: List<Float> = List(10) { 0.0f },
     val limiterEnabled: Boolean = true,
@@ -90,8 +93,11 @@ data class DSPSettings(
                     compressorRatio = obj.optDouble("compressorRatio", defaults.ratio.toDouble()).toFloat().coerceIn(1f, 20f),
                     compressorAttackMs = obj.optDouble("compressorAttackMs", defaults.attackMs.toDouble()).toFloat().coerceIn(1f, 100f),
                     compressorReleaseMs = obj.optDouble("compressorReleaseMs", defaults.releaseMs.toDouble()).toFloat().coerceIn(10f, 500f),
+                    compressorMakeupDb = obj.optDouble("compressorMakeupDb", 2.5).toFloat().coerceIn(-12f, 24f),
+                    compressorSidechainHpfHz = obj.optDouble("compressorSidechainHpfHz", 160.0).toFloat().coerceIn(20f, 500f),
                     compressorMix = obj.optDouble("compressorMix", defaults.mix.toDouble()).toFloat().coerceIn(0f, 1f),
                     compressorOutputDb = obj.optDouble("compressorOutputDb", 0.0).toFloat().coerceIn(-18f, 12f),
+                    postEqOutputDb = obj.optDouble("postEqOutputDb", 0.0).toFloat().coerceIn(-18f, 12f),
                     eqBypass = obj.optBoolean("eqBypass", false),
                     eqBands = bands,
                     limiterEnabled = obj.optBoolean("limiterEnabled", true),
@@ -112,8 +118,11 @@ data class DSPSettings(
             put("compressorRatio", compressorRatio.toDouble())
             put("compressorAttackMs", compressorAttackMs.toDouble())
             put("compressorReleaseMs", compressorReleaseMs.toDouble())
+            put("compressorMakeupDb", compressorMakeupDb.toDouble())
+            put("compressorSidechainHpfHz", compressorSidechainHpfHz.toDouble())
             put("compressorMix", compressorMix.toDouble())
             put("compressorOutputDb", compressorOutputDb.toDouble())
+            put("postEqOutputDb", postEqOutputDb.toDouble())
             put("eqBypass", eqBypass)
             put("eqBands", JSONArray().apply { eqBands.forEach { put(it.toDouble()) } })
             put("limiterEnabled", limiterEnabled)

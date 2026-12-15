@@ -58,6 +58,13 @@ private fun variableFontFamily(@FontRes resId: Int): FontFamily = FontFamily(
 /** Open-source variable UI font families (SIL OFL) with explicit wght axis settings. */
 val OnestFontFamily: FontFamily = variableFontFamily(R.font.onest_variable)
 val NunitoFontFamily: FontFamily = variableFontFamily(R.font.nunito_variable)
+val GoogleSansFlexFontFamily: FontFamily = FontFamily(
+    Font(resId = R.font.google_sans_flex_regular, weight = FontWeight.Normal),
+    Font(resId = R.font.google_sans_flex_medium, weight = FontWeight.Medium),
+    Font(resId = R.font.google_sans_flex_semibold, weight = FontWeight.SemiBold),
+    Font(resId = R.font.google_sans_flex_bold, weight = FontWeight.Bold),
+    Font(resId = R.font.google_sans_flex_extrabold, weight = FontWeight.ExtraBold)
+)
 
 /**
  * Composite font family: Quicksand (from Lune) for Latin & digits,
@@ -171,6 +178,7 @@ fun PulseFontOption.toFontFamily(): FontFamily = when (this) {
     PulseFontOption.ONEST -> OnestFontFamily
     PulseFontOption.NUNITO -> NunitoFontFamily
     PulseFontOption.NUNITO_QUICKSAND -> NunitoQuicksandFontFamily
+    PulseFontOption.GOOGLE_SANS_FLEX -> GoogleSansFlexFontFamily
     PulseFontOption.SYSTEM -> FontFamily.Default
 }
 

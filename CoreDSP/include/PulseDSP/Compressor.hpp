@@ -24,6 +24,8 @@ public:
     void setRatio(float ratio) noexcept;
     void setAttackMs(float attackMs) noexcept;
     void setReleaseMs(float releaseMs) noexcept;
+    void setMakeupDb(float makeupDb) noexcept;
+    void setSidechainHpfHz(float hz) noexcept;
     void setMix(float mix) noexcept;
     void reset() noexcept;
 
@@ -53,7 +55,8 @@ private:
     float releaseCoeff_{0.0f};
     float envDb_{-96.0f};
 
-    // 2nd-order Butterworth Sidechain High-Pass Filter (~110 Hz) state & coeffs
+    // 2nd-order Butterworth Sidechain High-Pass Filter state & coeffs
+    float sidechainHpfHz_{160.0f};
     float scB0_{1.0f}, scB1_{0.0f}, scB2_{0.0f};
     float scA1_{0.0f}, scA2_{0.0f};
     float scZ1L_{0.0f}, scZ2L_{0.0f};

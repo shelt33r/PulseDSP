@@ -40,9 +40,14 @@ public:
     }
 
     void setCompressorParams(float thresholdDb, float ratio, float attackMs, float releaseMs, float mix) noexcept;
+    void setCompressorMakeupDb(float makeupDb) noexcept;
+    void setCompressorSidechainHpfHz(float hz) noexcept;
 
     void setCompressorOutputGainDb(float gainDb) noexcept;
     float compressorOutputGainDb() const noexcept { return compressorOutputGainDb_.load(std::memory_order_relaxed); }
+
+    void setPostEqOutputGainDb(float gainDb) noexcept;
+    float postEqOutputGainDb() const noexcept { return postEqOutputGainDb_.load(std::memory_order_relaxed); }
 
     void setEQBypass(bool bypass) noexcept;
     bool eqBypass() const noexcept { return eqBypass_.load(std::memory_order_relaxed); }
@@ -86,14 +91,19 @@ private:
     std::atomic<bool> compressorBypass_{false};
     std::atomic<int> compressorPreset_{static_cast<int>(CompressorPreset::RoughRiderPunch)};
     std::atomic<bool> compUseCustom_{false};
+    std::atomic<bool> compCustomMakeup_{false};
     std::atomic<bool> compParamsDirty_{false};
     std::atomic<float> compThresholdDb_{-16.0f};
     std::atomic<float> compRatio_{4.0f};
     std::atomic<float> compAttackMs_{10.0f};
     std::atomic<float> compReleaseMs_{85.0f};
+    std::atomic<float> compMakeupDb_{2.5f};
+    std::atomic<float> compSidechainHpfHz_{160.0f};
     std::atomic<float> compMix_{0.85f};
     std::atomic<float> compressorOutputGainDb_{0.0f};
     std::atomic<float> compressorOutputGainLin_{1.0f};
+    std::atomic<float> postEqOutputGainDb_{0.0f};
+    std::atomic<float> postEqOutputGainLin_{1.0f};
 
     std::atomic<bool> eqBypass_{false};
     std::array<std::atomic<float>, BiquadEQ::kNumBands> eqBandGains_{};
@@ -103,6 +113,7 @@ private:
 
     // Real-time smoothed output gain & anti-click fade-in counter.
     float smoothedOutputGainLin_{1.0f};
+    float smoothedPostEqGainLin_{1.0f};
     size_t fadeInSamplesRemaining_{0};
 };
 

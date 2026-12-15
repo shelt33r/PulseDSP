@@ -331,6 +331,27 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCompressorOutputDb(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCompressorMakeupDb(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat makeupDb) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setCompressorMakeupDb(makeupDb);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCompressorSidechainHpfHz(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat hz) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setCompressorSidechainHpfHz(hz);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetPostEqOutputDb(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat gainDb) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setPostEqOutputGainDb(gainDb);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetEqBypass(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean bypass) {
     auto* wrapper = fromHandle(handle);
