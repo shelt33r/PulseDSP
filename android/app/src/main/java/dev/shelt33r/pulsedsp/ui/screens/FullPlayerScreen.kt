@@ -312,7 +312,7 @@ fun FullPlayerScreen(
                 Spacer(modifier = Modifier.weight(1f))
 
                 Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = displayMode == PlayerDisplayMode.LYRICS,
                         enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) +
                             scaleIn(tween(260, easing = FastOutSlowInEasing), initialScale = 0.85f),
