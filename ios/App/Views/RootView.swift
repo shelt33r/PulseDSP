@@ -83,8 +83,14 @@ struct RootView: View {
                         ProgressView()
                             .tint(.white)
                             .scaleEffect(0.85)
-                        Text(strings.importingProgress)
-                            .font(.system(size: 13, weight: .semibold))
+                        let importLabel: String = {
+                            if let p = library.importProgress, p.totalCount > 1 {
+                                return "\(strings.importingProgress) \(p.processedCount)/\(p.totalCount)"
+                            }
+                            return strings.importingProgress
+                        }()
+                        Text(importLabel)
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
                             .foregroundColor(.white)
                     }
                     .padding(.horizontal, 14)

@@ -31,15 +31,7 @@ struct FullPlayerView: View {
     }
 
     var body: some View {
-        ZStack {
-            StaticBlurredBackdropView(
-                track: track,
-                onAccentColor: { newColor in
-                    accentColor = newColor
-                }
-            )
-
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
                 // Top Header Bar (Android commit d775f980: centered grabber without back arrow, right menu only in Lyrics)
                 HStack {
                     Color.clear.frame(width: 48, height: 36)
@@ -109,7 +101,15 @@ struct FullPlayerView: View {
                 .padding(.horizontal, 22)
                 .padding(.bottom, 16)
                 .padding(.top, 8)
-            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            StaticBlurredBackdropView(
+                track: track,
+                onAccentColor: { newColor in
+                    accentColor = newColor
+                }
+            )
         }
         .offset(y: playerDragOffset)
         .onAppear {

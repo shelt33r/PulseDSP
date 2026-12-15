@@ -9,18 +9,12 @@ actor IncomingImportCoordinator {
     }
 
     func processBatch(
-        items: [(url: URL, accessed: Bool)],
+        urls: [URL],
         audioExtensions: Set<String>,
         allowedExtensions: Set<String>,
         documentsURL: URL,
         importsURL: URL
     ) -> ImportFileResult {
-        defer {
-            for item in items where item.accessed {
-                item.url.stopAccessingSecurityScopedResource()
-            }
-        }
-
         let fm = FileManager.default
         try? fm.createDirectory(at: importsURL, withIntermediateDirectories: true)
 
@@ -33,69 +27,77 @@ actor IncomingImportCoordinator {
         var importedLrc: [(url: URL, originalBaseName: String)] = []
         var rejectedCount = 0
 
-        for item in items {
-            let srcURL = item.url
-            let ext = srcURL.pathExtension.lowercased()
-            guard allowedExtensions.contains(ext) else {
-                rejectedCount += 1
-                continue
-            }
-
-            let isDir = (try? srcURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            guard !isDir else {
-                rejectedCount += 1
-                continue
-            }
-
-            let rawFileName = srcURL.lastPathComponent.isEmpty ? "Imported.\(ext)" : srcURL.lastPathComponent
-            let srcResolved = srcURL.standardizedFileURL.resolvingSymlinksInPath()
-
-            // If file already resides in Documents/Imports/, avoid duplicating it.
-            let importsResolved = importsURL.standardizedFileURL.resolvingSymlinksInPath()
-            if srcResolved.deletingLastPathComponent().path == importsResolved.path,
-               fm.fileExists(atPath: srcResolved.path) {
-                let relPath = srcResolved.path.hasPrefix(docsPath + "/")
-                    ? String(srcResolved.path.dropFirst(docsPath.count + 1))
-                    : "Imports/\(srcResolved.lastPathComponent)"
-                if audioExtensions.contains(ext) {
-                    importedAudio.append((url: srcResolved, relativePath: relPath))
-                } else if ext == "lrc" {
-                    let baseName = srcResolved.deletingPathExtension().lastPathComponent
-                    importedLrc.append((url: srcResolved, originalBaseName: baseName))
+        for srcURL in urls {
+            autoreleasepool { () -> Void in
+                let accessed = srcURL.startAccessingSecurityScopedResource()
+                defer {
+                    if accessed {
+                        srcURL.stopAccessingSecurityScopedResource()
+                    }
                 }
-                continue
-            }
 
-            let destURL = Self.uniqueDestinationURL(in: importsURL, fileName: rawFileName)
-            let isInInbox = srcResolved.path.hasPrefix(inboxPrefix) || srcURL.standardizedFileURL.path.contains("/Documents/Inbox/")
+                let ext = srcURL.pathExtension.lowercased()
+                guard allowedExtensions.contains(ext) else {
+                    rejectedCount += 1
+                    return
+                }
 
-            var success = false
-            if isInInbox {
-                do {
-                    try fm.moveItem(at: srcURL, to: destURL)
-                    success = true
-                } catch {
+                let isDir = (try? srcURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                guard !isDir else {
+                    rejectedCount += 1
+                    return
+                }
+
+                let rawFileName = srcURL.lastPathComponent.isEmpty ? "Imported.\(ext)" : srcURL.lastPathComponent
+                let srcResolved = srcURL.standardizedFileURL.resolvingSymlinksInPath()
+
+                // If file already resides in Documents/Imports/, avoid duplicating it.
+                let importsResolved = importsURL.standardizedFileURL.resolvingSymlinksInPath()
+                if srcResolved.deletingLastPathComponent().path == importsResolved.path,
+                   fm.fileExists(atPath: srcResolved.path) {
+                    let relPath = srcResolved.path.hasPrefix(docsPath + "/")
+                        ? String(srcResolved.path.dropFirst(docsPath.count + 1))
+                        : "Imports/\(srcResolved.lastPathComponent)"
+                    if audioExtensions.contains(ext) {
+                        importedAudio.append((url: srcResolved, relativePath: relPath))
+                    } else if ext == "lrc" {
+                        let baseName = srcResolved.deletingPathExtension().lastPathComponent
+                        importedLrc.append((url: srcResolved, originalBaseName: baseName))
+                    }
+                    return
+                }
+
+                let destURL = Self.uniqueDestinationURL(in: importsURL, fileName: rawFileName)
+                let isInInbox = srcResolved.path.hasPrefix(inboxPrefix) || srcURL.standardizedFileURL.path.contains("/Documents/Inbox/")
+
+                var success = false
+                if isInInbox {
+                    do {
+                        try fm.moveItem(at: srcURL, to: destURL)
+                        success = true
+                    } catch {
+                        success = Self.coordinatedCopy(from: srcURL, to: destURL)
+                    }
+                } else {
                     success = Self.coordinatedCopy(from: srcURL, to: destURL)
                 }
-            } else {
-                success = Self.coordinatedCopy(from: srcURL, to: destURL)
-            }
 
-            guard success else {
-                rejectedCount += 1
-                continue
-            }
+                guard success else {
+                    rejectedCount += 1
+                    return
+                }
 
-            let destResolved = destURL.standardizedFileURL.resolvingSymlinksInPath()
-            let relPath = destResolved.path.hasPrefix(docsPath + "/")
-                ? String(destResolved.path.dropFirst(docsPath.count + 1))
-                : "Imports/\(destURL.lastPathComponent)"
+                let destResolved = destURL.standardizedFileURL.resolvingSymlinksInPath()
+                let relPath = destResolved.path.hasPrefix(docsPath + "/")
+                    ? String(destResolved.path.dropFirst(docsPath.count + 1))
+                    : "Imports/\(destURL.lastPathComponent)"
 
-            if audioExtensions.contains(ext) {
-                importedAudio.append((url: destURL, relativePath: relPath))
-            } else if ext == "lrc" {
-                let baseName = (rawFileName as NSString).deletingPathExtension
-                importedLrc.append((url: destURL, originalBaseName: baseName))
+                if audioExtensions.contains(ext) {
+                    importedAudio.append((url: destURL, relativePath: relPath))
+                } else if ext == "lrc" {
+                    let baseName = (rawFileName as NSString).deletingPathExtension
+                    importedLrc.append((url: destURL, originalBaseName: baseName))
+                }
             }
         }
 
@@ -160,7 +162,7 @@ final class IncomingImportHandler: ObservableObject {
     static let allowedExtensions: Set<String> = audioExtensions.union(["lrc"])
 
     private let coordinator = IncomingImportCoordinator()
-    private var pendingItems: [(url: URL, accessed: Bool)] = []
+    private var pendingURLs: [URL] = []
     private var coalesceTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
 
@@ -180,10 +182,7 @@ final class IncomingImportHandler: ObservableObject {
             return
         }
 
-        // Pair security-scoped resource acquisition immediately on receipt;
-        // release happens on background after file move/copy completes.
-        let accessed = url.startAccessingSecurityScopedResource()
-        pendingItems.append((url: url, accessed: accessed))
+        pendingURLs.append(url)
 
         coalesceTask?.cancel()
         coalesceTask = Task { [weak self, weak library, weak playback, weak lyricsManager] in
@@ -202,8 +201,8 @@ final class IncomingImportHandler: ObservableObject {
         playback: PlaybackController,
         lyricsManager: LyricsManager
     ) async {
-        let batch = pendingItems
-        pendingItems.removeAll()
+        let batch = pendingURLs
+        pendingURLs.removeAll()
         coalesceTask = nil
         guard !batch.isEmpty else { return }
 
@@ -215,7 +214,7 @@ final class IncomingImportHandler: ObservableObject {
         let artworkDir = library.artworkDirectoryURL
 
         let result = await coordinator.processBatch(
-            items: batch,
+            urls: batch,
             audioExtensions: Self.audioExtensions,
             allowedExtensions: Self.allowedExtensions,
             documentsURL: docsURL,

@@ -248,28 +248,32 @@ struct StaticBlurredBackdropView: View {
     }
 
     var body: some View {
-        ZStack {
-            PulseTheme.playerBackground(oled: oledModeEnabled)
+        GeometryReader { geo in
+            ZStack {
+                PulseTheme.playerBackground(oled: oledModeEnabled)
 
-            if effectiveBlurEnabled, let img = backdropImage {
-                Image(uiImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .ignoresSafeArea()
-            }
+                if effectiveBlurEnabled, let img = backdropImage {
+                    Image(uiImage: img)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                }
 
-            if effectiveBlurEnabled {
-                LinearGradient(
-                    colors: [
-                        Color.black.opacity(oledModeEnabled ? 0.38 : 0.28),
-                        Color.black.opacity(oledModeEnabled ? 0.56 : 0.45),
-                        Color.black.opacity(oledModeEnabled ? 0.88 : 0.76)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
+                if effectiveBlurEnabled {
+                    LinearGradient(
+                        colors: [
+                            Color.black.opacity(oledModeEnabled ? 0.38 : 0.28),
+                            Color.black.opacity(oledModeEnabled ? 0.56 : 0.45),
+                            Color.black.opacity(oledModeEnabled ? 0.88 : 0.76)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
         }
         .ignoresSafeArea()
         .onAppear { loadBackdrop() }

@@ -19,11 +19,11 @@ struct MusicFilePicker: UIViewControllerRepresentable {
     }()
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        // asCopy: iOS copies picked files into the app sandbox so no external
-        // security-scoped bookmarks are needed (sideloaded / certificate-signed builds).
+        // asCopy: false avoids iOS fileproviderd pre-copy timeouts/limits when picking 100+ files at once;
+        // LibraryManager.importFiles acquires and releases each security-scoped URL one by one during copy.
         let picker = UIDocumentPickerViewController(
             forOpeningContentTypes: Self.audioContentTypes,
-            asCopy: true
+            asCopy: false
         )
         picker.delegate = context.coordinator
         picker.allowsMultipleSelection = true

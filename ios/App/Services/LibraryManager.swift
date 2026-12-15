@@ -35,6 +35,7 @@ final class LibraryManager: ObservableObject {
     @Published private(set) var isScanning: Bool = false
     @Published private(set) var isImporting: Bool = false
     @Published private(set) var scanProgress: LibraryScanProgress? = nil
+    @Published private(set) var importProgress: LibraryScanProgress? = nil
     @Published var sortOrder: TrackSortOrder = .trackNumber {
         didSet {
             UserDefaults.standard.set(sortOrder.rawValue, forKey: Self.sortOrderKey)
@@ -212,7 +213,15 @@ final class LibraryManager: ObservableObject {
 
         Task.detached(priority: .utility) {
             let fm = FileManager.default
-            var discovered: [Track] = []
+            struct CandidateFile {
+                let url: URL
+                let relPath: String
+                let modDate: Date
+                let addDate: Date
+                let fileSize: Int64
+            }
+
+            var candidates: [CandidateFile] = []
             var seenIds = Set<String>()
 
             if let enumerator = fm.enumerator(
@@ -237,34 +246,59 @@ final class LibraryManager: ObservableObject {
                     let modDate = res.contentModificationDate ?? Date.distantPast
                     let addDate = res.creationDate ?? modDate
                     let fileSize = Int64(res.fileSize ?? 0)
-
-                    if let cached = existingById[relPath],
-                       abs(cached.modifiedDate.timeIntervalSince(modDate)) < 1.0,
-                       cached.fileSize == fileSize {
-                        discovered.append(cached)
-                        continue
-                    }
-
-                    let parsed = await Self.extractTrackMetadata(
+                    candidates.append(CandidateFile(
                         url: obj,
-                        trackId: relPath,
-                        relativePath: relPath,
-                        fileSize: fileSize,
-                        dateAdded: addDate,
-                        modifiedDate: modDate,
-                        artworkDir: artDir
-                    )
-                    discovered.append(parsed)
+                        relPath: relPath,
+                        modDate: modDate,
+                        addDate: addDate,
+                        fileSize: fileSize
+                    ))
                 }
             }
 
-            let total = discovered.count
-            await MainActor.run {
-                self.scanProgress = LibraryScanProgress(
-                    processedCount: total,
-                    totalCount: total,
-                    currentFileName: ""
-                )
+            let total = candidates.count
+            var discovered: [Track] = []
+            discovered.reserveCapacity(total)
+            var newlyParsedSinceFlush = 0
+
+            for (idx, item) in candidates.enumerated() {
+                if let cached = existingById[item.relPath],
+                   abs(cached.modifiedDate.timeIntervalSince(item.modDate)) < 1.0,
+                   cached.fileSize == item.fileSize {
+                    discovered.append(cached)
+                } else {
+                    let parsed = await Self.extractTrackMetadata(
+                        url: item.url,
+                        trackId: item.relPath,
+                        relativePath: item.relPath,
+                        fileSize: item.fileSize,
+                        dateAdded: item.addDate,
+                        modifiedDate: item.modDate,
+                        artworkDir: artDir
+                    )
+                    discovered.append(parsed)
+                    newlyParsedSinceFlush += 1
+                }
+
+                let processed = idx + 1
+                if idx == 0 || processed % 5 == 0 || processed == total {
+                    let name = item.url.lastPathComponent
+                    await MainActor.run {
+                        self.scanProgress = LibraryScanProgress(
+                            processedCount: processed,
+                            totalCount: total,
+                            currentFileName: name
+                        )
+                    }
+                }
+
+                if newlyParsedSinceFlush >= 20 {
+                    newlyParsedSinceFlush = 0
+                    let snapshot = Self.sorted(discovered, by: currentSort)
+                    await MainActor.run {
+                        self.tracks = snapshot
+                    }
+                }
             }
 
             let sorted = Self.sorted(discovered, by: currentSort)
@@ -291,50 +325,73 @@ final class LibraryManager: ObservableObject {
     func importFiles(from urls: [URL]) {
         guard !urls.isEmpty else { return }
         ensureDirectories()
-        isImporting = true
 
         let targetRoot = Self.documentsURL
         let audioExts = supportedExtensions
         let importableExts = audioExts.union(["lrc", "txt"])
 
-        // Reject network URLs and acquire security-scoped access synchronously while URLs are valid
+        // Reject network URLs; acquire & release security-scoped access one file at a time
+        // in the background loop so 300+ file imports never exceed iOS's per-process sandbox extension limit.
         let localURLs = urls.filter { url in
             if let scheme = url.scheme?.lowercased(), ["http", "https", "ftp", "sftp"].contains(scheme) {
                 return false
             }
             return true
         }
-        let scopedURLs: [(url: URL, accessed: Bool)] = localURLs.map { url in
-            (url, url.startAccessingSecurityScopedResource())
-        }
+        guard !localURLs.isEmpty else { return }
+
+        isImporting = true
+        importProgress = LibraryScanProgress(
+            processedCount: 0,
+            totalCount: localURLs.count,
+            currentFileName: ""
+        )
 
         Task.detached(priority: .userInitiated) {
-            defer {
-                for entry in scopedURLs where entry.accessed {
-                    entry.url.stopAccessingSecurityScopedResource()
-                }
-            }
-
             var copiedAudio = false
-            for entry in scopedURLs {
-                let srcURL = entry.url
-                let isDir = (try? srcURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-                if isDir {
-                    if Self.copyDirectoryContents(from: srcURL, into: targetRoot, allowedExtensions: importableExts, audioExtensions: audioExts) {
-                        copiedAudio = true
+            let total = localURLs.count
+
+            for (idx, srcURL) in localURLs.enumerated() {
+                autoreleasepool {
+                    let accessed = srcURL.startAccessingSecurityScopedResource()
+                    defer {
+                        if accessed {
+                            srcURL.stopAccessingSecurityScopedResource()
+                        }
                     }
-                } else {
-                    let ext = srcURL.pathExtension.lowercased()
-                    guard importableExts.contains(ext) else { continue }
-                    let destURL = targetRoot.appendingPathComponent(srcURL.lastPathComponent)
-                    if Self.coordinatedCopy(from: srcURL, to: destURL), audioExts.contains(ext) {
-                        copiedAudio = true
+
+                    let isDir = (try? srcURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                    if isDir {
+                        if Self.copyDirectoryContents(from: srcURL, into: targetRoot, allowedExtensions: importableExts, audioExtensions: audioExts) {
+                            copiedAudio = true
+                        }
+                    } else {
+                        let ext = srcURL.pathExtension.lowercased()
+                        if importableExts.contains(ext) {
+                            let destURL = targetRoot.appendingPathComponent(srcURL.lastPathComponent)
+                            if Self.coordinatedCopy(from: srcURL, to: destURL), audioExts.contains(ext) {
+                                copiedAudio = true
+                            }
+                        }
+                    }
+                }
+
+                let processed = idx + 1
+                if idx == 0 || processed % 5 == 0 || processed == total {
+                    let name = srcURL.lastPathComponent
+                    await MainActor.run {
+                        self.importProgress = LibraryScanProgress(
+                            processedCount: processed,
+                            totalCount: total,
+                            currentFileName: name
+                        )
                     }
                 }
             }
 
             await MainActor.run {
                 self.isImporting = false
+                self.importProgress = nil
                 if copiedAudio {
                     self.rescan()
                 }
@@ -345,13 +402,18 @@ final class LibraryManager: ObservableObject {
     func importFolder(from folderURL: URL) {
         ensureDirectories()
         isImporting = true
+        importProgress = LibraryScanProgress(
+            processedCount: 0,
+            totalCount: 0,
+            currentFileName: folderURL.lastPathComponent
+        )
 
         let targetRoot = Self.documentsURL
         let audioExts = supportedExtensions
         let importableExts = audioExts.union(["lrc", "txt"])
-        let accessed = folderURL.startAccessingSecurityScopedResource()
 
         Task.detached(priority: .userInitiated) {
+            let accessed = folderURL.startAccessingSecurityScopedResource()
             defer {
                 if accessed {
                     folderURL.stopAccessingSecurityScopedResource()
@@ -367,6 +429,7 @@ final class LibraryManager: ObservableObject {
 
             await MainActor.run {
                 self.isImporting = false
+                self.importProgress = nil
                 if copiedAudio {
                     self.rescan()
                 }
@@ -403,19 +466,21 @@ final class LibraryManager: ObservableObject {
         var copiedAudio = false
 
         while let obj = enumerator.nextObject() as? URL {
-            let ext = obj.pathExtension.lowercased()
-            guard allowedExtensions.contains(ext) else { continue }
-            guard let res = try? obj.resourceValues(forKeys: [.isRegularFileKey]),
-                  res.isRegularFile == true else { continue }
+            autoreleasepool {
+                let ext = obj.pathExtension.lowercased()
+                guard allowedExtensions.contains(ext) else { return }
+                guard let res = try? obj.resourceValues(forKeys: [.isRegularFileKey]),
+                      res.isRegularFile == true else { return }
 
-            let fileResolved = obj.standardizedFileURL.resolvingSymlinksInPath()
-            let relPath = fileResolved.path.hasPrefix(srcBasePath)
-                ? String(fileResolved.path.dropFirst(srcBasePath.count))
-                : obj.lastPathComponent
-            let destURL = destBase.appendingPathComponent(relPath)
+                let fileResolved = obj.standardizedFileURL.resolvingSymlinksInPath()
+                let relPath = fileResolved.path.hasPrefix(srcBasePath)
+                    ? String(fileResolved.path.dropFirst(srcBasePath.count))
+                    : obj.lastPathComponent
+                let destURL = destBase.appendingPathComponent(relPath)
 
-            if coordinatedCopy(from: obj, to: destURL), audioExtensions.contains(ext) {
-                copiedAudio = true
+                if coordinatedCopy(from: obj, to: destURL), audioExtensions.contains(ext) {
+                    copiedAudio = true
+                }
             }
         }
         return copiedAudio
