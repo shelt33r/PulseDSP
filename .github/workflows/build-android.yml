@@ -1,16 +1,6 @@
 name: Build Android APK
 
 on:
-  push:
-    paths:
-      - 'CoreDSP/**'
-      - 'android/**'
-      - '.github/workflows/build-android.yml'
-  pull_request:
-    paths:
-      - 'CoreDSP/**'
-      - 'android/**'
-      - '.github/workflows/build-android.yml'
   workflow_dispatch:
     inputs:
       version_name:

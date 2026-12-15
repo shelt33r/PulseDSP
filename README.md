@@ -76,7 +76,7 @@ PulseDSP/
 3. Подпишите и установите `.ipa` через **AltStore** / **SideStore** / **GBox**.
 
 ### Android (`.apk`)
-1. Запускается автоматически при `push`/`pull_request` в `CoreDSP/**` или `android/**`, а также вручную через **Actions -> Build Android APK -> Run workflow**.
+1. Запустите сборку вручную на GitHub: **Actions -> Build Android APK -> Run workflow**.
 2. Workflow прогонит C++17 тесты `CoreDSP` и соберёт release APK для `arm64-v8a` и `armeabi-v7a` (артефакт **`PulseDSP-apk`**, файл `PulseDSP.apk`).
 3. Установите `PulseDSP.apk` напрямую на устройство с Android 9.0+.
 
