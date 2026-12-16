@@ -129,13 +129,6 @@ struct OnThisDeviceView: View {
 
                 Spacer()
 
-                Text(title)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-
-                Spacer()
-
                 if showSortPicker {
                     Menu {
                         ForEach(TrackSortOrder.allCases) { order in
