@@ -555,7 +555,7 @@ private fun ArtworkModeContent(
             .padding(horizontal = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.weight(0.45f))
+        Spacer(modifier = Modifier.weight(0.22f))
 
         ArtworkImage(
             library = library,
@@ -570,7 +570,7 @@ private fun ArtworkModeContent(
                 .shadow(if (isPlaying) 24.dp else 10.dp, RoundedCornerShape(cornerRadiusDp.dp))
         )
 
-        Spacer(modifier = Modifier.weight(0.55f))
+        Spacer(modifier = Modifier.weight(0.78f))
 
         Row(
             modifier = Modifier
