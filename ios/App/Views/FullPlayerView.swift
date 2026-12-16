@@ -265,6 +265,8 @@ struct FullPlayerView: View {
         let shadowOpacity: Double = playback.isPlaying ? 0.48 : 0.26
 
         return VStack(spacing: 18) {
+            Spacer(minLength: 8)
+
             Color.clear
                 .aspectRatio(1.0, contentMode: .fit)
                 .overlay {
