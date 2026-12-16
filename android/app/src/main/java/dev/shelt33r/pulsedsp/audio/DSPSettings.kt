@@ -29,7 +29,7 @@ enum class BuiltInCompressorPreset(val rawValue: Int, val title: String) {
     HEAVY_SMASH(3, "Heavy Smash");
 
     fun defaultParams(): CompressorPresetParams = when (this) {
-        ROUGH_RIDER_PUNCH -> CompressorPresetParams(-16f, 4.0f, 10f, 85f, 0.85f)
+        ROUGH_RIDER_PUNCH -> CompressorPresetParams(-16f, 2.0f, 50f, 80f, 0.50f)
         WARM_GLUE -> CompressorPresetParams(-14f, 2.5f, 20f, 140f, 0.80f)
         VOCAL_PRESS -> CompressorPresetParams(-18f, 3.5f, 8f, 100f, 0.90f)
         HEAVY_SMASH -> CompressorPresetParams(-22f, 7.0f, 3f, 60f, 0.90f)
@@ -46,12 +46,12 @@ data class DSPSettings(
     val compressorPreset: BuiltInCompressorPreset = BuiltInCompressorPreset.ROUGH_RIDER_PUNCH,
     val compressorBypass: Boolean = false,
     val compressorThresholdDb: Float = -16.0f,
-    val compressorRatio: Float = 4.0f,
-    val compressorAttackMs: Float = 10.0f,
-    val compressorReleaseMs: Float = 85.0f,
-    val compressorMakeupDb: Float = 2.5f,
+    val compressorRatio: Float = 2.0f,
+    val compressorAttackMs: Float = 50.0f,
+    val compressorReleaseMs: Float = 80.0f,
+    val compressorMakeupDb: Float = 4.0f,
     val compressorSidechainHpfHz: Float = 160.0f,
-    val compressorMix: Float = 0.85f,
+    val compressorMix: Float = 0.50f,
     val compressorOutputDb: Float = 0.0f,
     val postEqOutputDb: Float = 0.0f,
     val eqBypass: Boolean = false,
@@ -93,7 +93,7 @@ data class DSPSettings(
                     compressorRatio = obj.optDouble("compressorRatio", defaults.ratio.toDouble()).toFloat().coerceIn(1f, 20f),
                     compressorAttackMs = obj.optDouble("compressorAttackMs", defaults.attackMs.toDouble()).toFloat().coerceIn(1f, 100f),
                     compressorReleaseMs = obj.optDouble("compressorReleaseMs", defaults.releaseMs.toDouble()).toFloat().coerceIn(10f, 500f),
-                    compressorMakeupDb = obj.optDouble("compressorMakeupDb", 2.5).toFloat().coerceIn(-12f, 24f),
+                    compressorMakeupDb = obj.optDouble("compressorMakeupDb", 4.0).toFloat().coerceIn(-12f, 24f),
                     compressorSidechainHpfHz = obj.optDouble("compressorSidechainHpfHz", 160.0).toFloat().coerceIn(20f, 500f),
                     compressorMix = obj.optDouble("compressorMix", defaults.mix.toDouble()).toFloat().coerceIn(0f, 1f),
                     compressorOutputDb = obj.optDouble("compressorOutputDb", 0.0).toFloat().coerceIn(-18f, 12f),

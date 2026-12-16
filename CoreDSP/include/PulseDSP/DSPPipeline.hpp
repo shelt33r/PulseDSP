@@ -94,12 +94,12 @@ private:
     std::atomic<bool> compCustomMakeup_{false};
     std::atomic<bool> compParamsDirty_{false};
     std::atomic<float> compThresholdDb_{-16.0f};
-    std::atomic<float> compRatio_{4.0f};
-    std::atomic<float> compAttackMs_{10.0f};
-    std::atomic<float> compReleaseMs_{85.0f};
-    std::atomic<float> compMakeupDb_{2.5f};
+    std::atomic<float> compRatio_{2.0f};
+    std::atomic<float> compAttackMs_{50.0f};
+    std::atomic<float> compReleaseMs_{80.0f};
+    std::atomic<float> compMakeupDb_{4.0f};
     std::atomic<float> compSidechainHpfHz_{160.0f};
-    std::atomic<float> compMix_{0.85f};
+    std::atomic<float> compMix_{0.50f};
     std::atomic<float> compressorOutputGainDb_{0.0f};
     std::atomic<float> compressorOutputGainLin_{1.0f};
     std::atomic<float> postEqOutputGainDb_{0.0f};

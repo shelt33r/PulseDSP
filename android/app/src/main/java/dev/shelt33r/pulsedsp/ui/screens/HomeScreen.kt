@@ -180,7 +180,7 @@ fun HomeScreen(
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .background(PulseTheme.Accent.copy(alpha = 0.14f))
                                     .clickable { shuffleSeed++ }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -546,6 +546,7 @@ private fun ForYouCollageCard(
         Text(
             text = subtitle,
             fontSize = 12.5.sp,
+            lineHeight = 15.5.sp,
             color = PulseTheme.SecondaryText,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis

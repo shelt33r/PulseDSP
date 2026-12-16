@@ -129,10 +129,11 @@ fun PulseDSPTheme(
     val fontFamily = remember(fontOption) { fontOption.toFontFamily() }
     val typography = remember(fontFamily) { createPulseTypography(fontFamily) }
     val strings = remember(language) { pulseStrings(language) }
-    val baseStyle = remember(fontFamily) {
+    val baseStyle = remember(fontFamily, fontOption) {
         TextStyle(
             fontFamily = fontFamily,
-            platformStyle = PulsePlatformStyle
+            platformStyle = PulsePlatformStyle,
+            letterSpacing = if (fontOption == PulseFontOption.INTER) (-0.25).sp else 0.sp
         )
     }
 

@@ -25,7 +25,7 @@ Compressor::Compressor() noexcept {
 Compressor::Params Compressor::paramsForPreset(CompressorPreset preset) noexcept {
     switch (preset) {
         case CompressorPreset::RoughRiderPunch:
-            return {-16.0f, 4.0f, 10.0f, 85.0f, 5.0f, 2.5f, 0.20f, 0.85f};
+            return {-16.0f, 2.0f, 50.0f, 80.0f, 5.0f, 4.0f, 0.20f, 0.50f};
         case CompressorPreset::WarmGlue:
             return {-14.0f, 2.5f, 20.0f, 140.0f, 6.0f, 1.5f, 0.12f, 0.80f};
         case CompressorPreset::VocalPress:
@@ -33,7 +33,7 @@ Compressor::Params Compressor::paramsForPreset(CompressorPreset preset) noexcept
         case CompressorPreset::HeavySmash:
             return {-22.0f, 7.0f, 3.0f, 60.0f, 4.0f, 4.5f, 0.28f, 0.90f};
     }
-    return {-16.0f, 4.0f, 10.0f, 85.0f, 5.0f, 2.5f, 0.20f, 0.85f};
+    return {-16.0f, 2.0f, 50.0f, 80.0f, 5.0f, 4.0f, 0.20f, 0.50f};
 }
 
 void Compressor::setSampleRate(double sampleRate) noexcept {

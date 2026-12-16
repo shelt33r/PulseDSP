@@ -41,7 +41,7 @@ enum BuiltInCompressorPreset: Int, Codable, CaseIterable, Identifiable, Sendable
 
     func defaultParams() -> CompressorPresetParams {
         switch self {
-        case .roughRiderPunch: return CompressorPresetParams(thresholdDb: -16.0, ratio: 4.0, attackMs: 10.0, releaseMs: 85.0, mix: 0.85)
+        case .roughRiderPunch: return CompressorPresetParams(thresholdDb: -16.0, ratio: 2.0, attackMs: 50.0, releaseMs: 80.0, mix: 0.50)
         case .warmGlue:        return CompressorPresetParams(thresholdDb: -14.0, ratio: 2.5, attackMs: 20.0, releaseMs: 140.0, mix: 0.80)
         case .vocalPress:      return CompressorPresetParams(thresholdDb: -18.0, ratio: 3.5, attackMs: 8.0, releaseMs: 100.0, mix: 0.90)
         case .heavySmash:      return CompressorPresetParams(thresholdDb: -22.0, ratio: 7.0, attackMs: 3.0, releaseMs: 60.0, mix: 0.90)
@@ -55,12 +55,12 @@ struct DSPSettings: Codable, Equatable, Sendable {
     var compressorPreset: BuiltInCompressorPreset = .roughRiderPunch
     var compressorBypass: Bool = false
     var compressorThresholdDb: Float = -16.0
-    var compressorRatio: Float = 4.0
-    var compressorAttackMs: Float = 10.0
-    var compressorReleaseMs: Float = 85.0
-    var compressorMakeupDb: Float = 2.5
+    var compressorRatio: Float = 2.0
+    var compressorAttackMs: Float = 50.0
+    var compressorReleaseMs: Float = 80.0
+    var compressorMakeupDb: Float = 4.0
     var compressorSidechainHpfHz: Float = 160.0
-    var compressorMix: Float = 0.85
+    var compressorMix: Float = 0.50
     var compressorOutputDb: Float = 0.0
     var postEqOutputDb: Float = 0.0
     var eqBypass: Bool = false
@@ -88,7 +88,7 @@ struct DSPSettings: Codable, Equatable, Sendable {
         compressorRatio = try c.decodeIfPresent(Float.self, forKey: .compressorRatio) ?? defaults.ratio
         compressorAttackMs = try c.decodeIfPresent(Float.self, forKey: .compressorAttackMs) ?? defaults.attackMs
         compressorReleaseMs = try c.decodeIfPresent(Float.self, forKey: .compressorReleaseMs) ?? defaults.releaseMs
-        compressorMakeupDb = try c.decodeIfPresent(Float.self, forKey: .compressorMakeupDb) ?? 2.5
+        compressorMakeupDb = try c.decodeIfPresent(Float.self, forKey: .compressorMakeupDb) ?? 4.0
         compressorSidechainHpfHz = try c.decodeIfPresent(Float.self, forKey: .compressorSidechainHpfHz) ?? 160.0
         compressorMix = try c.decodeIfPresent(Float.self, forKey: .compressorMix) ?? defaults.mix
         compressorOutputDb = try c.decodeIfPresent(Float.self, forKey: .compressorOutputDb) ?? 0.0
