@@ -123,13 +123,15 @@ struct PulseMainTopBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 PulseDSPLogoIcon(size: 32)
 
                 Text(title)
-                    .font(.system(size: 30, weight: .bold))
+                    .font(.system(size: 28, weight: .bold))
                     .foregroundColor(.white)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .allowsTightening(true)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 Button(action: onRescan) {

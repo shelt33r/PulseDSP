@@ -45,15 +45,14 @@ struct FullPlayerView: View {
 
                     Spacer()
 
-                    Button {
-                        dismissPlayer()
-                    } label: {
-                        Capsule()
-                            .fill(Color.white.opacity(0.30))
-                            .frame(width: 38, height: 5)
-                            .frame(width: 72, height: 28)
-                            .contentShape(Rectangle())
-                    }
+                    Capsule()
+                        .fill(Color.white.opacity(0.30))
+                        .frame(width: 38, height: 5)
+                        .frame(width: 72, height: 28)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            dismissPlayer()
+                        }
 
                     Spacer()
 
@@ -75,7 +74,6 @@ struct FullPlayerView: View {
                     switch displayMode {
                     case .artwork:
                         artworkModeContent
-                            .gesture(artworkDismissGesture)
                     case .lyrics:
                         ZStack(alignment: .top) {
                             LyricsView(
@@ -117,10 +115,11 @@ struct FullPlayerView: View {
                     accentColor = newColor
                 }
             )
-            .ignoresSafeArea()
             .clipShape(RoundedRectangle(cornerRadius: dragCornerRadius, style: .continuous))
+            .ignoresSafeArea()
         }
         .contentShape(Rectangle())
+        .gesture(artworkDismissGesture)
         .offset(y: playerDragOffset)
         .onAppear {
             updateIdleTimer()
@@ -189,11 +188,12 @@ struct FullPlayerView: View {
     private var headerSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 10)
             .onChanged { value in
-                guard !isDismissing, value.translation.height > 0 else { return }
+                guard !isDismissing else { return }
+                let dy = max(0, value.translation.height)
                 if isLyricsVisible || displayMode == .queue {
-                    lyricsDragOffset = value.translation.height
+                    lyricsDragOffset = dy
                 } else {
-                    playerDragOffset = value.translation.height
+                    playerDragOffset = dy
                 }
             }
             .onEnded { value in
@@ -244,11 +244,11 @@ struct FullPlayerView: View {
     private var artworkDismissGesture: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard !isDismissing, value.translation.height > 0 else { return }
-                playerDragOffset = value.translation.height
+                guard displayMode == .artwork, !isDismissing else { return }
+                playerDragOffset = max(0, value.translation.height)
             }
             .onEnded { value in
-                guard !isDismissing else { return }
+                guard displayMode == .artwork, !isDismissing else { return }
                 if value.translation.height > 110 || value.predictedEndTranslation.height > 200 {
                     dismissPlayer()
                 } else {
@@ -359,6 +359,7 @@ struct FullPlayerView: View {
             .padding(.horizontal, 22)
             .padding(.bottom, 8)
         }
+        .contentShape(Rectangle())
     }
 
     private var lyricsMenuButton: some View {

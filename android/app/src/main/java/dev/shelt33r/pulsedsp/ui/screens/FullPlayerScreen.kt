@@ -206,6 +206,11 @@ fun FullPlayerScreen(
     val playerDragOffsetY = remember { Animatable(0f) }
     val lyricsDragOffsetY = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val dragCornerRadius = if (playerDragOffsetY.value > 0f) {
+        (playerDragOffsetY.value * 0.10f).coerceIn(0f, 36f).dp
+    } else {
+        0.dp
+    }
 
     LaunchedEffect(displayMode) {
         lyricsDragOffsetY.snapTo(0f)
@@ -218,6 +223,7 @@ fun FullPlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, playerDragOffsetY.value.roundToInt()) }
+            .clip(RoundedCornerShape(dragCornerRadius))
             .background(Color(0xFF101014))
     ) {
         StaticBlurredBackdrop(
@@ -230,6 +236,29 @@ fun FullPlayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .pointerInput(displayMode, anyModalOpen) {
+                    if (anyModalOpen || displayMode != PlayerDisplayMode.ARTWORK) return@pointerInput
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { _, dragAmount ->
+                            val next = (playerDragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                            scope.launch { playerDragOffsetY.snapTo(next) }
+                        },
+                        onDragEnd = {
+                            scope.launch {
+                                if (playerDragOffsetY.value > playerDismissThresholdPx) {
+                                    onDismiss()
+                                } else {
+                                    playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                            }
+                        }
+                    )
+                }
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
