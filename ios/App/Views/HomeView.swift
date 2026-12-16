@@ -194,9 +194,9 @@ struct HomeView: View {
     private var forYouSection: some View {
         let dailyTracks = library.dailyMixTracks
         let topArtist = library.topArtistMix
-        let mix1 = randomMix1.isEmpty ? library.randomMixTracks(maxTracks: 14) : randomMix1
+        let mix1 = randomMix1.isEmpty ? library.randomMixTracks(maxTracks: 15) : randomMix1
         let mix2 = randomMix2.isEmpty
-            ? library.randomMixTracks(excludeIds: Set(mix1.map(\.id)), maxTracks: 14)
+            ? library.randomMixTracks(excludeIds: Set(mix1.map(\.id)), maxTracks: 15)
             : randomMix2
 
         return VStack(alignment: .leading, spacing: 12) {
@@ -312,9 +312,9 @@ struct HomeView: View {
 
     private func refreshCollections() {
         quickStartTracks = Array(library.tracks.shuffled().prefix(8))
-        let first = library.randomMixTracks(maxTracks: 14)
+        let first = library.randomMixTracks(maxTracks: 15)
         randomMix1 = first
-        randomMix2 = library.randomMixTracks(excludeIds: Set(first.map(\.id)), maxTracks: 14)
+        randomMix2 = library.randomMixTracks(excludeIds: Set(first.map(\.id)), maxTracks: 15)
     }
 }
 
@@ -490,31 +490,25 @@ private struct EmptyLibraryCard: View {
                 .multilineTextAlignment(.center)
 
             HStack(spacing: 10) {
-                Button(action: onPickFolder) {
-                    Text(strings.addFolderAction)
+                Button(action: onImport) {
+                    Text(strings.importFile)
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(.white)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 16)
                         .padding(.vertical, 10)
                         .background(PulseTheme.accent)
                         .clipShape(Capsule())
                 }
 
-                Button(action: onImport) {
-                    Text(strings.importFile)
+                Button(action: onOpenFiles) {
+                    Text(strings.openInFiles)
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(PulseTheme.accent)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 16)
                         .padding(.vertical, 10)
                         .background(PulseTheme.elevatedSurface(oled: oledModeEnabled))
                         .clipShape(Capsule())
                 }
-            }
-
-            Button(action: onOpenFiles) {
-                Text(strings.openInFiles)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundColor(PulseTheme.secondaryText)
             }
         }
         .padding(24)
@@ -535,7 +529,6 @@ private struct HomeSearchView: View {
     let onOpenDSP: () -> Void
 
     @State private var query: String = ""
-    @FocusState private var isFocused: Bool
 
     private var strings: PulseStrings {
         PulseStrings(languageCode)
@@ -591,7 +584,6 @@ private struct HomeSearchView: View {
                     TextField(strings.searchPlaceholder, text: $query)
                         .foregroundColor(.white)
                         .autocorrectionDisabled()
-                        .focused($isFocused)
                     if !query.isEmpty {
                         Button {
                             query = ""
@@ -635,10 +627,5 @@ private struct HomeSearchView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                isFocused = true
-            }
-        }
     }
 }

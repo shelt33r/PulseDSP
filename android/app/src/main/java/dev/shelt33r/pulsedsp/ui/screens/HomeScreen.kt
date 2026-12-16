@@ -82,9 +82,9 @@ fun HomeScreen(
 
     val dailyMix = remember(tracks) { library.dailyMixTracks(tracks) }
     val topArtist = remember(tracks) { library.topArtistMix(tracks) }
-    val randomMix1 = remember(tracks) { library.randomMixTracks(tracks, maxTracks = 14) }
+    val randomMix1 = remember(tracks) { library.randomMixTracks(tracks, maxTracks = 15) }
     val randomMix2 = remember(tracks, randomMix1) {
-        library.randomMixTracks(tracks, excludeIds = randomMix1.mapTo(HashSet()) { it.id }, maxTracks = 14)
+        library.randomMixTracks(tracks, excludeIds = randomMix1.mapTo(HashSet()) { it.id }, maxTracks = 15)
     }
     val topArtists = remember(tracks) { library.topArtistsList(tracks, maxCount = 12) }
     val recent = remember(tracks) { library.recentlyAddedTracks(tracks).take(6) }

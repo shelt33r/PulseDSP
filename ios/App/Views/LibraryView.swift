@@ -127,8 +127,8 @@ struct LibraryView: View {
 
                                     Button(action: onOpenFolderPicker) {
                                         LibraryCategoryRow(
-                                            icon: "folder.badge.plus",
-                                            title: strings.pickFolder,
+                                            icon: "folder",
+                                            title: strings.openFolderInFiles,
                                             countText: nil
                                         )
                                     }

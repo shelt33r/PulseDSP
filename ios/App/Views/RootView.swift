@@ -188,12 +188,7 @@ struct RootView: View {
         }
         .sheet(isPresented: $isSettingsPresented) {
             SettingsSheetView(
-                onOpenFolderPicker: {
-                    isSettingsPresented = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        presentFolderImport()
-                    }
-                },
+                onOpenFolderPicker: nil,
                 onOpenImportFiles: {
                     isSettingsPresented = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
@@ -243,9 +238,7 @@ struct RootView: View {
     }
 
     private func presentFolderImport() {
-        DocumentPickerPresenter.shared.presentFolderPicker { folderURL in
-            library.importFolder(from: folderURL)
-        }
+        library.openInFilesApp()
     }
 }
 

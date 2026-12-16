@@ -148,14 +148,14 @@ struct PulseStrings: Sendable {
     var menu: String { isEnglish ? "Menu" : "Меню" }
 
     // Home
-    var pickFolder: String { isEnglish ? "Select music folder" : "Выбрать папку с музыкой" }
-    var importFile: String { isEnglish ? "Import audio file" : "Импортировать файлы" }
+    var pickFolder: String { isEnglish ? "Open PulseDSP in Files" : "Открыть PulseDSP в «Файлах»" }
+    var importFile: String { isEnglish ? "Import audio files" : "Импортировать файлы" }
     var openInFiles: String { isEnglish ? "Open in Files" : "Открыть в «Файлах»" }
     var emptyLibraryTitle: String { isEnglish ? "Library is empty" : "Медиатека пуста" }
     var emptyLibraryDesc: String {
         isEnglish
-            ? "Select a folder or audio files — they will be copied into PulseDSP's own folder (preserving album subfolders)."
-            : "Выберите папку или файлы из любого места — они скопируются в собственную папку приложения PulseDSP (с сохранением подпапок альбомов)."
+            ? "Import audio files directly, or copy album folders into PulseDSP via the Files app."
+            : "Импортируйте аудиофайлы или скопируйте папки с альбомами в PulseDSP через приложение «Файлы»."
     }
     var quickStart: String { isEnglish ? "Quick Picks" : "Начать слушать" }
     var forYou: String { isEnglish ? "For You" : "Для вас" }
@@ -193,9 +193,11 @@ struct PulseStrings: Sendable {
     var internalFolderName: String { isEnglish ? "Imported (PulseDSP)" : "Импортированные (PulseDSP)" }
     var noFoldersTitle: String { isEnglish ? "No folders added" : "Папки не добавлены" }
     var noFoldersDesc: String {
-        isEnglish ? "Import a music folder to browse it here." : "Импортируйте папку с музыкой, чтобы она появилась здесь."
+        isEnglish
+            ? "Copy album folders into On My iPhone → PulseDSP in the Files app to browse them here."
+            : "Скопируйте папки с альбомами в «На iPhone → PulseDSP» в приложении «Файлы», чтобы они появились здесь."
     }
-    var addFolderAction: String { isEnglish ? "Select Folder" : "Выбрать папку" }
+    var addFolderAction: String { isEnglish ? "Open in Files" : "Открыть в «Файлах»" }
     var tracksSection: String { isEnglish ? "Tracks" : "Треки" }
     func foundCount(_ count: Int) -> String {
         isEnglish ? "Found: \(count)" : "Найдено: \(count)"

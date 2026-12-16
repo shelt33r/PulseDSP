@@ -128,7 +128,7 @@ struct LibraryFoldersView: View {
                         .fill(Color.white.opacity(0.12))
                         .frame(width: 36, height: 36)
                         .overlay(
-                            Image(systemName: "folder.badge.plus")
+                            Image(systemName: "folder")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(PulseTheme.accent)
                         )

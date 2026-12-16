@@ -40,21 +40,6 @@ final class DocumentPickerPresenter: NSObject, UIDocumentPickerDelegate {
         host.present(picker, animated: true)
     }
 
-    func presentFolderPicker(onPick: @escaping (URL) -> Void) {
-        guard let host = Self.topMostViewController() else { return }
-        onPickURLs = { urls in
-            if let folderURL = urls.first {
-                onPick(folderURL)
-            }
-        }
-
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
-        picker.delegate = self
-        picker.allowsMultipleSelection = false
-        picker.modalPresentationStyle = .formSheet
-        host.present(picker, animated: true)
-    }
-
     nonisolated func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         Task { @MainActor in
             let callback = self.onPickURLs

@@ -858,7 +858,7 @@ final class LibraryManager: ObservableObject {
         cachedDailyMixTracks
     }
 
-    func randomMixTracks(excludeIds: Set<String> = [], maxTracks: Int = 14) -> [Track] {
+    func randomMixTracks(excludeIds: Set<String> = [], maxTracks: Int = 15) -> [Track] {
         guard !tracks.isEmpty else { return [] }
         let preferred = tracks.filter { !excludeIds.contains($0.id) }
         let pool = preferred.count >= min(6, tracks.count) ? preferred : tracks

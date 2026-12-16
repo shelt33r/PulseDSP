@@ -1565,7 +1565,7 @@ class LibraryManager(private val context: Context) {
     fun randomMixTracks(
         list: List<Track> = _tracks.value,
         excludeIds: Set<String> = emptySet(),
-        maxTracks: Int = 14
+        maxTracks: Int = 15
     ): List<Track> {
         if (list.isEmpty()) return emptyList()
         val preferred = list.filter { it.id !in excludeIds }

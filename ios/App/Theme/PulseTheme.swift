@@ -143,11 +143,11 @@ struct PulseMainTopBar: View {
                 }
 
                 Menu {
-                    Button(action: onOpenFolderPicker) {
-                        Label(strings.pickFolder, systemImage: "folder.badge.plus")
-                    }
                     Button(action: onOpenImportFiles) {
                         Label(strings.importFile, systemImage: "plus.circle")
+                    }
+                    Button(action: onOpenFolderPicker) {
+                        Label(strings.openFolderInFiles, systemImage: "folder")
                     }
                 } label: {
                     Image(systemName: "plus")
