@@ -332,6 +332,23 @@ constexpr int kProbeRenderBlockCount = 3;
         return std::min(hi, std::max(lo, v));
     };
 
+    auto setTarget = [&](AUParameter *param, AUValue plainVal, AUValue normalizedFallback) {
+        const AUValue minV = param.minValue;
+        const AUValue maxV = param.maxValue;
+        if (maxV <= minV) return;
+
+        // Если параметр задан в нормализованной шкале 0..1
+        if (minV >= -0.001f && maxV <= 1.001f) {
+            const AUValue v = clampVal(normalizedFallback, minV, maxV);
+            [param setValue:v originator:nil];
+            return;
+        }
+
+        // Если параметр принимает реальные единицы (мс, Гц, дБ, %, ratio)
+        const AUValue v = clampVal(plainVal, minV, maxV);
+        [param setValue:v originator:nil];
+    };
+
     for (AUParameter *param in tree.allParameters) {
         NSString *name = (param.displayName ?: @"").lowercaseString;
         NSString *ident = (param.identifier ?: @"").lowercaseString;
@@ -341,53 +358,46 @@ constexpr int kProbeRenderBlockCount = 3;
 
         if ([name containsString:@"sens"] || [ident containsString:@"sens"] ||
             [name containsString:@"thresh"] || [ident containsString:@"thresh"]) {
-            if (minV < 0.0f && maxV <= 1.0f) {
-                param.value = clampVal(-16.0f, minV, maxV);
-            } else if (minV >= 0.0f && maxV > 1.0f) {
-                param.value = clampVal(16.0f, minV, maxV);
+            if (minV < 0.0f && maxV > 1.0f) {
+                setTarget(param, -16.0f, 0.60f);
+            } else if (minV < 0.0f) {
+                setTarget(param, -16.0f, 0.60f);
             } else {
-                param.value = clampVal(0.60f, minV, maxV);
+                setTarget(param, 16.0f, 0.40f);
             }
         } else if ([name containsString:@"ratio"] || [ident containsString:@"ratio"]) {
-            if (maxV > 1.5f) {
-                param.value = clampVal(2.0f, minV, maxV);
-            } else {
-                param.value = clampVal(0.05f, minV, maxV);
-            }
+            // RoughRider3: диапазон 1:1 .. 1000:1 (логарифмический при 0..1)
+            const float logNorm = std::logf(2.0f / 1.0f) / std::logf(1000.0f / 1.0f);
+            setTarget(param, 2.0f, logNorm);
         } else if ([name containsString:@"attack"] || [ident containsString:@"attack"]) {
-            if (param.unit == kAudioUnitParameterUnit_Seconds || maxV <= 1.0f) {
-                param.value = clampVal(0.050f, minV, maxV);
+            if (param.unit == kAudioUnitParameterUnit_Seconds || maxV <= 2.0f) {
+                const float norm = std::sqrtf(std::max(0.0f, (50.0f - 0.1f) / (100.0f - 0.1f)));
+                setTarget(param, 0.050f, norm);
             } else {
-                param.value = clampVal(50.0f, minV, maxV);
+                setTarget(param, 50.0f, 0.50f);
             }
         } else if ([name containsString:@"release"] || [ident containsString:@"release"]) {
             if (param.unit == kAudioUnitParameterUnit_Seconds || maxV <= 2.0f) {
-                param.value = clampVal(0.080f, minV, maxV);
+                const float norm = std::logf(80.0f / 10.0f) / std::logf(1000.0f / 10.0f);
+                setTarget(param, 0.080f, norm);
             } else {
-                param.value = clampVal(80.0f, minV, maxV);
+                setTarget(param, 80.0f, 0.45f);
             }
         } else if ([name containsString:@"makeup"] || [ident containsString:@"makeup"]) {
-            if (maxV > 1.5f) {
-                param.value = clampVal(4.0f, minV, maxV);
-            }
+            // Типичный диапазон Makeup у RoughRider3: 0 .. +30 дБ
+            setTarget(param, 4.0f, 4.0f / 30.0f);
         } else if ([name containsString:@"mix"] || [ident containsString:@"mix"]) {
-            if (maxV > 1.5f) {
-                param.value = clampVal(50.0f, minV, maxV);
-            } else {
-                param.value = clampVal(0.50f, minV, maxV);
-            }
+            setTarget(param, 50.0f, 0.50f);
         } else if ([name containsString:@"hpf"] || [ident containsString:@"hpf"] ||
                    [name containsString:@"highpass"] || [ident containsString:@"highpass"] ||
-                   (([name containsString:@"sidechain"] || [ident containsString:@"sidechain"]) &&
-                    ([name containsString:@"freq"] || [ident containsString:@"freq"] ||
-                     [name containsString:@"hz"] || [ident containsString:@"hz"] ||
-                     [name containsString:@"filter"] || [ident containsString:@"filter"]))) {
-            if (maxV >= 160.0f) {
-                param.value = clampVal(160.0f, minV, maxV);
-            }
+                   [name containsString:@"sidechain"] || [ident containsString:@"sidechain"]) {
+            // Логарифмическая шкала 20 Гц .. 1000 Гц
+            const float norm = std::logf(160.0f / 20.0f) / std::logf(1000.0f / 20.0f);
+            setTarget(param, 160.0f, norm);
         }
     }
 }
+
 
 - (void)attachParameterObserverLocked:(AUAudioUnit *)unit {
     [self detachParameterObserverLocked];
