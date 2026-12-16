@@ -358,42 +358,29 @@ constexpr int kProbeRenderBlockCount = 3;
 
         if ([name containsString:@"sens"] || [ident containsString:@"sens"] ||
             [name containsString:@"thresh"] || [ident containsString:@"thresh"]) {
-            if (minV < 0.0f && maxV > 1.0f) {
-                setTarget(param, -16.0f, 0.60f);
-            } else if (minV < 0.0f) {
-                setTarget(param, -16.0f, 0.60f);
-            } else {
-                setTarget(param, 16.0f, 0.40f);
-            }
+            setTarget(param, -16.0f, 16.0f / 60.0f);
         } else if ([name containsString:@"ratio"] || [ident containsString:@"ratio"]) {
-            // RoughRider3: диапазон 1:1 .. 1000:1 (логарифмический при 0..1)
-            const float logNorm = std::logf(2.0f / 1.0f) / std::logf(1000.0f / 1.0f);
-            setTarget(param, 2.0f, logNorm);
+            setTarget(param, 2.0f, 0.25f);
         } else if ([name containsString:@"attack"] || [ident containsString:@"attack"]) {
             if (param.unit == kAudioUnitParameterUnit_Seconds || maxV <= 2.0f) {
-                const float norm = std::sqrtf(std::max(0.0f, (50.0f - 0.1f) / (100.0f - 0.1f)));
-                setTarget(param, 0.050f, norm);
+                setTarget(param, 0.050f, 0.50f);
             } else {
                 setTarget(param, 50.0f, 0.50f);
             }
         } else if ([name containsString:@"release"] || [ident containsString:@"release"]) {
             if (param.unit == kAudioUnitParameterUnit_Seconds || maxV <= 2.0f) {
-                const float norm = std::logf(80.0f / 10.0f) / std::logf(1000.0f / 10.0f);
-                setTarget(param, 0.080f, norm);
+                setTarget(param, 0.080f, (80.0f - 10.0f) / 990.0f);
             } else {
-                setTarget(param, 80.0f, 0.45f);
+                setTarget(param, 80.0f, (80.0f - 10.0f) / 990.0f);
             }
         } else if ([name containsString:@"makeup"] || [ident containsString:@"makeup"]) {
-            // Типичный диапазон Makeup у RoughRider3: 0 .. +30 дБ
             setTarget(param, 4.0f, 4.0f / 30.0f);
         } else if ([name containsString:@"mix"] || [ident containsString:@"mix"]) {
             setTarget(param, 50.0f, 0.50f);
         } else if ([name containsString:@"hpf"] || [ident containsString:@"hpf"] ||
                    [name containsString:@"highpass"] || [ident containsString:@"highpass"] ||
                    [name containsString:@"sidechain"] || [ident containsString:@"sidechain"]) {
-            // Логарифмическая шкала 20 Гц .. 1000 Гц
-            const float norm = std::logf(160.0f / 20.0f) / std::logf(1000.0f / 20.0f);
-            setTarget(param, 160.0f, norm);
+            setTarget(param, 160.0f, (160.0f - 20.0f) / 230.0f);
         }
     }
 }
