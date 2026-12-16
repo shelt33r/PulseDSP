@@ -51,12 +51,10 @@ void Compressor::setPreset(CompressorPreset preset) noexcept {
 
 void Compressor::setThresholdDb(float thresholdDb) noexcept {
     params_.thresholdDb = std::clamp(thresholdDb, -40.0f, 0.0f);
-    updateAutoMakeup();
 }
 
 void Compressor::setRatio(float ratio) noexcept {
     params_.ratio = std::clamp(ratio, 1.0f, 20.0f);
-    updateAutoMakeup();
 }
 
 void Compressor::setAttackMs(float attackMs) noexcept {
