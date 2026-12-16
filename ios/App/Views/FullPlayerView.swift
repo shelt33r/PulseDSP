@@ -119,8 +119,8 @@ struct FullPlayerView: View {
             .ignoresSafeArea()
         }
         .contentShape(Rectangle())
-        .offset(y: playerDragOffset)
         .gesture(artworkDismissGesture)
+        .offset(y: playerDragOffset)
         .onAppear {
             updateIdleTimer()
         }
@@ -185,11 +185,10 @@ struct FullPlayerView: View {
         }
     }
 
-     private var headerSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+    private var headerSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 10)
             .onChanged { value in
                 guard !isDismissing else { return }
-                guard abs(value.translation.height) > abs(value.translation.width) else { return }
                 let dy = max(0, value.translation.height)
                 if isLyricsVisible || displayMode == .queue {
                     lyricsDragOffset = dy
@@ -223,9 +222,8 @@ struct FullPlayerView: View {
     }
 
     private var lyricsOnlyDismissGesture: some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+        DragGesture(minimumDistance: 10)
             .onChanged { value in
-                guard abs(value.translation.height) > abs(value.translation.width) else { return }
                 guard value.translation.height > 0 else { return }
                 lyricsDragOffset = value.translation.height
             }
@@ -244,10 +242,9 @@ struct FullPlayerView: View {
     }
 
     private var artworkDismissGesture: some Gesture {
-        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+        DragGesture(minimumDistance: 12)
             .onChanged { value in
                 guard displayMode == .artwork, !isDismissing else { return }
-                guard abs(value.translation.height) > abs(value.translation.width) else { return }
                 playerDragOffset = max(0, value.translation.height)
             }
             .onEnded { value in
@@ -295,7 +292,7 @@ struct FullPlayerView: View {
                 .scaleEffect(playback.isPlaying ? 1.0 : 0.95)
                 .animation(.spring(response: 0.35, dampingFraction: 0.78), value: playback.isPlaying)
                 .padding(.horizontal, 22)
-                .padding(.top, 2)
+                .padding(.top, 8)
 
             Spacer(minLength: 12)
 
@@ -360,7 +357,7 @@ struct FullPlayerView: View {
                 }
             }
             .padding(.horizontal, 22)
-            .padding(.bottom, 14)
+            .padding(.bottom, 10)
         }
         .contentShape(Rectangle())
     }
