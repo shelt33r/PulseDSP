@@ -308,7 +308,7 @@ struct FullPlayerView: View {
                 .frame(maxWidth: 420)
                 .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: playback.isPlaying ? 12 : 6)
                 .padding(.horizontal, 22)
-                .padding(.top, 18)
+                .padding(.top, 24)
 
             Spacer(minLength: 12)
 

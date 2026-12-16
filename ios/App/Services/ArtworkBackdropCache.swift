@@ -173,9 +173,9 @@ final class ArtworkBackdropCache: @unchecked Sendable {
         var brightness: CGFloat = 0
         var alpha: CGFloat = 0
         if uiColor.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) {
-            // Поднимаем яркость, чтобы полоса хорошо читалась поверх затемнённого фона
-            let tunedSat = min(0.82, max(0.28, saturation * 1.25))
-            let tunedBri = min(0.92, max(0.62, brightness * 1.45))
+            let isNeutral = saturation < 0.14
+            let tunedSat: CGFloat = isNeutral ? 0.0 : min(0.82, max(0.28, saturation * 1.25))
+            let tunedBri: CGFloat = isNeutral ? 0.85 : min(0.92, max(0.62, brightness * 1.45))
             return Color(UIColor(hue: hue, saturation: tunedSat, brightness: tunedBri, alpha: 1.0))
         }
         return Color(uiColor)
