@@ -340,7 +340,8 @@ final class LibraryManager: ObservableObject {
 
         let targetRoot = Self.documentsURL
         let audioExts = supportedExtensions
-        let importableExts = audioExts.union(["lrc", "txt"])
+        let includeLyrics = UserDefaults.standard.bool(forKey: PulseSettingsKeys.importExternalLrcEnabled)
+        let importableExts = includeLyrics ? audioExts.union(["lrc", "txt"]) : audioExts
 
         // Reject network URLs.
         let localURLs = urls.filter { url in
@@ -505,7 +506,8 @@ final class LibraryManager: ObservableObject {
 
         let targetRoot = Self.documentsURL
         let audioExts = supportedExtensions
-        let importableExts = audioExts.union(["lrc", "txt"])
+        let includeLyrics = UserDefaults.standard.bool(forKey: PulseSettingsKeys.importExternalLrcEnabled)
+        let importableExts = includeLyrics ? audioExts.union(["lrc", "txt"]) : audioExts
         let isEnglish = UserDefaults.standard.string(forKey: PulseSettingsKeys.language) == AppLanguage.en.rawValue
         // Acquire security-scoped access synchronously while the picker callback is still active.
         let accessed = folderURL.startAccessingSecurityScopedResource()

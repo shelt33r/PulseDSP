@@ -32,14 +32,13 @@ struct RootView: View {
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+    @AppStorage(PulseSettingsKeys.importExternalLrcEnabled) private var importExternalLrcEnabled: Bool = false
 
     @State private var selectedTab: AppTab = .home
     @State private var libraryNavigationPath: [LibraryRoute] = []
     @State private var isPlayerPresented: Bool = false
     @State private var isSettingsPresented: Bool = false
     @State private var isDSPPresented: Bool = false
-    @State private var isImporterPresented: Bool = false
-    @State private var isFolderImporterPresented: Bool = false
     @State private var lrcEditorTrack: Track? = nil
 
     private var strings: PulseStrings {
@@ -55,8 +54,8 @@ struct RootView: View {
                 case .home, .settings:
                     HomeView(
                         onOpenSettings: { isSettingsPresented = true },
-                        onOpenImport: { isImporterPresented = true },
-                        onOpenFolderPicker: { isFolderImporterPresented = true },
+                        onOpenImport: { presentFileImport() },
+                        onOpenFolderPicker: { presentFolderImport() },
                         onOpenOnThisDevice: {
                             selectedTab = .library
                             libraryNavigationPath = [.onThisDevice]
@@ -67,8 +66,8 @@ struct RootView: View {
                 case .library:
                     LibraryView(
                         navigationPath: $libraryNavigationPath,
-                        onOpenFolderPicker: { isFolderImporterPresented = true },
-                        onOpenImportFiles: { isImporterPresented = true },
+                        onOpenFolderPicker: { presentFolderImport() },
+                        onOpenImportFiles: { presentFileImport() },
                         onOpenSettings: { isSettingsPresented = true },
                         onOpenLrcEditor: { track in lrcEditorTrack = track },
                         onOpenDSP: { isDSPPresented = true }
@@ -191,14 +190,14 @@ struct RootView: View {
             SettingsSheetView(
                 onOpenFolderPicker: {
                     isSettingsPresented = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        isFolderImporterPresented = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        presentFolderImport()
                     }
                 },
                 onOpenImportFiles: {
                     isSettingsPresented = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        isImporterPresented = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        presentFileImport()
                     }
                 }
             )
@@ -214,16 +213,6 @@ struct RootView: View {
             LrcEditorView(track: track)
                 .environmentObject(playback)
                 .environmentObject(lyricsManager)
-        }
-        .sheet(isPresented: $isImporterPresented) {
-            MusicFilePicker { urls in
-                library.importFiles(from: urls)
-            }
-        }
-        .sheet(isPresented: $isFolderImporterPresented) {
-            MusicFolderPicker { folderURL in
-                library.importFolder(from: folderURL)
-            }
         }
         .onChange(of: playback.currentTrack?.id) { _ in
             lyricsManager.loadLyrics(for: playback.currentTrack)
@@ -244,6 +233,18 @@ struct RootView: View {
                 playback: playback,
                 lyricsManager: lyricsManager
             )
+        }
+    }
+
+    private func presentFileImport() {
+        DocumentPickerPresenter.shared.presentFilePicker(includeLyrics: importExternalLrcEnabled) { urls in
+            library.importFiles(from: urls)
+        }
+    }
+
+    private func presentFolderImport() {
+        DocumentPickerPresenter.shared.presentFolderPicker { folderURL in
+            library.importFolder(from: folderURL)
         }
     }
 }

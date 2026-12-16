@@ -113,6 +113,7 @@ enum PulseSettingsKeys {
     static let lyricsOnlineLrclibEnabled = "lyrics_online_lrclib_enabled"
     static let lyricsOnlineNeteaseEnabled = "lyrics_online_netease_enabled"
     static let lyricsOnlineKugouEnabled = "lyrics_online_kugou_enabled"
+    static let importExternalLrcEnabled = "importExternalLrcEnabled"
 }
 
 struct PulseStrings: Sendable {
@@ -269,6 +270,12 @@ struct PulseStrings: Sendable {
     var settingsLibraryAndFolders: String { isEnglish ? "Library & Folders" : "Медиатека и папки" }
     var importFolderMenu: String { isEnglish ? "Import folder to PulseDSP" : "Импортировать папку в PulseDSP" }
     var importFilesMenu: String { isEnglish ? "Import files to PulseDSP" : "Импортировать файлы в PulseDSP" }
+    var importExternalLrcTitle: String { isEnglish ? "Import external .lrc / .txt" : "Импорт внешних .lrc / .txt" }
+    var importExternalLrcSub: String {
+        isEnglish
+            ? "Include .lrc/.txt files when picking music or folders"
+            : "Разрешить выбор и копирование .lrc/.txt вместе с треками"
+    }
     var openFolderInFiles: String { isEnglish ? "Open PulseDSP folder in Files" : "Открыть папку PulseDSP в «Файлах»" }
     var rescanLibrary: String { isEnglish ? "Rescan library" : "Пересканировать медиатеку" }
     var clearArtworkCache: String { isEnglish ? "Clear artwork cache" : "Очистить кэш обложек" }

@@ -20,6 +20,7 @@ struct SettingsSheetView: View {
     @AppStorage(PulseSettingsKeys.lyricsOnlineLrclibEnabled) private var lyricsOnlineLrclibEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsOnlineNeteaseEnabled) private var lyricsOnlineNeteaseEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsOnlineKugouEnabled) private var lyricsOnlineKugouEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.importExternalLrcEnabled) private var importExternalLrcEnabled: Bool = false
 
     @State private var appearanceExpanded: Bool = true
     @State private var displayExpanded: Bool = false
@@ -333,6 +334,13 @@ struct SettingsSheetView: View {
                                     )
                                     Divider().background(PulseTheme.dividerColor).padding(.leading, 48)
                                 }
+
+                                SettingsToggleRow(
+                                    title: strings.importExternalLrcTitle,
+                                    subtitle: strings.importExternalLrcSub,
+                                    isOn: $importExternalLrcEnabled
+                                )
+                                Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
 
                                 SettingsActionRow(
                                     icon: "folder",
