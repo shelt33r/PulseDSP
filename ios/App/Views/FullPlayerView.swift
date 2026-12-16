@@ -41,7 +41,19 @@ struct FullPlayerView: View {
         VStack(spacing: 0) {
                 // Top Header Bar (Android commit d775f980: centered grabber without back arrow, right menu only in Lyrics)
                 HStack {
-                    Color.clear.frame(width: 48, height: 36)
+				Button {
+                        dismissPlayer()
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 36, height: 36)
+                            .background(Color.white.opacity(0.14))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: 48, height: 36, alignment: .leading)
+
 
                     Spacer()
 
@@ -295,10 +307,8 @@ struct FullPlayerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 .frame(maxWidth: 420)
                 .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: playback.isPlaying ? 12 : 6)
-                .scaleEffect(playback.isPlaying ? 1.0 : 0.95)
-                .animation(.spring(response: 0.35, dampingFraction: 0.78), value: playback.isPlaying)
                 .padding(.horizontal, 22)
-                .padding(.top, 8)
+                .padding(.top, 18)
 
             Spacer(minLength: 12)
 
