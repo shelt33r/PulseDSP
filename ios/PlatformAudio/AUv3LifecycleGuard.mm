@@ -321,6 +321,74 @@ constexpr int kProbeRenderBlockCount = 3;
     }
 }
 
+/// Seeds RoughRider3's AUParameterTree on initial load to match PulseDSP's default C++
+/// compressor preset (Threshold -16 dB, Ratio 2:1, Attack 50 ms, Release 80 ms,
+/// Makeup +4.0 dB, SC HPF 160 Hz, Mix 50%) while preserving user edits via _savedFullState.
+- (void)applyDefaultCompressorParametersToUnit:(AUAudioUnit *)unit {
+    AUParameterTree *tree = unit.parameterTree;
+    if (!tree) return;
+
+    auto clampVal = [](AUValue v, AUValue lo, AUValue hi) -> AUValue {
+        return std::min(hi, std::max(lo, v));
+    };
+
+    for (AUParameter *param in tree.allParameters) {
+        NSString *name = (param.displayName ?: @"").lowercaseString;
+        NSString *ident = (param.identifier ?: @"").lowercaseString;
+        const AUValue minV = param.minValue;
+        const AUValue maxV = param.maxValue;
+        if (maxV <= minV) continue;
+
+        if ([name containsString:@"sens"] || [ident containsString:@"sens"] ||
+            [name containsString:@"thresh"] || [ident containsString:@"thresh"]) {
+            if (minV < 0.0f && maxV <= 1.0f) {
+                param.value = clampVal(-16.0f, minV, maxV);
+            } else if (minV >= 0.0f && maxV > 1.0f) {
+                param.value = clampVal(16.0f, minV, maxV);
+            } else {
+                param.value = clampVal(0.60f, minV, maxV);
+            }
+        } else if ([name containsString:@"ratio"] || [ident containsString:@"ratio"]) {
+            if (maxV > 1.5f) {
+                param.value = clampVal(2.0f, minV, maxV);
+            } else {
+                param.value = clampVal(0.05f, minV, maxV);
+            }
+        } else if ([name containsString:@"attack"] || [ident containsString:@"attack"]) {
+            if (param.unit == kAudioUnitParameterUnit_Seconds || maxV <= 1.0f) {
+                param.value = clampVal(0.050f, minV, maxV);
+            } else {
+                param.value = clampVal(50.0f, minV, maxV);
+            }
+        } else if ([name containsString:@"release"] || [ident containsString:@"release"]) {
+            if (param.unit == kAudioUnitParameterUnit_Seconds || maxV <= 2.0f) {
+                param.value = clampVal(0.080f, minV, maxV);
+            } else {
+                param.value = clampVal(80.0f, minV, maxV);
+            }
+        } else if ([name containsString:@"makeup"] || [ident containsString:@"makeup"]) {
+            if (maxV > 1.5f) {
+                param.value = clampVal(4.0f, minV, maxV);
+            }
+        } else if ([name containsString:@"mix"] || [ident containsString:@"mix"]) {
+            if (maxV > 1.5f) {
+                param.value = clampVal(50.0f, minV, maxV);
+            } else {
+                param.value = clampVal(0.50f, minV, maxV);
+            }
+        } else if ([name containsString:@"hpf"] || [ident containsString:@"hpf"] ||
+                   [name containsString:@"highpass"] || [ident containsString:@"highpass"] ||
+                   (([name containsString:@"sidechain"] || [ident containsString:@"sidechain"]) &&
+                    ([name containsString:@"freq"] || [ident containsString:@"freq"] ||
+                     [name containsString:@"hz"] || [ident containsString:@"hz"] ||
+                     [name containsString:@"filter"] || [ident containsString:@"filter"]))) {
+            if (maxV >= 160.0f) {
+                param.value = clampVal(160.0f, minV, maxV);
+            }
+        }
+    }
+}
+
 - (void)attachParameterObserverLocked:(AUAudioUnit *)unit {
     [self detachParameterObserverLocked];
     if (!unit || !unit.parameterTree) return;
@@ -524,12 +592,14 @@ constexpr int kProbeRenderBlockCount = 3;
             }
             audioUnit.maximumFramesToRender = strongSelf->_maxFramesPerSlice;
 
-            // Restore fullState snapshot BEFORE allocateRenderResources
+            // Restore fullState snapshot BEFORE allocateRenderResources, or seed C++ default params on first launch
             if (strongSelf->_savedFullState) {
                 @try {
                     audioUnit.fullState = strongSelf->_savedFullState;
                 } @catch (NSException * /*ex*/) {
                 }
+            } else {
+                [strongSelf applyDefaultCompressorParametersToUnit:audioUnit];
             }
 
             NSError *allocErr = nil;
