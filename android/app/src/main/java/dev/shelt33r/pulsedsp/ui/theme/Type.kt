@@ -182,7 +182,7 @@ fun PulseFontOption.toFontFamily(): FontFamily = when (this) {
     PulseFontOption.SYSTEM -> FontFamily.Default
 }
 
-val LocalPulseFontFamily = staticCompositionLocalOf<FontFamily> { NunitoFontFamily }
+val LocalPulseFontFamily = staticCompositionLocalOf<FontFamily> { NunitoQuicksandFontFamily }
 
 @Suppress("DEPRECATION")
 val PulsePlatformStyle = PlatformTextStyle(includeFontPadding = false)

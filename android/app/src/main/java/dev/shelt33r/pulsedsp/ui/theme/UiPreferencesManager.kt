@@ -51,7 +51,7 @@ enum class PulseFontOption(
 
     companion object {
         fun fromId(id: String?): PulseFontOption =
-            entries.firstOrNull { it.id == id } ?: NUNITO
+            entries.firstOrNull { it.id == id } ?: NUNITO_QUICKSAND
     }
 }
 

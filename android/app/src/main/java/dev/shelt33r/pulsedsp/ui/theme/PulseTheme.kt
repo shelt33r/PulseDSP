@@ -86,7 +86,7 @@ object PulseTheme {
 
 @Composable
 fun PulseDSPTheme(
-    fontOption: PulseFontOption = PulseFontOption.NUNITO,
+    fontOption: PulseFontOption = PulseFontOption.NUNITO_QUICKSAND,
     language: AppLanguage = AppLanguage.RU,
     content: @Composable () -> Unit
 ) {
