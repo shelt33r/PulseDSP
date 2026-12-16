@@ -592,18 +592,26 @@ constexpr int kProbeRenderBlockCount = 3;
             }
             audioUnit.maximumFramesToRender = strongSelf->_maxFramesPerSlice;
 
-            // Restore fullState snapshot BEFORE allocateRenderResources, or seed C++ default params on first launch
-            if (strongSelf->_savedFullState) {
+                        // Restore fullState snapshot BEFORE allocateRenderResources if user state exists
+            const BOOL hadSavedState = (strongSelf->_savedFullState != nil);
+            if (hadSavedState) {
                 @try {
                     audioUnit.fullState = strongSelf->_savedFullState;
                 } @catch (NSException * /*ex*/) {
                 }
-            } else {
-                [strongSelf applyDefaultCompressorParametersToUnit:audioUnit];
             }
 
             NSError *allocErr = nil;
             BOOL ok = [audioUnit allocateRenderResourcesAndReturnError:&allocErr];
+            if (ok && !hadSavedState) {
+                [strongSelf applyDefaultCompressorParametersToUnit:audioUnit];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) s = weakSelf;
+                    if (!s || s->_savedFullState) return;
+                    [s applyDefaultCompressorParametersToUnit:audioUnit];
+                });
+            }
             AURenderBlock renderBlock = nil;
             if (ok) {
                 renderBlock = audioUnit.renderBlock;
