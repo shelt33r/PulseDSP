@@ -263,9 +263,9 @@ struct StaticBlurredBackdropView: View {
                 if effectiveBlurEnabled {
                     LinearGradient(
                         colors: [
-                            Color.black.opacity(oledModeEnabled ? 0.38 : 0.28),
-                            Color.black.opacity(oledModeEnabled ? 0.56 : 0.45),
-                            Color.black.opacity(oledModeEnabled ? 0.88 : 0.76)
+                            Color.black.opacity(oledModeEnabled ? 0.30 : 0.21),
+                            Color.black.opacity(oledModeEnabled ? 0.46 : 0.35),
+                            Color.black.opacity(oledModeEnabled ? 0.75 : 0.62)
                         ],
                         startPoint: .top,
                         endPoint: .bottom

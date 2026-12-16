@@ -75,36 +75,46 @@ final class ArtworkBackdropCache: @unchecked Sendable {
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
 
-        let accent = extractVibrantAccentColor(from: smallImg)
-
-        guard let ciInput = CIImage(image: smallImg) else { return nil }
+               guard let ciInput = CIImage(image: smallImg) else { return nil }
         let targetExtent = CGRect(origin: .zero, size: targetSize)
 
-        // Core Image chain: clampedToExtent() -> CIColorControls -> CIGaussianBlur -> crop(extent)
-        let clamped = ciInput.clampedToExtent()
+        // Срезаем 12% по краям, чтобы чёрная рамка обложки не заливала весь фон
+        let insetExtent = targetExtent.insetBy(dx: 20, dy: 20)
+        let croppedCenter = ciInput
+            .cropped(to: insetExtent)
+            .transformed(by: CGAffineTransform(
+                translationX: -insetExtent.origin.x,
+                y: -insetExtent.origin.y
+            ))
+            .transformed(by: CGAffineTransform(
+                scaleX: targetExtent.width / insetExtent.width,
+                y: targetExtent.height / insetExtent.height
+            ))
 
         let colorControls = CIFilter.colorControls()
-        colorControls.inputImage = clamped
-        colorControls.saturation = 1.15
-        colorControls.brightness = -0.18
-        colorControls.contrast = 1.05
+        colorControls.inputImage = croppedCenter.clampedToExtent()
+        colorControls.saturation = 1.45
+        colorControls.brightness = -0.04
+        colorControls.contrast = 1.04
 
         guard let graded = colorControls.outputImage else { return nil }
 
         let blurFilter = CIFilter.gaussianBlur()
         blurFilter.inputImage = graded
-        blurFilter.radius = 22.0
+        blurFilter.radius = 20.0
 
         guard let blurred = blurFilter.outputImage?.cropped(to: targetExtent),
               let cgImage = ciContext.createCGImage(blurred, from: targetExtent) else {
             return nil
         }
 
-        return BackdropResult(image: UIImage(cgImage: cgImage), accentColor: accent)
+        let backdropUIImage = UIImage(cgImage: cgImage)
+        let accent = extractBackdropMatchedAccentColor(from: backdropUIImage)
+        return BackdropResult(image: backdropUIImage, accentColor: accent)
     }
 
-    private func extractVibrantAccentColor(from smallImage: UIImage) -> Color {
-        guard let cg = smallImage.cgImage else { return PulseTheme.accent }
+    private func extractBackdropMatchedAccentColor(from backdropImage: UIImage) -> Color {
+        guard let cg = backdropImage.cgImage else { return PulseTheme.accent }
         let width = cg.width
         let height = cg.height
         let bytesPerPixel = 4
@@ -125,10 +135,10 @@ final class ArtworkBackdropCache: @unchecked Sendable {
 
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-        var bestScore: Double = 0
-        var bestR: Double = 233.0 / 255.0
-        var bestG: Double = 30.0 / 255.0
-        var bestB: Double = 90.0 / 255.0
+        var sumR: Double = 0
+        var sumG: Double = 0
+        var sumB: Double = 0
+        var totalWeight: Double = 0
 
         let step = 4
         for y in stride(from: 0, to: height, by: step) {
@@ -140,25 +150,35 @@ final class ArtworkBackdropCache: @unchecked Sendable {
 
                 let maxC = max(r, max(g, b))
                 let minC = min(r, min(g, b))
-                let delta = maxC - minC
-                let lum = 0.5 * (maxC + minC)
-                let sat = delta == 0 ? 0 : delta / (1.0 - abs(2.0 * lum - 1.0))
+                let sat = maxC > 0 ? (maxC - minC) / maxC : 0
+                let weight = 0.35 + sat * 1.65
 
-                // Favor vibrant colors with comfortable luminance so progress fill stays legible
-                guard sat > 0.22, lum > 0.22, lum < 0.80 else { continue }
-                let score = sat * 2.0 + (1.0 - abs(lum - 0.52))
-                if score > bestScore {
-                    bestScore = score
-                    bestR = r
-                    bestG = g
-                    bestB = b
-                }
+                sumR += r * weight
+                sumG += g * weight
+                sumB += b * weight
+                totalWeight += weight
             }
         }
 
-        if bestScore > 0 {
-            return Color(red: bestR, green: bestG, blue: bestB)
+        guard totalWeight > 0 else { return PulseTheme.accent }
+        let uiColor = UIColor(
+            red: sumR / totalWeight,
+            green: sumG / totalWeight,
+            blue: sumB / totalWeight,
+            alpha: 1.0
+        )
+
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        var alpha: CGFloat = 0
+        if uiColor.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) {
+            // Поднимаем яркость, чтобы полоса хорошо читалась поверх затемнённого фона
+            let tunedSat = min(0.82, max(0.28, saturation * 1.25))
+            let tunedBri = min(0.92, max(0.62, brightness * 1.45))
+            return Color(UIColor(hue: hue, saturation: tunedSat, brightness: tunedBri, alpha: 1.0))
         }
-        return PulseTheme.accent
+        return Color(uiColor)
     }
 }
+
