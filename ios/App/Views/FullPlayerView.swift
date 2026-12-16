@@ -292,7 +292,7 @@ struct FullPlayerView: View {
                 .scaleEffect(playback.isPlaying ? 1.0 : 0.95)
                 .animation(.spring(response: 0.35, dampingFraction: 0.78), value: playback.isPlaying)
                 .padding(.horizontal, 22)
-                .padding(.top, 10)
+                .padding(.top, 2)
 
             Spacer(minLength: 12)
 
@@ -357,7 +357,7 @@ struct FullPlayerView: View {
                 }
             }
             .padding(.horizontal, 22)
-            .padding(.bottom, 8)
+            .padding(.bottom, 14)
         }
         .contentShape(Rectangle())
     }

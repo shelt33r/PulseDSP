@@ -570,13 +570,13 @@ private fun ArtworkModeContent(
                 .shadow(if (isPlaying) 24.dp else 10.dp, RoundedCornerShape(cornerRadiusDp.dp))
         )
 
-        Spacer(modifier = Modifier.weight(0.78f))
+        Spacer(modifier = Modifier.weight(0.50f))
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp)
-                .padding(bottom = 10.dp),
+                .padding(bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
@@ -1281,8 +1281,8 @@ private fun PlayerControlsBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             BoxWithConstraints(
@@ -1365,48 +1365,48 @@ private fun PlayerControlsBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { playback.toggleShuffle() }, modifier = Modifier.size(44.dp)) {
+            IconButton(onClick = { playback.toggleShuffle() }, modifier = Modifier.size(48.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.Shuffle,
                     contentDescription = LocalStrings.current.shuffle,
                     tint = if (isShuffle) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
 
-            IconButton(onClick = { playback.previousTrack() }, modifier = Modifier.size(54.dp)) {
+            IconButton(onClick = { playback.previousTrack() }, modifier = Modifier.size(62.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.FastRewind,
                     contentDescription = LocalStrings.current.previous,
                     tint = Color.White,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(44.dp)
                 )
             }
 
-            IconButton(onClick = { playback.togglePlayPause() }, modifier = Modifier.size(66.dp)) {
+            IconButton(onClick = { playback.togglePlayPause() }, modifier = Modifier.size(76.dp)) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) LocalStrings.current.pause else LocalStrings.current.play,
                     tint = Color.White,
-                    modifier = Modifier.size(50.dp)
+                    modifier = Modifier.size(58.dp)
                 )
             }
 
-            IconButton(onClick = { playback.nextTrack() }, modifier = Modifier.size(54.dp)) {
+            IconButton(onClick = { playback.nextTrack() }, modifier = Modifier.size(62.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.FastForward,
                     contentDescription = LocalStrings.current.next,
                     tint = Color.White,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(44.dp)
                 )
             }
 
-            IconButton(onClick = { playback.cycleRepeatMode() }, modifier = Modifier.size(44.dp)) {
+            IconButton(onClick = { playback.cycleRepeatMode() }, modifier = Modifier.size(48.dp)) {
                 Icon(
                     imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = LocalStrings.current.repeat,
                     tint = if (repeatMode != RepeatMode.OFF) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
         }

@@ -143,6 +143,7 @@ struct PlayerControlsBar: View {
                         .contentShape(Rectangle())
                 }
             }
+            .padding(.top, 6)
             .padding(.horizontal, 4)
 
             // Bottom Action Row: Lyrics, AirPlay, DSP Knob, Queue
