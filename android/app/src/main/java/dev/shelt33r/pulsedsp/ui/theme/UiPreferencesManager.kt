@@ -104,11 +104,6 @@ class UiPreferencesManager(context: Context) {
     )
     val lyricsOnlineNetease: StateFlow<Boolean> = _lyricsOnlineNetease.asStateFlow()
 
-    private val _lyricsOnlineKugou = MutableStateFlow(
-        prefs.getBoolean(KEY_LYRICS_ONLINE_KUGOU, false)
-    )
-    val lyricsOnlineKugou: StateFlow<Boolean> = _lyricsOnlineKugou.asStateFlow()
-
     fun setFontOption(option: PulseFontOption) {
         if (_fontOption.value == option) return
         _fontOption.value = option
@@ -158,12 +153,6 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putBoolean(KEY_LYRICS_ONLINE_NETEASE, enabled).apply()
     }
 
-    fun setLyricsOnlineKugou(enabled: Boolean) {
-        if (_lyricsOnlineKugou.value == enabled) return
-        _lyricsOnlineKugou.value = enabled
-        prefs.edit().putBoolean(KEY_LYRICS_ONLINE_KUGOU, enabled).apply()
-    }
-
     private companion object {
         const val PREFS_NAME = "pulsedsp_ui_prefs"
         const val KEY_FONT_OPTION = "app_font_option"
@@ -174,6 +163,5 @@ class UiPreferencesManager(context: Context) {
         const val KEY_CUSTOM_HOME_TITLE = "custom_home_title"
         const val KEY_LYRICS_ONLINE_LRCLIB = "lyrics_online_lrclib_enabled"
         const val KEY_LYRICS_ONLINE_NETEASE = "lyrics_online_netease_enabled"
-        const val KEY_LYRICS_ONLINE_KUGOU = "lyrics_online_kugou_enabled"
     }
 }

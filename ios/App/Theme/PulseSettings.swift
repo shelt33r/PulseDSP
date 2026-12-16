@@ -112,7 +112,6 @@ enum PulseSettingsKeys {
     static let keepScreenOnLyrics = "keep_screen_on_lyrics"
     static let lyricsOnlineLrclibEnabled = "lyrics_online_lrclib_enabled"
     static let lyricsOnlineNeteaseEnabled = "lyrics_online_netease_enabled"
-    static let lyricsOnlineKugouEnabled = "lyrics_online_kugou_enabled"
     static let importExternalLrcEnabled = "importExternalLrcEnabled"
 }
 
@@ -300,12 +299,6 @@ struct PulseStrings: Sendable {
         isEnglish
             ? "Synced (.lrc) lyrics including Russian and global tracks"
             : "Синхронизированные (.lrc) тексты, включая русскоязычные треки"
-    }
-    var lyricsSourceKugou: String { "KuGou (lyrics.kugou.com)" }
-    var lyricsSourceKugouSub: String {
-        isEnglish
-            ? "Fallback synced (.lrc) lyrics lookup"
-            : "Резервный поиск синхронизированных (.lrc) текстов"
     }
     var onlineLyricsDisabledHint: String {
         isEnglish

@@ -2,7 +2,6 @@ package dev.shelt33r.pulsedsp.lyrics
 
 import android.content.Context
 import android.net.Uri
-import android.util.Base64
 import androidx.documentfile.provider.DocumentFile
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.EmbeddedTagReader
@@ -79,13 +78,12 @@ class LyricsManager(
         _state.value = LyricsState.Loading
         val lrclibOn = uiPreferences.lyricsOnlineLrclib.value
         val neteaseOn = uiPreferences.lyricsOnlineNetease.value
-        val kugouOn = uiPreferences.lyricsOnlineKugou.value
-        val anyOnlineEnabled = lrclibOn || neteaseOn || kugouOn
+        val anyOnlineEnabled = lrclibOn || neteaseOn
         val allowNetwork = anyOnlineEnabled && (isForeground || forceNetworkRetry)
 
         activeJob = scope.launch {
             val resolved = withContext(Dispatchers.IO) {
-                resolveLyrics(track, forceNetworkRetry, allowNetwork, lrclibOn, neteaseOn, kugouOn)
+                resolveLyrics(track, forceNetworkRetry, allowNetwork, lrclibOn, neteaseOn)
             }
             if (currentTrackId == track.id) {
                 if (resolved is LyricsState.NotFound && anyOnlineEnabled && !allowNetwork) {
@@ -103,8 +101,7 @@ class LyricsManager(
         forceNetworkRetry: Boolean,
         allowNetwork: Boolean,
         useLrclib: Boolean,
-        useNetease: Boolean,
-        useKugou: Boolean
+        useNetease: Boolean
     ): LyricsState {
         // Step 1: Fast local priority (pre-indexed SAF .lrc/.txt -> file:// sibling -> local cache -> embedded tags)
         track.lrcUriString?.let { lrcUriStr ->
@@ -202,21 +199,6 @@ class LyricsManager(
                 } else {
                     saveSiblingOrCache(track, "txt", neteaseRaw)
                     LyricsState.Plain(neteaseRaw)
-                }
-            }
-        }
-
-        // Step 4: KuGou fallback (opt-in)
-        if (useKugou) {
-            val kugouRaw = fetchFromKuGou(track)
-            if (!kugouRaw.isNullOrBlank()) {
-                val parsed = parseLrcWithCoreDSP(kugouRaw)
-                return if (parsed.any { it.timeMs != null }) {
-                    saveSiblingOrCache(track, "lrc", kugouRaw)
-                    LyricsState.Synced(parsed)
-                } else {
-                    saveSiblingOrCache(track, "txt", kugouRaw)
-                    LyricsState.Plain(kugouRaw)
                 }
             }
         }
@@ -530,59 +512,6 @@ class LyricsManager(
                     .replace("\r", "\n")
                     .trim()
                 if (normalized.isEmpty() || normalized.contains("纯音乐，请欣赏")) null else normalized
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    // --- KuGou Fallback ---
-
-    private fun fetchFromKuGou(track: Track): String? {
-        val artistQuery = if (isUnknownArtist(track.artist)) "" else track.artist.trim()
-        val titleQuery = track.title.trim()
-        val keyword = if (artistQuery.isEmpty()) titleQuery else "$artistQuery $titleQuery"
-        if (keyword.isBlank()) return null
-
-        val ua = "PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)"
-        val durMs = (track.durationSec * 1000.0).roundToInt()
-        val durParam = if (durMs > 1000) "&duration=$durMs" else ""
-        val searchUrl = "https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=${URLEncoder.encode(keyword, "UTF-8")}$durParam"
-        val searchJson = httpGet(searchUrl, ua) ?: return null
-
-        val candidate = try {
-            val root = JSONObject(searchJson)
-            val candidates = root.optJSONArray("candidates") ?: return null
-            var found: Pair<String, String>? = null
-            for (i in 0 until candidates.length()) {
-                val item = candidates.optJSONObject(i) ?: continue
-                val id = item.optString("id").takeIf { it.isNotBlank() && it != "null" }
-                    ?: item.optLong("id", 0L).takeIf { it > 0L }?.toString()
-                val key = item.optString("accesskey").takeIf { it.isNotBlank() && it != "null" }
-                if (id != null && key != null) {
-                    found = id to key
-                    break
-                }
-            }
-            found
-        } catch (_: Throwable) {
-            null
-        } ?: return null
-
-        val dlUrl = "https://lyrics.kugou.com/download?ver=1&client=pc&id=${URLEncoder.encode(candidate.first, "UTF-8")}&accesskey=${URLEncoder.encode(candidate.second, "UTF-8")}&fmt=lrc&charset=utf8"
-        val dlJson = httpGet(dlUrl, ua) ?: return null
-
-        return try {
-            val b64 = JSONObject(dlJson).optString("content")
-            if (b64.isBlank() || b64 == "null") {
-                null
-            } else {
-                val bytes = Base64.decode(b64, Base64.DEFAULT)
-                String(bytes, Charsets.UTF_8)
-                    .replace("\r\n", "\n")
-                    .replace("\r", "\n")
-                    .trim()
-                    .takeIf { it.isNotEmpty() }
             }
         } catch (_: Throwable) {
             null

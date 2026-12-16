@@ -132,7 +132,6 @@ fun RootScreen(
     val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
     val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
     val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
-    val lyricsOnlineKugou by uiPreferences.lyricsOnlineKugou.collectAsState()
     val importBannerMessage by library.importBannerMessage.collectAsState()
 
     LaunchedEffect(isPlayerOpen, lrcEditorTrack) {
@@ -430,7 +429,7 @@ fun RootScreen(
                 keepScreenOnPlayer = keepScreenOnPlayer,
                 keepScreenOnLyrics = keepScreenOnLyrics,
                 powerSavingMode = powerSavingMode,
-                onlineLyricsEnabled = lyricsOnlineLrclib || lyricsOnlineNetease || lyricsOnlineKugou,
+                onlineLyricsEnabled = lyricsOnlineLrclib || lyricsOnlineNetease,
                 onDismiss = { isPlayerOpen = false },
                 onOpenDSP = { isDspOpen = true },
                 onOpenLrcEditor = { lrcEditorTrack = it },

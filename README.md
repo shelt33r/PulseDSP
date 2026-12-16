@@ -33,7 +33,7 @@ RingBuffer -> Varispeed Resampler -> Compressor -> 10-Band Biquad EQ -> Peak Lim
 - Сортировка **«По номеру трека»** (`discNumber -> trackNumber -> натуральная сортировка по имени файла`), а также по дате добавления, названию, исполнителю и размеру файла.
 
 ### Тексты песен (120 FPS) и редактор `.lrc`
-- Приоритет источников: локальный `[ИмяТрека].lrc` / `.txt` и встроенные теги -> опциональный онлайн-поиск (выключен по умолчанию в **Настройках**): **LRCLIB** (`lrclib.net`) -> **NetEase** (`music.163.com`) -> **KuGou** (`lyrics.kugou.com`).
+- Приоритет источников: локальный `[ИмяТрека].lrc` / `.txt` и встроенные теги -> опциональный онлайн-поиск (выключен по умолчанию в **Настройках**): **LRCLIB** (`lrclib.net`) -> **NetEase** (`music.163.com`).
 - Синхронизированный вывод текста на 120 FPS: бинарный поиск активной строки (`O(log N)`), пружинная анимация, перемотка по тапу на любую строку и закрытие свайпом вниз без конфликта со скроллом.
 - Встроенный редактор `.lrc` с импортом и кнопкой быстрой вставки таймкода (`[mm:ss.xx]`).
 
@@ -55,7 +55,7 @@ PulseDSP/
 │   └── tests/                                    # Standalone C++17 unit-тесты
 ├── ios/
 │   ├── PlatformAudio/                            # ExtAudioFile, AudioUnit RemoteIO, AUv3HostViewController (RoughRider3)
-│   ├── App/                                      # SwiftUI интерфейс, медиатека, тексты (локальные + опц. LRCLIB/NetEase/KuGou) + редактор .lrc
+│   ├── App/                                      # SwiftUI интерфейс, медиатека, тексты (локальные + опц. LRCLIB/NetEase) + редактор .lrc
 │   └── project.yml                               # Конфигурация XcodeGen
 ├── android/
 │   ├── app/src/main/cpp/                         # OboeAudioEngine (AAudio/OpenSL ES), MediaCodecDecoder (NDK), JNI-мост, CMakeLists.txt

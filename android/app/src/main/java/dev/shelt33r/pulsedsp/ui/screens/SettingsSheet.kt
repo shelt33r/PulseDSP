@@ -110,7 +110,6 @@ fun SettingsSheet(
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
     val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
     val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
-    val lyricsOnlineKugou by uiPreferences.lyricsOnlineKugou.collectAsState()
     val s = LocalStrings.current
 
     var appearanceExpanded by rememberSaveable { mutableStateOf(true) }
@@ -469,7 +468,6 @@ fun SettingsSheet(
             val onlineLyricsSummary = buildList {
                 if (lyricsOnlineLrclib) add("LRCLIB")
                 if (lyricsOnlineNetease) add("NetEase")
-                if (lyricsOnlineKugou) add("KuGou")
             }.joinToString(" · ").ifEmpty { s.settingsOnlineLyricsOffSummary }
 
             ExpandableSettingsSection(
@@ -497,18 +495,6 @@ fun SettingsSheet(
                     checked = lyricsOnlineNetease,
                     onCheckedChange = { enabled ->
                         uiPreferences.setLyricsOnlineNetease(enabled)
-                        if (enabled) {
-                            lyricsManager.clearNotFoundCacheAndReload(playback.currentTrack.value)
-                        }
-                    }
-                )
-                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
-                KeepScreenOnRow(
-                    title = s.lyricsSourceKugou,
-                    subtitle = s.lyricsSourceKugouSub,
-                    checked = lyricsOnlineKugou,
-                    onCheckedChange = { enabled ->
-                        uiPreferences.setLyricsOnlineKugou(enabled)
                         if (enabled) {
                             lyricsManager.clearNotFoundCacheAndReload(playback.currentTrack.value)
                         }
