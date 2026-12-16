@@ -119,9 +119,15 @@ struct FullPlayerView: View {
             .ignoresSafeArea()
         }
         .contentShape(Rectangle())
-        .gesture(artworkDismissGesture)
         .offset(y: playerDragOffset)
+        .gesture(artworkDismissGesture)
         .onAppear {
+			 UIApplication.shared.sendAction(
+        #selector(UIResponder.resignFirstResponder),
+        to: nil,
+        from: nil,
+        for: nil
+		)
             updateIdleTimer()
         }
         .onDisappear {
