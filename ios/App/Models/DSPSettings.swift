@@ -65,7 +65,7 @@ struct DSPSettings: Codable, Equatable, Sendable {
     var postEqOutputDb: Float = 0.0
     var eqBypass: Bool = false
     var eqBands: [Float] = Array(repeating: 0.0, count: 10)
-    var limiterEnabled: Bool = true
+    var limiterEnabled: Bool = false
 
     static let eqFrequencies: [String] = [
         "32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"
@@ -96,7 +96,7 @@ struct DSPSettings: Codable, Equatable, Sendable {
         eqBypass = try c.decodeIfPresent(Bool.self, forKey: .eqBypass) ?? false
         let decodedBands = try c.decodeIfPresent([Float].self, forKey: .eqBands) ?? Array(repeating: 0.0, count: 10)
         eqBands = decodedBands.count == 10 ? decodedBands : Array(repeating: 0.0, count: 10)
-        limiterEnabled = try c.decodeIfPresent(Bool.self, forKey: .limiterEnabled) ?? true
+        limiterEnabled = try c.decodeIfPresent(Bool.self, forKey: .limiterEnabled) ?? false
     }
 
     private static let defaultsKey = "PulseDSP.DSPSettings.v1"

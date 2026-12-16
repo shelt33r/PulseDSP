@@ -56,7 +56,7 @@ data class DSPSettings(
     val postEqOutputDb: Float = 0.0f,
     val eqBypass: Boolean = false,
     val eqBands: List<Float> = List(10) { 0.0f },
-    val limiterEnabled: Boolean = true,
+    val limiterEnabled: Boolean = false,
     val audioBackend: AudioBackendOption = AudioBackendOption.AUTO_AAUDIO
 ) {
     val isEqFlat: Boolean
@@ -100,7 +100,7 @@ data class DSPSettings(
                     postEqOutputDb = obj.optDouble("postEqOutputDb", 0.0).toFloat().coerceIn(-18f, 12f),
                     eqBypass = obj.optBoolean("eqBypass", false),
                     eqBands = bands,
-                    limiterEnabled = obj.optBoolean("limiterEnabled", true),
+                    limiterEnabled = obj.optBoolean("limiterEnabled", false),
                     audioBackend = AudioBackendOption.fromRaw(obj.optInt("audioBackend", 0))
                 )
             } catch (_: Throwable) {

@@ -89,6 +89,18 @@ data class PulseStrings(
     val settingsHomeTitle: String,
     val settingsHomeTitleHint: String,
     val settingsFont: String,
+    val settingsOledMode: String,
+    val settingsOledModeSub: String,
+    val settingsPlayerBlur: String,
+    val settingsPlayerBlurSub: String,
+    val settingsArtworkCorners: String,
+    val artworkCornersRounded: String,
+    val artworkCornersSquare: String,
+    val settingsLyricsFont: String,
+    val settingsLyricsFontSize: String,
+    val settingsLyricsAlignment: String,
+    val lyricsAlignLeading: String,
+    val lyricsAlignCenter: String,
     val settingsDisplay: String,
     val powerSavingMode: String,
     val powerSavingModeSub: String,
@@ -224,11 +236,23 @@ fun pulseStrings(lang: AppLanguage): PulseStrings = when (lang) {
         routeActive = "Активный маршрут",
         openBluetoothSettings = "Настройки Bluetooth / Звука",
         settingsTitle = "Настройки",
-        settingsAppearance = "Внешний вид",
+        settingsAppearance = "Оформление",
         settingsLanguage = "Язык интерфейса",
         settingsHomeTitle = "Название экрана «Главная»",
         settingsHomeTitleHint = "По умолчанию: Главная",
         settingsFont = "Шрифт",
+        settingsOledMode = "OLED-режим (#000000)",
+        settingsOledModeSub = "Чисто чёрный фон и тонкая обводка карточек",
+        settingsPlayerBlur = "Размытие фона в плеере",
+        settingsPlayerBlurSub = "Статичная текстура из обложки (1 раз на трек)",
+        settingsArtworkCorners = "Углы обложки",
+        artworkCornersRounded = "Скруглённые",
+        artworkCornersSquare = "Прямые",
+        settingsLyricsFont = "Шрифт текста песни",
+        settingsLyricsFontSize = "Размер текста песни",
+        settingsLyricsAlignment = "Выравнивание текста",
+        lyricsAlignLeading = "По левому краю",
+        lyricsAlignCenter = "По центру",
         settingsDisplay = "Экран и питание",
         powerSavingMode = "Режим энергосбережения",
         powerSavingModeSub = "Отключает размытие фона плеера и увеличивает буфер в фоне до 250 мс",
@@ -366,6 +390,18 @@ fun pulseStrings(lang: AppLanguage): PulseStrings = when (lang) {
         settingsHomeTitle = "Custom Home Title",
         settingsHomeTitleHint = "Default: Home",
         settingsFont = "Font",
+        settingsOledMode = "OLED Mode (#000000)",
+        settingsOledModeSub = "Pure black backgrounds with thin card borders",
+        settingsPlayerBlur = "Blurred player backdrop",
+        settingsPlayerBlurSub = "Static cached texture generated per track",
+        settingsArtworkCorners = "Artwork corners",
+        artworkCornersRounded = "Rounded",
+        artworkCornersSquare = "Square",
+        settingsLyricsFont = "Lyrics font",
+        settingsLyricsFontSize = "Lyrics size",
+        settingsLyricsAlignment = "Lyrics alignment",
+        lyricsAlignLeading = "Leading",
+        lyricsAlignCenter = "Center",
         settingsDisplay = "Display & Power",
         powerSavingMode = "Power Saving Mode",
         powerSavingModeSub = "Disables player blur backdrop and uses 250 ms background buffer",
@@ -440,6 +476,7 @@ fun PulseFontOption.localizedSubtitle(lang: AppLanguage): String = when (lang) {
         PulseFontOption.NUNITO -> "Soft rounded sans with full Cyrillic"
         PulseFontOption.NUNITO_QUICKSAND -> "Lune Quicksand for Latin + Nunito Cyrillic"
         PulseFontOption.GOOGLE_SANS_FLEX -> "Modern geometric Google sans font"
+        PulseFontOption.INTER -> "Crisp UI sans inspired by Apple SF Pro"
         PulseFontOption.SYSTEM -> "Device default system font"
     }
 }
@@ -447,6 +484,23 @@ fun PulseFontOption.localizedSubtitle(lang: AppLanguage): String = when (lang) {
 fun PulseFontOption.localizedTitle(lang: AppLanguage): String = when {
     this == PulseFontOption.SYSTEM && lang == AppLanguage.EN -> "System"
     else -> title
+}
+
+fun LyricsFontOption.localizedTitle(lang: AppLanguage): String = when (this) {
+    LyricsFontOption.DEFAULT -> if (lang == AppLanguage.EN) "Default" else "Стандартный"
+    LyricsFontOption.ROUNDED -> if (lang == AppLanguage.EN) "Rounded" else "Округлый"
+    LyricsFontOption.SERIF -> if (lang == AppLanguage.EN) "Serif" else "С засечками"
+    LyricsFontOption.MONOSPACED -> if (lang == AppLanguage.EN) "Monospaced" else "Моноширинный"
+}
+
+fun LyricsAlignmentOption.localizedTitle(lang: AppLanguage): String = when (this) {
+    LyricsAlignmentOption.LEADING -> if (lang == AppLanguage.EN) "Leading" else "По левому краю"
+    LyricsAlignmentOption.CENTER -> if (lang == AppLanguage.EN) "Center" else "По центру"
+}
+
+fun ArtworkCornerOption.localizedTitle(lang: AppLanguage): String = when (this) {
+    ArtworkCornerOption.ROUNDED -> if (lang == AppLanguage.EN) "Rounded" else "Скруглённые"
+    ArtworkCornerOption.SQUARE -> if (lang == AppLanguage.EN) "Square" else "Прямые"
 }
 
 val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.RU }

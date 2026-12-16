@@ -159,7 +159,7 @@ fun StaticBlurredBackdrop(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (blurEnabled) Color(0xFF101014) else Color.Black)
+            .background(if (blurEnabled) Color(0xFF101014) else PulseTheme.PlayerBackground)
     ) {
         if (blurEnabled) {
             backdrop?.let {

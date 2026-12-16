@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -39,6 +40,9 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenLockPortrait
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +51,8 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -77,15 +83,20 @@ import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.lyrics.LyricsManager
 import dev.shelt33r.pulsedsp.ui.theme.AppLanguage
+import dev.shelt33r.pulsedsp.ui.theme.ArtworkCornerOption
 import dev.shelt33r.pulsedsp.ui.theme.LocalAppLanguage
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
+import dev.shelt33r.pulsedsp.ui.theme.LyricsAlignmentOption
+import dev.shelt33r.pulsedsp.ui.theme.LyricsFontOption
 import dev.shelt33r.pulsedsp.ui.theme.PulseFontOption
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import dev.shelt33r.pulsedsp.ui.theme.UiPreferencesManager
 import dev.shelt33r.pulsedsp.ui.theme.localizedSubtitle
 import dev.shelt33r.pulsedsp.ui.theme.localizedTitle
+import dev.shelt33r.pulsedsp.ui.theme.oledCardBorder
 import dev.shelt33r.pulsedsp.ui.theme.toFontFamily
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,6 +121,13 @@ fun SettingsSheet(
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
     val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
     val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
+    val oledMode by uiPreferences.oledModeEnabled.collectAsState()
+    val playerBlur by uiPreferences.playerBlurEnabled.collectAsState()
+    val artworkCornerRadius by uiPreferences.artworkCornerRadiusDp.collectAsState()
+    val lyricsFont by uiPreferences.lyricsFontOption.collectAsState()
+    val lyricsFontSize by uiPreferences.lyricsFontSizeSp.collectAsState()
+    val lyricsAlignment by uiPreferences.lyricsAlignment.collectAsState()
+    var lyricsFontMenuExpanded by remember { mutableStateOf(false) }
     val s = LocalStrings.current
 
     var appearanceExpanded by rememberSaveable { mutableStateOf(true) }
@@ -164,14 +182,233 @@ fun SettingsSheet(
                 )
             }
 
-            // 1. Appearance (Language, Custom Home Title, Fonts)
+            // 1. Appearance
             ExpandableSettingsSection(
                 icon = Icons.Rounded.Palette,
                 title = s.settingsAppearance,
-                summary = "${language.displayName} · ${selectedFont.localizedTitle(language)}",
+                summary = "${if (oledMode) "OLED" else "Dark"} · ${if (playerBlur) "Blur" else "Flat"} · ${lyricsFontSize.roundToInt()} pt",
                 expanded = appearanceExpanded,
                 onToggle = { appearanceExpanded = !appearanceExpanded }
             ) {
+                // Global OLED Mode
+                KeepScreenOnRow(
+                    title = s.settingsOledMode,
+                    subtitle = s.settingsOledModeSub,
+                    checked = oledMode,
+                    onCheckedChange = { uiPreferences.setOledModeEnabled(it) }
+                )
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                // Independent Player Blur
+                KeepScreenOnRow(
+                    title = s.settingsPlayerBlur,
+                    subtitle = s.settingsPlayerBlurSub,
+                    checked = playerBlur,
+                    onCheckedChange = { uiPreferences.setPlayerBlurEnabled(it) }
+                )
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                // Artwork Corners (16 vs 0)
+                val currentCornerOption = ArtworkCornerOption.fromRadius(artworkCornerRadius)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = s.settingsArtworkCorners,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ArtworkCornerOption.entries.forEach { opt ->
+                            val selected = opt == currentCornerOption
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                                    .clickable { uiPreferences.setArtworkCornerRadiusDp(opt.radiusDp) }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = opt.localizedTitle(language),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else PulseTheme.SecondaryText,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                // Lyrics Font
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = s.settingsLyricsFont,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(PulseTheme.Accent.copy(alpha = 0.14f))
+                                .clickable { lyricsFontMenuExpanded = true }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = lyricsFont.localizedTitle(language),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PulseTheme.Accent
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.UnfoldMore,
+                                contentDescription = null,
+                                tint = PulseTheme.Accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = lyricsFontMenuExpanded,
+                            onDismissRequest = { lyricsFontMenuExpanded = false },
+                            containerColor = PulseTheme.ElevatedSurface
+                        ) {
+                            LyricsFontOption.entries.forEach { opt ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = opt.localizedTitle(language),
+                                            color = Color.White,
+                                            fontWeight = if (opt == lyricsFont) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        if (opt == lyricsFont) {
+                                            Icon(Icons.Rounded.Check, null, tint = PulseTheme.Accent)
+                                        }
+                                    },
+                                    onClick = {
+                                        lyricsFontMenuExpanded = false
+                                        uiPreferences.setLyricsFontOption(opt)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                // Lyrics Font Size (14 - 32 pt)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = s.settingsLyricsFontSize,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${lyricsFontSize.roundToInt()} pt",
+                            style = PulseTheme.TechMonoStyle.copy(fontSize = 14.sp),
+                            color = PulseTheme.SecondaryText
+                        )
+                    }
+                    Slider(
+                        value = lyricsFontSize,
+                        onValueChange = { uiPreferences.setLyricsFontSizeSp(it.roundToInt().toFloat()) },
+                        valueRange = 14f..32f,
+                        steps = 17,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = PulseTheme.Accent,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.16f),
+                            activeTickColor = Color.Transparent,
+                            inactiveTickColor = Color.Transparent
+                        )
+                    )
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                // Lyrics Alignment (Leading / Center)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = s.settingsLyricsAlignment,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        LyricsAlignmentOption.entries.forEach { opt ->
+                            val selected = opt == lyricsAlignment
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                                    .clickable { uiPreferences.setLyricsAlignment(opt) }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = opt.localizedTitle(language),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else PulseTheme.SecondaryText,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
                 // Language selector (RU / EN)
                 Row(
                     modifier = Modifier
@@ -559,7 +796,8 @@ private fun ExpandableSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF1E1E22))
+            .background(PulseTheme.SettingsCardSurface)
+            .oledCardBorder(16.dp)
     ) {
         Row(
             modifier = Modifier

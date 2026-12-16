@@ -65,6 +65,13 @@ val GoogleSansFlexFontFamily: FontFamily = FontFamily(
     Font(resId = R.font.google_sans_flex_bold, weight = FontWeight.Bold),
     Font(resId = R.font.google_sans_flex_extrabold, weight = FontWeight.ExtraBold)
 )
+val InterFontFamily: FontFamily = FontFamily(
+    Font(resId = R.font.inter_regular, weight = FontWeight.Normal),
+    Font(resId = R.font.inter_medium, weight = FontWeight.Medium),
+    Font(resId = R.font.inter_semibold, weight = FontWeight.SemiBold),
+    Font(resId = R.font.inter_bold, weight = FontWeight.Bold),
+    Font(resId = R.font.inter_extrabold, weight = FontWeight.ExtraBold)
+)
 
 /**
  * Composite font family: Quicksand (from Lune) for Latin & digits,
@@ -179,7 +186,16 @@ fun PulseFontOption.toFontFamily(): FontFamily = when (this) {
     PulseFontOption.NUNITO -> NunitoFontFamily
     PulseFontOption.NUNITO_QUICKSAND -> NunitoQuicksandFontFamily
     PulseFontOption.GOOGLE_SANS_FLEX -> GoogleSansFlexFontFamily
+    PulseFontOption.INTER -> InterFontFamily
     PulseFontOption.SYSTEM -> FontFamily.Default
+}
+
+@Composable
+fun LyricsFontOption.toFontFamily(): FontFamily = when (this) {
+    LyricsFontOption.DEFAULT -> LocalPulseFontFamily.current
+    LyricsFontOption.ROUNDED -> NunitoFontFamily
+    LyricsFontOption.SERIF -> FontFamily.Serif
+    LyricsFontOption.MONOSPACED -> FontFamily.Monospace
 }
 
 val LocalPulseFontFamily = staticCompositionLocalOf<FontFamily> { NunitoQuicksandFontFamily }

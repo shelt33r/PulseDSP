@@ -55,6 +55,7 @@ import dev.shelt33r.pulsedsp.audio.DSPSettings
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+import dev.shelt33r.pulsedsp.ui.theme.oledCardBorder
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -718,7 +719,8 @@ private fun DspSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1E1E22))
+                .background(PulseTheme.SettingsCardSurface)
+                .oledCardBorder(16.dp)
         ) {
             content()
         }

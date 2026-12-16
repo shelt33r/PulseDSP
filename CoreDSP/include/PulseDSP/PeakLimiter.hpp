@@ -25,7 +25,7 @@ private:
     void updateTiming() noexcept;
 
     double sampleRate_{48000.0};
-    bool enabled_{true};
+    bool enabled_{false};
 
     size_t lookaheadFrames_{120}; // ~2.5 ms @ 48 kHz
     size_t delayWriteIdx_{0};

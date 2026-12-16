@@ -1,13 +1,16 @@
 package dev.shelt33r.pulsedsp.ui.theme
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -22,12 +25,36 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
 
+val LocalOledMode = staticCompositionLocalOf { false }
+
 object PulseTheme {
     val Accent = Color(0xFFE91E5A)
-    val Background = Color(0xFF0D0D0F)
-    val SheetBackground = Color(0xFF121214)
-    val CardSurface = Color(0xFF1C1C20)
-    val ElevatedSurface = Color(0xFF242429)
+    val OledBorderColor = Color.White.copy(alpha = 0.08f)
+
+    val Background: Color
+        @Composable
+        get() = if (LocalOledMode.current) Color.Black else Color(0xFF0D0D0F)
+
+    val SheetBackground: Color
+        @Composable
+        get() = if (LocalOledMode.current) Color.Black else Color(0xFF121214)
+
+    val PlayerBackground: Color
+        @Composable
+        get() = if (LocalOledMode.current) Color.Black else Color(0xFF101014)
+
+    val CardSurface: Color
+        @Composable
+        get() = if (LocalOledMode.current) Color.Black else Color(0xFF1C1C20)
+
+    val SettingsCardSurface: Color
+        @Composable
+        get() = if (LocalOledMode.current) Color.Black else Color(0xFF1E1E22)
+
+    val ElevatedSurface: Color
+        @Composable
+        get() = if (LocalOledMode.current) Color(0xFF121214) else Color(0xFF242429)
+
     val PillBackground = Color.White.copy(alpha = 0.12f)
     val SecondaryText = Color.White.copy(alpha = 0.65f)
     val TertiaryText = Color.White.copy(alpha = 0.45f)
@@ -85,9 +112,18 @@ object PulseTheme {
 }
 
 @Composable
+fun Modifier.oledCardBorder(cornerRadius: Dp = 16.dp): Modifier =
+    if (LocalOledMode.current) {
+        this.border(0.75.dp, PulseTheme.OledBorderColor, RoundedCornerShape(cornerRadius))
+    } else {
+        this
+    }
+
+@Composable
 fun PulseDSPTheme(
     fontOption: PulseFontOption = PulseFontOption.NUNITO_QUICKSAND,
     language: AppLanguage = AppLanguage.RU,
+    oledMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val fontFamily = remember(fontOption) { fontOption.toFontFamily() }
@@ -102,8 +138,8 @@ fun PulseDSPTheme(
 
     val colors = darkColorScheme(
         primary = PulseTheme.Accent,
-        background = PulseTheme.Background,
-        surface = PulseTheme.CardSurface,
+        background = if (oledMode) Color.Black else Color(0xFF0D0D0F),
+        surface = if (oledMode) Color.Black else Color(0xFF1C1C20),
         onPrimary = Color.White,
         onBackground = Color.White,
         onSurface = Color.White
@@ -111,7 +147,8 @@ fun PulseDSPTheme(
     CompositionLocalProvider(
         LocalPulseFontFamily provides fontFamily,
         LocalAppLanguage provides language,
-        LocalStrings provides strings
+        LocalStrings provides strings,
+        LocalOledMode provides oledMode
     ) {
         MaterialTheme(
             colorScheme = colors,

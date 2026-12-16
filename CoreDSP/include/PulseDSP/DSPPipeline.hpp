@@ -109,7 +109,7 @@ private:
     std::array<std::atomic<float>, BiquadEQ::kNumBands> eqBandGains_{};
     std::atomic<bool> eqDirty_{false};
 
-    std::atomic<bool> limiterEnabled_{true};
+    std::atomic<bool> limiterEnabled_{false};
 
     // Real-time smoothed output gain & anti-click fade-in counter.
     float smoothedOutputGainLin_{1.0f};

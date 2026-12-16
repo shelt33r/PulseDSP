@@ -60,6 +60,7 @@ import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.components.PulseMainTopBar
 import dev.shelt33r.pulsedsp.ui.components.ScanProgressCard
+import dev.shelt33r.pulsedsp.ui.theme.LocalOledMode
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
@@ -101,20 +102,22 @@ fun HomeScreen(
             .background(PulseTheme.Background)
     ) {
         // Subtle static crimson radial glow
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            PulseTheme.Accent.copy(alpha = 0.16f),
-                            PulseTheme.Accent.copy(alpha = 0.05f),
-                            PulseTheme.Background
-                        ),
-                        radius = 950f
+        if (!LocalOledMode.current) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                PulseTheme.Accent.copy(alpha = 0.16f),
+                                PulseTheme.Accent.copy(alpha = 0.05f),
+                                PulseTheme.Background
+                            ),
+                            radius = 950f
+                        )
                     )
-                )
-        )
+            )
+        }
 
         Column(modifier = Modifier.fillMaxSize()) {
             PulseMainTopBar(

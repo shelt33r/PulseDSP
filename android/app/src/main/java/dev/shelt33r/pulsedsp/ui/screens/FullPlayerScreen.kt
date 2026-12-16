@@ -142,7 +142,10 @@ import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.components.StaticBlurredBackdrop
 import dev.shelt33r.pulsedsp.ui.theme.DSPKnobIcon
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
+import dev.shelt33r.pulsedsp.ui.theme.LyricsAlignmentOption
+import dev.shelt33r.pulsedsp.ui.theme.LyricsFontOption
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+import dev.shelt33r.pulsedsp.ui.theme.toFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -166,6 +169,11 @@ fun FullPlayerScreen(
     keepScreenOnPlayer: Boolean = false,
     keepScreenOnLyrics: Boolean = false,
     powerSavingMode: Boolean = false,
+    playerBlurEnabled: Boolean = true,
+    artworkCornerRadiusDp: Float = 16f,
+    lyricsFontOption: LyricsFontOption = LyricsFontOption.DEFAULT,
+    lyricsFontSizeSp: Float = 25f,
+    lyricsAlignment: LyricsAlignmentOption = LyricsAlignmentOption.CENTER,
     onlineLyricsEnabled: Boolean = false,
     onDismiss: () -> Unit,
     onOpenDSP: () -> Unit,
@@ -224,12 +232,12 @@ fun FullPlayerScreen(
             .fillMaxSize()
             .offset { IntOffset(0, playerDragOffsetY.value.roundToInt()) }
             .clip(RoundedCornerShape(dragCornerRadius))
-            .background(Color(0xFF101014))
+            .background(PulseTheme.PlayerBackground)
     ) {
         StaticBlurredBackdrop(
             library = library,
             track = track,
-            blurEnabled = !powerSavingMode,
+            blurEnabled = playerBlurEnabled && !powerSavingMode,
             onAccentColor = { accentColor = it }
         )
 
@@ -440,6 +448,7 @@ fun FullPlayerScreen(
                             library = library,
                             track = track,
                             isPlaying = isPlaying,
+                            cornerRadiusDp = artworkCornerRadiusDp,
                             swipeEnabled = !anyModalOpen,
                             onSwipeDownDrag = { delta ->
                                 val next = (playerDragOffsetY.value + delta).coerceAtLeast(0f)
@@ -463,6 +472,9 @@ fun FullPlayerScreen(
                             playback = playback,
                             lyricsManager = lyricsManager,
                             onlineLyricsEnabled = onlineLyricsEnabled,
+                            lyricsFontOption = lyricsFontOption,
+                            lyricsFontSizeSp = lyricsFontSizeSp,
+                            lyricsAlignment = lyricsAlignment,
                             lyricsDragOffsetY = lyricsDragOffsetY,
                             lyricsDismissThresholdPx = lyricsDismissThresholdPx,
                             onCloseLyrics = {
@@ -509,6 +521,7 @@ private fun ArtworkModeContent(
     library: LibraryManager,
     track: Track?,
     isPlaying: Boolean,
+    cornerRadiusDp: Float,
     swipeEnabled: Boolean,
     onSwipeDownDrag: (Float) -> Unit,
     onSwipeDownEnd: () -> Unit,
@@ -547,14 +560,14 @@ private fun ArtworkModeContent(
         ArtworkImage(
             library = library,
             track = track,
-            cornerRadius = 16.dp,
+            cornerRadius = cornerRadiusDp.dp,
             thumbnail = false,
             modifier = Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .scale(scale)
-                .shadow(if (isPlaying) 24.dp else 10.dp, RoundedCornerShape(16.dp))
+                .shadow(if (isPlaying) 24.dp else 10.dp, RoundedCornerShape(cornerRadiusDp.dp))
         )
 
         Spacer(modifier = Modifier.weight(1f))
@@ -670,6 +683,9 @@ private fun LyricsModeContent(
     playback: PlaybackController,
     lyricsManager: LyricsManager,
     onlineLyricsEnabled: Boolean,
+    lyricsFontOption: LyricsFontOption,
+    lyricsFontSizeSp: Float,
+    lyricsAlignment: LyricsAlignmentOption,
     lyricsDragOffsetY: Animatable<Float, *>,
     lyricsDismissThresholdPx: Float,
     onCloseLyrics: () -> Unit,
@@ -710,6 +726,9 @@ private fun LyricsModeContent(
                 trackId = currentTrack?.id ?: "",
                 lines = s.lines,
                 playback = playback,
+                lyricsFontOption = lyricsFontOption,
+                lyricsFontSizeSp = lyricsFontSizeSp,
+                lyricsAlignment = lyricsAlignment,
                 lyricsDragOffsetY = lyricsDragOffsetY,
                 lyricsDismissThresholdPx = lyricsDismissThresholdPx,
                 onCloseLyrics = onCloseLyrics
@@ -725,21 +744,23 @@ private fun LyricsModeContent(
                         onDismissLyrics = onCloseLyrics
                     )
                 }
+                val isCentered = lyricsAlignment == LyricsAlignmentOption.CENTER
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(nestedConn)
                         .verticalScroll(plainScroll)
                         .padding(horizontal = 24.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = if (isCentered) Alignment.CenterHorizontally else Alignment.Start
                 ) {
                     Text(
                         text = s.text,
-                        fontSize = 20.sp,
+                        fontFamily = lyricsFontOption.toFontFamily(),
+                        fontSize = lyricsFontSizeSp.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White.copy(alpha = 0.9f),
-                        textAlign = TextAlign.Center,
-                        lineHeight = 29.sp
+                        textAlign = if (isCentered) TextAlign.Center else TextAlign.Start,
+                        lineHeight = (lyricsFontSizeSp * 1.28f).sp
                     )
                 }
             }
@@ -814,6 +835,9 @@ private fun SyncedLyricsList(
     trackId: String,
     lines: List<LyricLine>,
     playback: PlaybackController,
+    lyricsFontOption: LyricsFontOption,
+    lyricsFontSizeSp: Float,
+    lyricsAlignment: LyricsAlignmentOption,
     lyricsDragOffsetY: Animatable<Float, *>,
     lyricsDismissThresholdPx: Float,
     onCloseLyrics: () -> Unit
@@ -936,9 +960,10 @@ private fun SyncedLyricsList(
             }
         }
 
+        val isCentered = lyricsAlignment == LyricsAlignmentOption.CENTER
         LazyColumn(
             state = listState,
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = if (isCentered) Alignment.CenterHorizontally else Alignment.Start,
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(nestedConn)
@@ -969,6 +994,9 @@ private fun SyncedLyricsList(
                     line = line,
                     isActive = isActive,
                     distance = distance,
+                    lyricsFontOption = lyricsFontOption,
+                    lyricsFontSizeSp = lyricsFontSizeSp,
+                    lyricsAlignment = lyricsAlignment,
                     onClick = {
                         line.timeMs?.let { tappedMs ->
                             userScrollPauseUntilMs = 0L
@@ -986,6 +1014,9 @@ private fun CenteredLyricLine(
     line: LyricLine,
     isActive: Boolean,
     distance: Int,
+    lyricsFontOption: LyricsFontOption,
+    lyricsFontSizeSp: Float,
+    lyricsAlignment: LyricsAlignmentOption,
     onClick: () -> Unit
 ) {
     val targetScale = if (isActive) 1.0f else 0.90f
@@ -1005,14 +1036,16 @@ private fun CenteredLyricLine(
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
         label = "lyricAlpha"
     )
+    val isCentered = lyricsAlignment == LyricsAlignmentOption.CENTER
 
     Text(
         text = line.text.ifBlank { "•••" },
-        fontSize = 25.sp,
+        fontFamily = lyricsFontOption.toFontFamily(),
+        fontSize = lyricsFontSizeSp.sp,
         fontWeight = FontWeight.Bold,
         color = Color.White,
-        textAlign = TextAlign.Center,
-        lineHeight = 31.sp,
+        textAlign = if (isCentered) TextAlign.Center else TextAlign.Start,
+        lineHeight = (lyricsFontSizeSp * 1.24f).sp,
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -1020,7 +1053,7 @@ private fun CenteredLyricLine(
                 scaleX = s
                 scaleY = s
                 alpha = animAlphaState.value
-                transformOrigin = TransformOrigin(0.5f, 0.5f)
+                transformOrigin = TransformOrigin(if (isCentered) 0.5f else 0.0f, 0.5f)
             }
             .clickable(onClick = onClick)
     )

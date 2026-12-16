@@ -71,7 +71,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val fontOption by app.uiPreferences.fontOption.collectAsState()
             val language by app.uiPreferences.language.collectAsState()
-            PulseDSPTheme(fontOption = fontOption, language = language) {
+            val oledMode by app.uiPreferences.oledModeEnabled.collectAsState()
+            PulseDSPTheme(fontOption = fontOption, language = language, oledMode = oledMode) {
                 val lifecycleOwner = LocalLifecycleOwner.current
                 val isPlaying by app.playbackController.isPlaying.collectAsState()
                 var highFreqProgress by remember { mutableStateOf(false) }

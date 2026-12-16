@@ -43,6 +43,11 @@ enum class PulseFontOption(
         title = "Google Sans Flex Plus",
         subtitle = "Современный геометрический шрифт Google"
     ),
+    INTER(
+        id = "inter",
+        title = "Inter",
+        subtitle = "Чёткий UI-гротеск в духе Apple SF Pro"
+    ),
     SYSTEM(
         id = "system",
         title = "Системный",
@@ -52,6 +57,38 @@ enum class PulseFontOption(
     companion object {
         fun fromId(id: String?): PulseFontOption =
             entries.firstOrNull { it.id == id } ?: NUNITO_QUICKSAND
+    }
+}
+
+enum class LyricsFontOption(val id: String) {
+    DEFAULT("default"),
+    ROUNDED("rounded"),
+    SERIF("serif"),
+    MONOSPACED("monospaced");
+
+    companion object {
+        fun fromId(id: String?): LyricsFontOption =
+            entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+enum class LyricsAlignmentOption(val id: String) {
+    LEADING("leading"),
+    CENTER("center");
+
+    companion object {
+        fun fromId(id: String?): LyricsAlignmentOption =
+            entries.firstOrNull { it.id == id } ?: CENTER
+    }
+}
+
+enum class ArtworkCornerOption(val radiusDp: Float) {
+    ROUNDED(16f),
+    SQUARE(0f);
+
+    companion object {
+        fun fromRadius(radius: Float): ArtworkCornerOption =
+            if (radius <= 0.5f) SQUARE else ROUNDED
     }
 }
 
@@ -104,6 +141,36 @@ class UiPreferencesManager(context: Context) {
     )
     val lyricsOnlineNetease: StateFlow<Boolean> = _lyricsOnlineNetease.asStateFlow()
 
+    private val _oledModeEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_OLED_MODE, false)
+    )
+    val oledModeEnabled: StateFlow<Boolean> = _oledModeEnabled.asStateFlow()
+
+    private val _playerBlurEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_PLAYER_BLUR, true)
+    )
+    val playerBlurEnabled: StateFlow<Boolean> = _playerBlurEnabled.asStateFlow()
+
+    private val _artworkCornerRadiusDp = MutableStateFlow(
+        prefs.getFloat(KEY_ARTWORK_CORNER_RADIUS, 16f)
+    )
+    val artworkCornerRadiusDp: StateFlow<Float> = _artworkCornerRadiusDp.asStateFlow()
+
+    private val _lyricsFontOption = MutableStateFlow(
+        LyricsFontOption.fromId(prefs.getString(KEY_LYRICS_FONT, null))
+    )
+    val lyricsFontOption: StateFlow<LyricsFontOption> = _lyricsFontOption.asStateFlow()
+
+    private val _lyricsFontSizeSp = MutableStateFlow(
+        prefs.getFloat(KEY_LYRICS_FONT_SIZE, 25f).coerceIn(14f, 32f)
+    )
+    val lyricsFontSizeSp: StateFlow<Float> = _lyricsFontSizeSp.asStateFlow()
+
+    private val _lyricsAlignment = MutableStateFlow(
+        LyricsAlignmentOption.fromId(prefs.getString(KEY_LYRICS_ALIGNMENT, null))
+    )
+    val lyricsAlignment: StateFlow<LyricsAlignmentOption> = _lyricsAlignment.asStateFlow()
+
     fun setFontOption(option: PulseFontOption) {
         if (_fontOption.value == option) return
         _fontOption.value = option
@@ -153,6 +220,44 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putBoolean(KEY_LYRICS_ONLINE_NETEASE, enabled).apply()
     }
 
+    fun setOledModeEnabled(enabled: Boolean) {
+        if (_oledModeEnabled.value == enabled) return
+        _oledModeEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_OLED_MODE, enabled).apply()
+    }
+
+    fun setPlayerBlurEnabled(enabled: Boolean) {
+        if (_playerBlurEnabled.value == enabled) return
+        _playerBlurEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_PLAYER_BLUR, enabled).apply()
+    }
+
+    fun setArtworkCornerRadiusDp(radiusDp: Float) {
+        val clamped = if (radiusDp <= 0.5f) 0f else 16f
+        if (_artworkCornerRadiusDp.value == clamped) return
+        _artworkCornerRadiusDp.value = clamped
+        prefs.edit().putFloat(KEY_ARTWORK_CORNER_RADIUS, clamped).apply()
+    }
+
+    fun setLyricsFontOption(option: LyricsFontOption) {
+        if (_lyricsFontOption.value == option) return
+        _lyricsFontOption.value = option
+        prefs.edit().putString(KEY_LYRICS_FONT, option.id).apply()
+    }
+
+    fun setLyricsFontSizeSp(sizeSp: Float) {
+        val clamped = sizeSp.coerceIn(14f, 32f)
+        if (_lyricsFontSizeSp.value == clamped) return
+        _lyricsFontSizeSp.value = clamped
+        prefs.edit().putFloat(KEY_LYRICS_FONT_SIZE, clamped).apply()
+    }
+
+    fun setLyricsAlignment(alignment: LyricsAlignmentOption) {
+        if (_lyricsAlignment.value == alignment) return
+        _lyricsAlignment.value = alignment
+        prefs.edit().putString(KEY_LYRICS_ALIGNMENT, alignment.id).apply()
+    }
+
     private companion object {
         const val PREFS_NAME = "pulsedsp_ui_prefs"
         const val KEY_FONT_OPTION = "app_font_option"
@@ -163,5 +268,11 @@ class UiPreferencesManager(context: Context) {
         const val KEY_CUSTOM_HOME_TITLE = "custom_home_title"
         const val KEY_LYRICS_ONLINE_LRCLIB = "lyrics_online_lrclib_enabled"
         const val KEY_LYRICS_ONLINE_NETEASE = "lyrics_online_netease_enabled"
+        const val KEY_OLED_MODE = "oled_mode_enabled"
+        const val KEY_PLAYER_BLUR = "player_blur_enabled"
+        const val KEY_ARTWORK_CORNER_RADIUS = "artwork_corner_radius_dp"
+        const val KEY_LYRICS_FONT = "lyrics_font_family"
+        const val KEY_LYRICS_FONT_SIZE = "lyrics_font_size_sp"
+        const val KEY_LYRICS_ALIGNMENT = "lyrics_alignment"
     }
 }
