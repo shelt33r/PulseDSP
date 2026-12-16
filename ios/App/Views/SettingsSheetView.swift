@@ -11,7 +11,7 @@ struct SettingsSheetView: View {
     @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsFontFamily) private var lyricsFontFamilyRaw: String = LyricsFontFamilyOption.default.rawValue
     @AppStorage(PulseSettingsKeys.lyricsFontSize) private var lyricsFontSize: Double = 25.0
-    @AppStorage(PulseSettingsKeys.lyricsAlignment) private var lyricsAlignmentRaw: String = LyricsAlignmentOption.leading.rawValue
+    @AppStorage(PulseSettingsKeys.lyricsAlignment) private var lyricsAlignmentRaw: String = LyricsAlignmentOption.center.rawValue
     @AppStorage(PulseSettingsKeys.artworkCornerRadius) private var artworkCornerRadius: Double = 16.0
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
     @AppStorage(PulseSettingsKeys.customHomeTitle) private var customHomeTitle: String = ""
@@ -39,7 +39,7 @@ struct SettingsSheetView: View {
     }
 
     private var lyricsAlignmentOption: LyricsAlignmentOption {
-        LyricsAlignmentOption(rawValue: lyricsAlignmentRaw) ?? .leading
+        LyricsAlignmentOption(rawValue: lyricsAlignmentRaw) ?? .center
     }
 
     var body: some View {

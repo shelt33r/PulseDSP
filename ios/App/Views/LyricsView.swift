@@ -6,7 +6,7 @@ struct LyricsView: View {
 
     @AppStorage(PulseSettingsKeys.lyricsFontFamily) private var fontFamilyRaw: String = LyricsFontFamilyOption.default.rawValue
     @AppStorage(PulseSettingsKeys.lyricsFontSize) private var fontSizeRaw: Double = 25.0
-    @AppStorage(PulseSettingsKeys.lyricsAlignment) private var alignmentRaw: String = LyricsAlignmentOption.leading.rawValue
+    @AppStorage(PulseSettingsKeys.lyricsAlignment) private var alignmentRaw: String = LyricsAlignmentOption.center.rawValue
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
     @AppStorage(PulseSettingsKeys.lyricsOnlineLrclibEnabled) private var lyricsOnlineLrclibEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsOnlineNeteaseEnabled) private var lyricsOnlineNeteaseEnabled: Bool = false
@@ -23,7 +23,7 @@ struct LyricsView: View {
     }
 
     private var alignmentOption: LyricsAlignmentOption {
-        LyricsAlignmentOption(rawValue: alignmentRaw) ?? .leading
+        LyricsAlignmentOption(rawValue: alignmentRaw) ?? .center
     }
 
     private var clampedFontSize: CGFloat {
