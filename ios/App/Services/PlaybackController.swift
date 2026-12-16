@@ -319,10 +319,8 @@ final class PlaybackController: ObservableObject {
             currentIndex = 0
             loadAndPlayCurrent()
         } else {
-            isPlaying = false
-            updateTimerState()
-            publishNowPlayingInfo()
-            persistStateNow()
+            pause()
+            seek(to: 0)
         }
     }
 
