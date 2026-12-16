@@ -358,7 +358,7 @@ constexpr int kProbeRenderBlockCount = 3;
 
         if ([name containsString:@"sens"] || [ident containsString:@"sens"] ||
             [name containsString:@"thresh"] || [ident containsString:@"thresh"]) {
-            setTarget(param, -16.0f, 16.0f / 60.0f);
+			setTarget(param, -24.0f, 0.60f);
         } else if ([name containsString:@"ratio"] || [ident containsString:@"ratio"]) {
             setTarget(param, 2.0f, 0.25f);
         } else if ([name containsString:@"attack"] || [ident containsString:@"attack"]) {
