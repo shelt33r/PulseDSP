@@ -607,7 +607,7 @@ constexpr int kProbeRenderBlockCount = 3;
                 [strongSelf applyDefaultCompressorParametersToUnit:audioUnit];
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
                                dispatch_get_main_queue(), ^{
-                    __strong typeof(weakSelf) s = weakSelf;
+                    AUv3LifecycleGuard *s = weakSelf;
                     if (!s || s->_savedFullState) return;
                     [s applyDefaultCompressorParametersToUnit:audioUnit];
                 });
