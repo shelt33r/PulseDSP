@@ -30,6 +30,10 @@ struct LyricsView: View {
         CGFloat(min(32.0, max(14.0, fontSizeRaw)))
     }
 
+    private var plainFontSize: CGFloat {
+        max(14.0, (clampedFontSize * 0.68).rounded())
+    }
+
     var body: some View {
         Group {
             switch lyricsManager.state {
@@ -54,13 +58,13 @@ struct LyricsView: View {
             case .plain(let text):
                 ScrollView {
                     Text(text)
-                        .font(.system(size: clampedFontSize, weight: .semibold, design: fontFamily.fontDesign))
+                        .font(.system(size: plainFontSize, weight: .medium, design: fontFamily.fontDesign))
                         .foregroundColor(.white.opacity(0.9))
-                        .multilineTextAlignment(alignmentOption.textAlignment)
-                        .lineSpacing(8)
+                        .multilineTextAlignment(.leading)
+                        .lineSpacing(6)
                         .padding(.horizontal, 24)
                         .padding(.vertical, 32)
-                        .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             case .notFound:
                 emptyLyricsView(

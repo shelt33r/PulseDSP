@@ -237,7 +237,7 @@ fun FullPlayerScreen(
         StaticBlurredBackdrop(
             library = library,
             track = track,
-            blurEnabled = playerBlurEnabled && !powerSavingMode,
+            blurEnabled = playerBlurEnabled,
             onAccentColor = { accentColor = it }
         )
 
@@ -325,7 +325,26 @@ fun FullPlayerScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Spacer(modifier = Modifier.size(width = 48.dp, height = 36.dp))
+                Box(
+                    modifier = Modifier.size(width = 48.dp, height = 36.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = s.back,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.weight(1f))
 
@@ -531,14 +550,6 @@ private fun ArtworkModeContent(
     onOpenDSP: () -> Unit
 ) {
     val s = LocalStrings.current
-    val scale by animateFloatAsState(
-        targetValue = if (isPlaying) 1.0f else 0.95f,
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "artworkScale"
-    )
     var moreMenuExpanded by remember { mutableStateOf(false) }
 
     Column(
@@ -566,7 +577,6 @@ private fun ArtworkModeContent(
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .scale(scale)
                 .shadow(if (isPlaying) 24.dp else 10.dp, RoundedCornerShape(cornerRadiusDp.dp))
         )
 
@@ -744,23 +754,23 @@ private fun LyricsModeContent(
                         onDismissLyrics = onCloseLyrics
                     )
                 }
-                val isCentered = lyricsAlignment == LyricsAlignmentOption.CENTER
+                val plainFontSizeSp = maxOf(14f, kotlin.math.round(lyricsFontSizeSp * 0.68f))
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(nestedConn)
                         .verticalScroll(plainScroll)
                         .padding(horizontal = 24.dp, vertical = 28.dp),
-                    horizontalAlignment = if (isCentered) Alignment.CenterHorizontally else Alignment.Start
+                    horizontalAlignment = Alignment.Start
                 ) {
                     Text(
                         text = s.text,
                         fontFamily = lyricsFontOption.toFontFamily(),
-                        fontSize = lyricsFontSizeSp.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = plainFontSizeSp.sp,
+                        fontWeight = FontWeight.Medium,
                         color = Color.White.copy(alpha = 0.9f),
-                        textAlign = if (isCentered) TextAlign.Center else TextAlign.Start,
-                        lineHeight = (lyricsFontSizeSp * 1.28f).sp
+                        textAlign = TextAlign.Start,
+                        lineHeight = (plainFontSizeSp * 1.35f).sp
                     )
                 }
             }

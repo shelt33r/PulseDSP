@@ -221,7 +221,6 @@ struct StaticBlurredBackdropView: View {
     @EnvironmentObject private var library: LibraryManager
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
-    @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
 
     let track: Track?
     var forceBlurEnabled: Bool? = nil
@@ -236,7 +235,7 @@ struct StaticBlurredBackdropView: View {
     }
 
     private var effectiveBlurEnabled: Bool {
-        forceBlurEnabled ?? (playerBlurEnabled && !powerSavingModeEnabled)
+        forceBlurEnabled ?? playerBlurEnabled
     }
 
     private var backdropTaskID: BackdropTaskID {
