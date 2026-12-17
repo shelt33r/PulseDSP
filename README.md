@@ -22,6 +22,7 @@
   <img src="assets/5.jpg" width="31%" alt="PulseDSP — экран 5" />
 </p>
 
+
 ## Ключевые возможности
 
 ### Аудиотракт и DSP (`CoreDSP`, `Float32` PCM)
