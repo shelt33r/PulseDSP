@@ -5,6 +5,15 @@
 # PulseDSP
 
 ![PulseDSP](assets/header.png)
+## Скриншоты
+
+<p align="center">
+  <img src="assets/1.jpg" width="19%" alt="PulseDSP — экран 1" />
+  <img src="assets/2.jpg" width="19%" alt="PulseDSP — экран 2" />
+  <img src="assets/3.jpg" width="19%" alt="PulseDSP — экран 3" />
+  <img src="assets/4.jpg" width="19%" alt="PulseDSP — экран 4" />
+  <img src="assets/5.jpg" width="19%" alt="PulseDSP — экран 5" />
+</p>
 
 Кроссплатформенный энергоэффективный нативный локальный аудиоплеер для **iOS 16.0+** (`dev.shelt33r.PulseDSP`, SwiftUI + Core Audio) и **Android 9.0+ / API 28+** (`dev.shelt33r.pulsedsp`, Jetpack Compose + Oboe) на базе единого чистого **C++17 DSP-ядра (`CoreDSP`)**.
 
