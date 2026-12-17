@@ -1,9 +1,8 @@
-<p align="right">
+<p align="center">
   <a href="README.md">Русский</a> | <b>English</b>
 </p>
 
 # PulseDSP
-
 ![PulseDSP](assets/header.png)
 
 A cross-platform, power-efficient native local audio player for **iOS 16.0+** (`dev.shelt33r.PulseDSP`, SwiftUI + Core Audio) and **Android 9.0+ / API 28+** (`dev.shelt33r.pulsedsp`, Jetpack Compose + Oboe), powered by a shared pure **C++17 DSP core (`CoreDSP`)**.
@@ -11,6 +10,16 @@ A cross-platform, power-efficient native local audio player for **iOS 16.0+** (`
 Strictly offline-first by default (no cloud dependencies, analytics, or third-party SDKs; optional online lyrics lookup is disabled by default in Settings) — fully compatible with iOS sideloading (AltStore / SideStore / GBox) and direct Android APK installation (`arm64-v8a` + `armeabi-v7a`).
 
 ---
+## Screenshots
+
+<p align="center">
+  <img src="assets/1.jpg" width="19%" alt="PulseDSP — screen 1" />
+  <img src="assets/2.jpg" width="19%" alt="PulseDSP — screen 2" />
+  <img src="assets/3.jpg" width="19%" alt="PulseDSP — screen 3" />
+  <img src="assets/4.jpg" width="19%" alt="PulseDSP — screen 4" />
+  <img src="assets/5.jpg" width="19%" alt="PulseDSP — screen 5" />
+</p>
+
 
 ## Key Features
 
