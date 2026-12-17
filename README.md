@@ -1,7 +1,6 @@
-<p align="right">
+<p align="center">
   <b>Русский</b> | <a href="README.en.md">English</a>
 </p>
-
 # PulseDSP
 
 ![PulseDSP](assets/header.png)
