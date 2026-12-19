@@ -120,6 +120,7 @@ struct PulseMainTopBar: View {
     let onOpenImportFiles: () -> Void
     var onOpenSettings: (() -> Void)? = nil
     var onOpenSearch: (() -> Void)? = nil
+    var showRescanAndAdd: Bool = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -134,27 +135,29 @@ struct PulseMainTopBar: View {
                     .allowsTightening(true)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                Button(action: onRescan) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(PulseTheme.accent)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
+                if showRescanAndAdd {
+                    Button(action: onRescan) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(PulseTheme.accent)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
 
-                Menu {
-                    Button(action: onOpenImportFiles) {
-                        Label(strings.importFile, systemImage: "plus.circle")
+                    Menu {
+                        Button(action: onOpenImportFiles) {
+                            Label(strings.importFile, systemImage: "plus.circle")
+                        }
+                        Button(action: onOpenFolderPicker) {
+                            Label(strings.openFolderInFiles, systemImage: "folder")
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(PulseTheme.accent)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
                     }
-                    Button(action: onOpenFolderPicker) {
-                        Label(strings.openFolderInFiles, systemImage: "folder")
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(PulseTheme.accent)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
                 }
 
                 if let onOpenSearch = onOpenSearch {

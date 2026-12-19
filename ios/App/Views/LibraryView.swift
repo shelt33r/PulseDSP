@@ -18,6 +18,7 @@ struct LibraryView: View {
     let onOpenFolderPicker: () -> Void
     let onOpenImportFiles: () -> Void
     let onOpenSettings: () -> Void
+    let onOpenSearch: () -> Void
     let onOpenLrcEditor: (Track) -> Void
     let onOpenDSP: () -> Void
 
@@ -58,7 +59,7 @@ struct LibraryView: View {
                         onRescan: { library.rescan() },
                         onOpenFolderPicker: onOpenFolderPicker,
                         onOpenImportFiles: onOpenImportFiles,
-                        onOpenSettings: onOpenSettings
+                        onOpenSearch: onOpenSearch
                     )
 
                     ScrollView {

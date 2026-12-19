@@ -125,7 +125,8 @@ fun HomeScreen(
                 onRescan = { library.rescan() },
                 onOpenFolderPicker = onOpenFolderPicker,
                 onOpenImportFile = onOpenImportFile,
-                onOpenSearch = onOpenSearch
+                onOpenSearch = onOpenSearch,
+                showRescanAndAdd = false
             )
 
             LazyColumn(

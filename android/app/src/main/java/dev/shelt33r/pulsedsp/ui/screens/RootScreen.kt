@@ -313,6 +313,7 @@ fun RootScreen(
                     onOpenFolderPicker = { folderPickerLauncher.launch(null) },
                     onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
                     onOpenSettings = { isSettingsOpen = true },
+                    onOpenSearch = { isHomeSearchOpen = true },
                     onOpenLrcEditor = { lrcEditorTrack = it },
                     onOpenDSP = { isDspOpen = true }
                 )

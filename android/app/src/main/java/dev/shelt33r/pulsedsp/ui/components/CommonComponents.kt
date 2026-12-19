@@ -429,6 +429,7 @@ fun PulseMainTopBar(
     onOpenImportFile: () -> Unit,
     onOpenSettings: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
+    showRescanAndAdd: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val s = LocalStrings.current
@@ -476,35 +477,37 @@ fun PulseMainTopBar(
                 modifier = Modifier.weight(1f)
             )
 
-            IconButton(onClick = onRescan, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.Refresh, contentDescription = s.refresh, tint = PulseTheme.Accent)
-            }
-
-            Box {
-                IconButton(onClick = { addMenuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.Add, contentDescription = s.add, tint = PulseTheme.Accent)
+            if (showRescanAndAdd) {
+                IconButton(onClick = onRescan, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = s.refresh, tint = PulseTheme.Accent)
                 }
-                DropdownMenu(
-                    expanded = addMenuExpanded,
-                    onDismissRequest = { addMenuExpanded = false },
-                    containerColor = PulseTheme.ElevatedSurface
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(s.pickFolder, color = Color.White) },
-                        leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null, tint = PulseTheme.Accent) },
-                        onClick = {
-                            addMenuExpanded = false
-                            onOpenFolderPicker()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(s.importFile, color = Color.White) },
-                        leadingIcon = { Icon(Icons.Rounded.Add, null, tint = PulseTheme.Accent) },
-                        onClick = {
-                            addMenuExpanded = false
-                            onOpenImportFile()
-                        }
-                    )
+
+                Box {
+                    IconButton(onClick = { addMenuExpanded = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Rounded.Add, contentDescription = s.add, tint = PulseTheme.Accent)
+                    }
+                    DropdownMenu(
+                        expanded = addMenuExpanded,
+                        onDismissRequest = { addMenuExpanded = false },
+                        containerColor = PulseTheme.ElevatedSurface
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(s.pickFolder, color = Color.White) },
+                            leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null, tint = PulseTheme.Accent) },
+                            onClick = {
+                                addMenuExpanded = false
+                                onOpenFolderPicker()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(s.importFile, color = Color.White) },
+                            leadingIcon = { Icon(Icons.Rounded.Add, null, tint = PulseTheme.Accent) },
+                            onClick = {
+                                addMenuExpanded = false
+                                onOpenImportFile()
+                            }
+                        )
+                    }
                 }
             }
 

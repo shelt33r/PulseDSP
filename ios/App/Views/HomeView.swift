@@ -81,7 +81,8 @@ struct HomeView: View {
                         onRescan: { library.rescan() },
                         onOpenFolderPicker: onOpenFolderPicker,
                         onOpenImportFiles: onOpenImport,
-                        onOpenSearch: { navigationPath.append(.search) }
+                        onOpenSearch: { navigationPath.append(.search) },
+                        showRescanAndAdd: false
                     )
 
                     ScrollView {

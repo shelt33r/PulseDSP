@@ -78,6 +78,7 @@ fun LibraryScreen(
     onOpenFolderPicker: () -> Unit,
     onOpenImportFile: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
     onOpenDSP: () -> Unit
 ) {
@@ -114,7 +115,7 @@ fun LibraryScreen(
             onRescan = { library.rescan() },
             onOpenFolderPicker = onOpenFolderPicker,
             onOpenImportFile = onOpenImportFile,
-            onOpenSettings = onOpenSettings
+            onOpenSearch = onOpenSearch
         )
 
         LazyColumn(

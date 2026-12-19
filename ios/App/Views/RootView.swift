@@ -69,6 +69,10 @@ struct RootView: View {
                         onOpenFolderPicker: { presentFolderImport() },
                         onOpenImportFiles: { presentFileImport() },
                         onOpenSettings: { isSettingsPresented = true },
+                        onOpenSearch: {
+                            selectedTab = .home
+                            homeNavigationPath.append(.search)
+                        },
                         onOpenLrcEditor: { track in lrcEditorTrack = track },
                         onOpenDSP: { isDSPPresented = true }
                     )
