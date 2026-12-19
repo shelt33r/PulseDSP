@@ -36,6 +36,7 @@ struct RootView: View {
 
     @State private var selectedTab: AppTab = .home
     @State private var libraryNavigationPath: [LibraryRoute] = []
+    @State private var homeNavigationPath: [HomeRoute] = []
     @State private var isPlayerPresented: Bool = false
     @State private var isSettingsPresented: Bool = false
     @State private var isDSPPresented: Bool = false
@@ -53,6 +54,7 @@ struct RootView: View {
                 switch selectedTab {
                 case .home, .settings:
                     HomeView(
+                        navigationPath: $homeNavigationPath,
                         onOpenSettings: { isSettingsPresented = true },
                         onOpenImport: { presentFileImport() },
                         onOpenFolderPicker: { presentFolderImport() },
@@ -162,6 +164,11 @@ struct RootView: View {
                             libraryNavigationPath.removeAll()
                         } else if tab != .library {
                             libraryNavigationPath.removeAll()
+                        }
+                        if tab == .home && selectedTab == .home {
+                            homeNavigationPath.removeAll()
+                        } else if tab != .home {
+                            homeNavigationPath.removeAll()
                         }
                         withAnimation(.easeInOut(duration: 0.18)) {
                             selectedTab = tab

@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum HomeRoute: Hashable {
+enum HomeRoute: Hashable {
     case playlist(title: String, tracks: [Track])
     case search
 }
@@ -23,7 +23,7 @@ struct HomeView: View {
     @State private var quickStartTracks: [Track] = []
     @State private var randomMix1: [Track] = []
     @State private var randomMix2: [Track] = []
-    @State private var navigationPath: [HomeRoute] = []
+    @Binding var navigationPath: [HomeRoute]
 
     private let twoColumns = [
         GridItem(.flexible(), spacing: 14),
