@@ -101,6 +101,7 @@ enum ArtworkCornerOption: Double, CaseIterable, Identifiable, Sendable {
 enum PulseSettingsKeys {
     static let oledModeEnabled = "oledModeEnabled"
     static let playerBlurEnabled = "playerBlurEnabled"
+    static let playerBackdropDarkness = "playerBackdropDarkness"
     static let powerSavingModeEnabled = "powerSavingModeEnabled"
     static let lyricsFontFamily = "lyricsFontFamily"
     static let lyricsFontSize = "lyricsFontSize"
@@ -244,6 +245,7 @@ struct PulseStrings: Sendable {
     var settingsPlayerBlurSub: String {
         isEnglish ? "Static cached texture generated per track" : "Статичная текстура из обложки (1 раз на трек)"
     }
+    var settingsBackdropDarkness: String { isEnglish ? "Backdrop darkness" : "Затемнение фона" }
     var settingsLyricsFont: String { isEnglish ? "Lyrics font" : "Шрифт текста песни" }
     var settingsLyricsFontSize: String { isEnglish ? "Lyrics size" : "Размер текста песни" }
     var settingsLyricsAlignment: String { isEnglish ? "Lyrics alignment" : "Выравнивание текста" }

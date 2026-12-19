@@ -31,7 +31,7 @@ struct LyricsView: View {
     }
 
     private var plainFontSize: CGFloat {
-        max(14.0, (clampedFontSize * 0.68).rounded())
+        max(14.0, (clampedFontSize * 0.85).rounded())
     }
 
     var body: some View {
@@ -60,11 +60,11 @@ struct LyricsView: View {
                     Text(text)
                         .font(.system(size: plainFontSize, weight: .medium, design: fontFamily.fontDesign))
                         .foregroundColor(.white.opacity(0.9))
-                        .multilineTextAlignment(.leading)
+                        .multilineTextAlignment(alignmentOption.textAlignment)
                         .lineSpacing(6)
                         .padding(.horizontal, 24)
                         .padding(.vertical, 32)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
                 }
             case .notFound:
                 emptyLyricsView(

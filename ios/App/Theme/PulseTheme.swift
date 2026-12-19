@@ -220,6 +220,7 @@ struct ArtworkImageView: View {
 struct StaticBlurredBackdropView: View {
     @EnvironmentObject private var library: LibraryManager
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
+    @AppStorage(PulseSettingsKeys.playerBackdropDarkness) private var playerBackdropDarkness: Double = 0.75
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
 
     let track: Track?
@@ -260,11 +261,12 @@ struct StaticBlurredBackdropView: View {
                 }
 
                 if effectiveBlurEnabled {
+                    let darkness = max(0.0, min(1.5, playerBackdropDarkness))
                     LinearGradient(
                         colors: [
-                            Color.black.opacity(oledModeEnabled ? 0.30 : 0.21),
-                            Color.black.opacity(oledModeEnabled ? 0.46 : 0.35),
-                            Color.black.opacity(oledModeEnabled ? 0.75 : 0.62)
+                            Color.black.opacity(min(1.0, (oledModeEnabled ? 0.30 : 0.21) * darkness)),
+                            Color.black.opacity(min(1.0, (oledModeEnabled ? 0.46 : 0.35) * darkness)),
+                            Color.black.opacity(min(1.0, (oledModeEnabled ? 0.75 : 0.62) * darkness))
                         ],
                         startPoint: .top,
                         endPoint: .bottom

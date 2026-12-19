@@ -37,6 +37,11 @@ targets:
         LSRequiresIPhoneOS: true
         LSApplicationQueriesSchemes:
           - shareddocuments
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Viewer
+            CFBundleURLName: dev.shelt33r.PulseDSP
+            CFBundleURLSchemes:
+              - pulsedsp
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIBackgroundModes:

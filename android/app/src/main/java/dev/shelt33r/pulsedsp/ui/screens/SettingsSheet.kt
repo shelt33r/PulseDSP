@@ -123,6 +123,7 @@ fun SettingsSheet(
     val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
     val oledMode by uiPreferences.oledModeEnabled.collectAsState()
     val playerBlur by uiPreferences.playerBlurEnabled.collectAsState()
+    val backdropDarkness by uiPreferences.playerBackdropDarkness.collectAsState()
     val artworkCornerRadius by uiPreferences.artworkCornerRadiusDp.collectAsState()
     val lyricsFont by uiPreferences.lyricsFontOption.collectAsState()
     val lyricsFontSize by uiPreferences.lyricsFontSizeSp.collectAsState()
@@ -207,6 +208,46 @@ fun SettingsSheet(
                     checked = playerBlur,
                     onCheckedChange = { uiPreferences.setPlayerBlurEnabled(it) }
                 )
+
+                if (playerBlur) {
+                    HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = s.settingsBackdropDarkness,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${(backdropDarkness * 100).toInt()}%",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.65f)
+                            )
+                        }
+                        Slider(
+                            value = backdropDarkness,
+                            onValueChange = { uiPreferences.setPlayerBackdropDarkness(it) },
+                            valueRange = 0f..1.5f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = PulseTheme.Accent,
+                                activeTrackColor = PulseTheme.Accent,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                            )
+                        )
+                    }
+                }
 
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
 

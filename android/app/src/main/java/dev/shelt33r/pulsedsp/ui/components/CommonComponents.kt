@@ -139,6 +139,7 @@ fun StaticBlurredBackdrop(
     library: LibraryManager,
     track: Track?,
     blurEnabled: Boolean = true,
+    backdropDarkness: Float = 0.75f,
     onAccentColor: (Color) -> Unit = {}
 ) {
     var backdrop by remember { mutableStateOf<BackdropResult?>(null) }
@@ -170,15 +171,16 @@ fun StaticBlurredBackdrop(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            val darkness = backdropDarkness.coerceIn(0f, 1.5f)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color.Black.copy(alpha = 0.28f),
-                                Color.Black.copy(alpha = 0.45f),
-                                Color.Black.copy(alpha = 0.76f)
+                                Color.Black.copy(alpha = (0.21f * darkness).coerceAtMost(1f)),
+                                Color.Black.copy(alpha = (0.35f * darkness).coerceAtMost(1f)),
+                                Color.Black.copy(alpha = (0.62f * darkness).coerceAtMost(1f))
                             )
                         )
                     )

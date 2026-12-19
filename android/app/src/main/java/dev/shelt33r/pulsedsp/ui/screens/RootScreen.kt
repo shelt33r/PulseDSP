@@ -133,6 +133,7 @@ fun RootScreen(
     val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
     val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
     val playerBlurEnabled by uiPreferences.playerBlurEnabled.collectAsState()
+    val playerBackdropDarkness by uiPreferences.playerBackdropDarkness.collectAsState()
     val artworkCornerRadiusDp by uiPreferences.artworkCornerRadiusDp.collectAsState()
     val lyricsFontOption by uiPreferences.lyricsFontOption.collectAsState()
     val lyricsFontSizeSp by uiPreferences.lyricsFontSizeSp.collectAsState()
@@ -435,6 +436,7 @@ fun RootScreen(
                 keepScreenOnLyrics = keepScreenOnLyrics,
                 powerSavingMode = powerSavingMode,
                 playerBlurEnabled = playerBlurEnabled,
+                backdropDarkness = playerBackdropDarkness,
                 artworkCornerRadiusDp = artworkCornerRadiusDp,
                 lyricsFontOption = lyricsFontOption,
                 lyricsFontSizeSp = lyricsFontSizeSp,

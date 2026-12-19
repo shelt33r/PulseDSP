@@ -261,7 +261,7 @@ final class PlaybackController: ObservableObject {
 
     func previousTrack() {
         guard !queue.isEmpty else { return }
-        if currentTime > 3.0 {
+        if engine.currentPositionSeconds > 3.0 {
             seek(to: 0)
             return
         }

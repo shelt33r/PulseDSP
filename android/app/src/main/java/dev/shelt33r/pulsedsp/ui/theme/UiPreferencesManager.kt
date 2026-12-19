@@ -151,6 +151,11 @@ class UiPreferencesManager(context: Context) {
     )
     val playerBlurEnabled: StateFlow<Boolean> = _playerBlurEnabled.asStateFlow()
 
+    private val _playerBackdropDarkness = MutableStateFlow(
+        prefs.getFloat(KEY_PLAYER_BACKDROP_DARKNESS, 0.75f).coerceIn(0f, 1.5f)
+    )
+    val playerBackdropDarkness: StateFlow<Float> = _playerBackdropDarkness.asStateFlow()
+
     private val _artworkCornerRadiusDp = MutableStateFlow(
         prefs.getFloat(KEY_ARTWORK_CORNER_RADIUS, 16f)
     )
@@ -232,6 +237,13 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putBoolean(KEY_PLAYER_BLUR, enabled).apply()
     }
 
+    fun setPlayerBackdropDarkness(darkness: Float) {
+        val clamped = darkness.coerceIn(0f, 1.5f)
+        if (_playerBackdropDarkness.value == clamped) return
+        _playerBackdropDarkness.value = clamped
+        prefs.edit().putFloat(KEY_PLAYER_BACKDROP_DARKNESS, clamped).apply()
+    }
+
     fun setArtworkCornerRadiusDp(radiusDp: Float) {
         val clamped = if (radiusDp <= 0.5f) 0f else 16f
         if (_artworkCornerRadiusDp.value == clamped) return
@@ -270,6 +282,7 @@ class UiPreferencesManager(context: Context) {
         const val KEY_LYRICS_ONLINE_NETEASE = "lyrics_online_netease_enabled"
         const val KEY_OLED_MODE = "oled_mode_enabled"
         const val KEY_PLAYER_BLUR = "player_blur_enabled"
+        const val KEY_PLAYER_BACKDROP_DARKNESS = "player_backdrop_darkness"
         const val KEY_ARTWORK_CORNER_RADIUS = "artwork_corner_radius_dp"
         const val KEY_LYRICS_FONT = "lyrics_font_family"
         const val KEY_LYRICS_FONT_SIZE = "lyrics_font_size_sp"

@@ -170,6 +170,7 @@ fun FullPlayerScreen(
     keepScreenOnLyrics: Boolean = false,
     powerSavingMode: Boolean = false,
     playerBlurEnabled: Boolean = true,
+    backdropDarkness: Float = 0.75f,
     artworkCornerRadiusDp: Float = 16f,
     lyricsFontOption: LyricsFontOption = LyricsFontOption.DEFAULT,
     lyricsFontSizeSp: Float = 25f,
@@ -238,6 +239,7 @@ fun FullPlayerScreen(
             library = library,
             track = track,
             blurEnabled = playerBlurEnabled,
+            backdropDarkness = backdropDarkness,
             onAccentColor = { accentColor = it }
         )
 
@@ -754,14 +756,15 @@ private fun LyricsModeContent(
                         onDismissLyrics = onCloseLyrics
                     )
                 }
-                val plainFontSizeSp = maxOf(14f, kotlin.math.round(lyricsFontSizeSp * 0.68f))
+                val isCentered = lyricsAlignment == LyricsAlignmentOption.CENTER
+                val plainFontSizeSp = maxOf(14f, kotlin.math.round(lyricsFontSizeSp * 0.85f))
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(nestedConn)
                         .verticalScroll(plainScroll)
                         .padding(horizontal = 24.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.Start
+                    horizontalAlignment = if (isCentered) Alignment.CenterHorizontally else Alignment.Start
                 ) {
                     Text(
                         text = s.text,
@@ -769,7 +772,7 @@ private fun LyricsModeContent(
                         fontSize = plainFontSizeSp.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color.White.copy(alpha = 0.9f),
-                        textAlign = TextAlign.Start,
+                        textAlign = if (isCentered) TextAlign.Center else TextAlign.Start,
                         lineHeight = (plainFontSizeSp * 1.35f).sp
                     )
                 }

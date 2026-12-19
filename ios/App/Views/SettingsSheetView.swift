@@ -8,6 +8,7 @@ struct SettingsSheetView: View {
 
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
+    @AppStorage(PulseSettingsKeys.playerBackdropDarkness) private var playerBackdropDarkness: Double = 0.75
     @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsFontFamily) private var lyricsFontFamilyRaw: String = LyricsFontFamilyOption.default.rawValue
     @AppStorage(PulseSettingsKeys.lyricsFontSize) private var lyricsFontSize: Double = 25.0
@@ -97,6 +98,26 @@ struct SettingsSheetView: View {
                                     subtitle: strings.settingsPlayerBlurSub,
                                     isOn: $playerBlurEnabled
                                 )
+
+                                if playerBlurEnabled {
+                                    Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
+
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack {
+                                            Text(strings.settingsBackdropDarkness)
+                                                .font(.system(size: 15, weight: .bold))
+                                                .foregroundColor(.white)
+                                            Spacer()
+                                            Text("\(Int((playerBackdropDarkness * 100).rounded()))%")
+                                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                                                .foregroundColor(.white.opacity(0.65))
+                                        }
+                                        Slider(value: $playerBackdropDarkness, in: 0.0...1.5, step: 0.05)
+                                            .tint(PulseTheme.accent)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 12)
+                                }
 
                                 Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
 
