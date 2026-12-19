@@ -105,7 +105,6 @@ struct RootView: View {
 
     private var homeTabView: some View {
         HomeView(
-            navigationPath: $homeNavigationPath,
             onOpenSettings: { isSettingsPresented = true },
             onOpenImport: { presentFileImport() },
             onOpenFolderPicker: { presentFolderImport() },
@@ -114,7 +113,8 @@ struct RootView: View {
                 libraryNavigationPath = [.onThisDevice]
             },
             onOpenLrcEditor: { track in lrcEditorTrack = track },
-            onOpenDSP: { isDSPPresented = true }
+            onOpenDSP: { isDSPPresented = true },
+            navigationPath: $homeNavigationPath
         )
     }
 
