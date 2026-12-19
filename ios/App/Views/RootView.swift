@@ -47,146 +47,197 @@ struct RootView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            PulseTheme.background(oled: oledModeEnabled).ignoresSafeArea()
-
-            Group {
-                switch selectedTab {
-                case .home, .settings:
-                    HomeView(
-                        navigationPath: $homeNavigationPath,
-                        onOpenSettings: { isSettingsPresented = true },
-                        onOpenImport: { presentFileImport() },
-                        onOpenFolderPicker: { presentFolderImport() },
-                        onOpenOnThisDevice: {
-                            selectedTab = .library
-                            libraryNavigationPath = [.onThisDevice]
-                        },
-                        onOpenLrcEditor: { track in lrcEditorTrack = track },
-                        onOpenDSP: { isDSPPresented = true }
-                    )
-                case .library:
-                    LibraryView(
-                        navigationPath: $libraryNavigationPath,
-                        onOpenFolderPicker: { presentFolderImport() },
-                        onOpenImportFiles: { presentFileImport() },
-                        onOpenSettings: { isSettingsPresented = true },
-                        onOpenSearch: {
-                            selectedTab = .home
-                            homeNavigationPath.append(.search)
-                        },
-                        onOpenLrcEditor: { track in lrcEditorTrack = track },
-                        onOpenDSP: { isDSPPresented = true }
-                    )
-                }
+        rootLayout
+            .sheet(isPresented: $isSettingsPresented) {
+                settingsSheet
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            if library.isImporting {
-                VStack {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .tint(.white)
-                            .scaleEffect(0.85)
-                        let importLabel: String = {
-                            if let p = library.importProgress, p.totalCount > 1 {
-                                return "\(strings.importingProgress) \(p.processedCount)/\(p.totalCount)"
-                            }
-                            return strings.importingProgress
-                        }()
-                        Text(importLabel)
-                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                            .foregroundColor(.white)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(Color.black.opacity(0.88))
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.5)
-                    )
-                    .padding(.top, 10)
-                    Spacer()
-                }
-                .allowsHitTesting(false)
-            } else if let banner = incomingImporter.bannerMessage ?? library.importBannerMessage {
-                VStack {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(PulseTheme.accent)
-                            .font(.system(size: 15, weight: .semibold))
-                        Text(banner)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.white)
-                            .lineLimit(2)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(Color.black.opacity(0.88))
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.5)
-                    )
-                    .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
-                    .padding(.top, 10)
-                    Spacer()
-                }
-                .allowsHitTesting(false)
-                .transition(.move(edge: .top).combined(with: .opacity))
+            .sheet(isPresented: $isDSPPresented) {
+                dspSheet
             }
-
-            // Floating MiniPlayer + Capsule Tab Bar (matched to Android RootScreen.kt)
-            VStack(spacing: 10) {
-                if let track = playback.currentTrack {
-                    MiniPlayerView(
-                        track: track,
-                        oledModeEnabled: oledModeEnabled,
-                        onTap: {
-                            withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
-                                isPlayerPresented = true
-                            }
-                        }
-                    )
-                    .padding(.horizontal, 12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-
-                CapsuleTabBar(
-                    activeTab: isSettingsPresented ? .settings : selectedTab,
-                    oledModeEnabled: oledModeEnabled,
-                    strings: strings,
-                    onSelectTab: { tab in
-                        if tab == .settings {
-                            isSettingsPresented = true
-                            return
-                        }
-                        if tab == .library && selectedTab == .library {
-                            libraryNavigationPath.removeAll()
-                        } else if tab != .library {
-                            libraryNavigationPath.removeAll()
-                        }
-                        if tab == .home && selectedTab == .home {
-                            homeNavigationPath.removeAll()
-                        } else if tab != .home {
-                            homeNavigationPath.removeAll()
-                        }
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            selectedTab = tab
-                        }
-                    }
+            .sheet(item: $lrcEditorTrack) { track in
+                lrcEditorSheet(track)
+            }
+            .onChange(of: playback.currentTrack?.id) { _ in
+                lyricsManager.loadLyrics(for: playback.currentTrack)
+            }
+            .onChange(of: isPlayerPresented) { _ in
+                updateHighFrequencyProgress()
+            }
+            .onChange(of: lrcEditorTrack?.id) { _ in
+                updateHighFrequencyProgress()
+            }
+            .onChange(of: powerSavingModeEnabled) { enabled in
+                playback.setPowerSavingMode(enabled)
+            }
+            .onOpenURL { url in
+                incomingImporter.handleIncomingURL(
+                    url,
+                    library: library,
+                    playback: playback,
+                    lyricsManager: lyricsManager
                 )
-                .padding(.horizontal, 12)
             }
-            .padding(.bottom, 6)
+    }
 
-            if isPlayerPresented {
-                FullPlayerView(onDismiss: {
-                    var tx = Transaction()
-                    tx.disablesAnimations = true
-                    withTransaction(tx) {
-                        isPlayerPresented = false
+    private var rootLayout: some View {
+        ZStack(alignment: .bottom) {
+            PulseTheme.background(oled: oledModeEnabled)
+                .ignoresSafeArea()
+            tabContent
+            statusBanner
+            bottomChrome
+            playerOverlay
+        }
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        Group {
+            switch selectedTab {
+            case .home, .settings:
+                homeTabView
+            case .library:
+                libraryTabView
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var homeTabView: some View {
+        HomeView(
+            navigationPath: $homeNavigationPath,
+            onOpenSettings: { isSettingsPresented = true },
+            onOpenImport: { presentFileImport() },
+            onOpenFolderPicker: { presentFolderImport() },
+            onOpenOnThisDevice: {
+                selectedTab = .library
+                libraryNavigationPath = [.onThisDevice]
+            },
+            onOpenLrcEditor: { track in lrcEditorTrack = track },
+            onOpenDSP: { isDSPPresented = true }
+        )
+    }
+
+    private var libraryTabView: some View {
+        LibraryView(
+            navigationPath: $libraryNavigationPath,
+            onOpenFolderPicker: { presentFolderImport() },
+            onOpenImportFiles: { presentFileImport() },
+            onOpenSettings: { isSettingsPresented = true },
+            onOpenSearch: {
+                selectedTab = .home
+                homeNavigationPath.append(.search)
+            },
+            onOpenLrcEditor: { track in lrcEditorTrack = track },
+            onOpenDSP: { isDSPPresented = true }
+        )
+    }
+
+    @ViewBuilder
+    private var statusBanner: some View {
+        if library.isImporting {
+            importingBanner
+        } else if let banner = incomingImporter.bannerMessage ?? library.importBannerMessage {
+            messageBanner(banner)
+        }
+    }
+
+    private var importingBanner: some View {
+        let importLabel: String = {
+            if let p = library.importProgress, p.totalCount > 1 {
+                return "\(strings.importingProgress) \(p.processedCount)/\(p.totalCount)"
+            }
+            return strings.importingProgress
+        }()
+
+        return VStack {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .tint(.white)
+                    .scaleEffect(0.85)
+                Text(importLabel)
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundColor(.white)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(Color.black.opacity(0.88))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.5)
+            )
+            .padding(.top, 10)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func messageBanner(_ banner: String) -> some View {
+        VStack {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundColor(PulseTheme.accent)
+                    .font(.system(size: 15, weight: .semibold))
+                Text(banner)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white)
+                    .lineLimit(2)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(Color.black.opacity(0.88))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
+            .padding(.top, 10)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    // Floating MiniPlayer + Capsule Tab Bar (matched to Android RootScreen.kt)
+    private var bottomChrome: some View {
+        VStack(spacing: 10) {
+            miniPlayer
+            tabBar
+        }
+        .padding(.bottom, 6)
+    }
+
+    @ViewBuilder
+    private var miniPlayer: some View {
+        if let track = playback.currentTrack {
+            MiniPlayerView(
+                track: track,
+                oledModeEnabled: oledModeEnabled,
+                onTap: {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
+                        isPlayerPresented = true
                     }
-                })
+                }
+            )
+            .padding(.horizontal, 12)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private var tabBar: some View {
+        CapsuleTabBar(
+            activeTab: isSettingsPresented ? .settings : selectedTab,
+            oledModeEnabled: oledModeEnabled,
+            strings: strings,
+            onSelectTab: selectTab
+        )
+        .padding(.horizontal, 12)
+    }
+
+    @ViewBuilder
+    private var playerOverlay: some View {
+        if isPlayerPresented {
+            FullPlayerView(onDismiss: dismissPlayer)
                 .environmentObject(library)
                 .environmentObject(playback)
                 .environmentObject(lyricsManager)
@@ -195,51 +246,65 @@ struct RootView: View {
                     removal: .identity
                 ))
                 .zIndex(50)
-            }
         }
-        .sheet(isPresented: $isSettingsPresented) {
-            SettingsSheetView(
-                onOpenFolderPicker: nil,
-                onOpenImportFiles: {
-                    isSettingsPresented = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        presentFileImport()
-                    }
+    }
+
+    private var settingsSheet: some View {
+        SettingsSheetView(
+            onOpenFolderPicker: nil,
+            onOpenImportFiles: {
+                isSettingsPresented = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    presentFileImport()
                 }
-            )
-            .environmentObject(library)
+            }
+        )
+        .environmentObject(library)
+        .environmentObject(playback)
+        .environmentObject(lyricsManager)
+    }
+
+    private var dspSheet: some View {
+        DSPSheetView()
+            .environmentObject(playback)
+    }
+
+    private func lrcEditorSheet(_ track: Track) -> some View {
+        LrcEditorView(track: track)
             .environmentObject(playback)
             .environmentObject(lyricsManager)
+    }
+
+    private func selectTab(_ tab: AppTab) {
+        if tab == .settings {
+            isSettingsPresented = true
+            return
         }
-        .sheet(isPresented: $isDSPPresented) {
-            DSPSheetView()
-                .environmentObject(playback)
+        if tab == .library && selectedTab == .library {
+            libraryNavigationPath.removeAll()
+        } else if tab != .library {
+            libraryNavigationPath.removeAll()
         }
-        .sheet(item: $lrcEditorTrack) { track in
-            LrcEditorView(track: track)
-                .environmentObject(playback)
-                .environmentObject(lyricsManager)
+        if tab == .home && selectedTab == .home {
+            homeNavigationPath.removeAll()
+        } else if tab != .home {
+            homeNavigationPath.removeAll()
         }
-        .onChange(of: playback.currentTrack?.id) { _ in
-            lyricsManager.loadLyrics(for: playback.currentTrack)
+        withAnimation(.easeInOut(duration: 0.18)) {
+            selectedTab = tab
         }
-        .onChange(of: isPlayerPresented) { _ in
-            playback.setHighFrequencyProgressEnabled(isPlayerPresented || lrcEditorTrack != nil)
+    }
+
+    private func dismissPlayer() {
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            isPlayerPresented = false
         }
-        .onChange(of: lrcEditorTrack?.id) { _ in
-            playback.setHighFrequencyProgressEnabled(isPlayerPresented || lrcEditorTrack != nil)
-        }
-        .onChange(of: powerSavingModeEnabled) { enabled in
-            playback.setPowerSavingMode(enabled)
-        }
-        .onOpenURL { url in
-            incomingImporter.handleIncomingURL(
-                url,
-                library: library,
-                playback: playback,
-                lyricsManager: lyricsManager
-            )
-        }
+    }
+
+    private func updateHighFrequencyProgress() {
+        playback.setHighFrequencyProgressEnabled(isPlayerPresented || lrcEditorTrack != nil)
     }
 
     private func presentFileImport() {
