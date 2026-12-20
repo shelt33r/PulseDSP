@@ -3,10 +3,16 @@ package dev.shelt33r.pulsedsp.lyrics
 import java.util.Locale
 import java.util.UUID
 
+data class LyricWord(
+    val timeMs: Long,
+    val text: String
+)
+
 data class LyricLine(
     val id: String = UUID.randomUUID().toString(),
     val timeMs: Long? = null,
-    val text: String
+    val text: String,
+    val words: List<LyricWord>? = null
 ) {
     val timeSeconds: Double?
         get() = timeMs?.let { it / 1000.0 }

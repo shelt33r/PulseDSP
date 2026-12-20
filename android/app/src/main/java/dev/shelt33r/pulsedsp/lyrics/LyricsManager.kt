@@ -264,11 +264,59 @@ class LyricsManager(
 
     fun parseLrcWithCoreDSP(content: String): List<LyricLine> {
         return playbackController.parseLrc(content).map { nativeLine ->
-            LyricLine(
-                timeMs = if (nativeLine.timeMs >= 0L) nativeLine.timeMs else null,
-                text = nativeLine.text
-            )
+            val rawText = nativeLine.text
+            val ms = if (nativeLine.timeMs >= 0L) nativeLine.timeMs else null
+            if (rawText.contains('<')) {
+                val parsed = parseEnhancedWords(rawText)
+                if (parsed != null) {
+                    LyricLine(timeMs = ms, text = parsed.first, words = parsed.second)
+                } else {
+                    LyricLine(timeMs = ms, text = rawText)
+                }
+            } else {
+                LyricLine(timeMs = ms, text = rawText)
+            }
         }
+    }
+
+    private fun parseEnhancedWords(raw: String): Pair<String, List<LyricWord>>? {
+        val matches = ENHANCED_WORD_REGEX.findAll(raw).toList()
+        if (matches.isEmpty()) return null
+
+        val clean = StringBuilder()
+        val words = ArrayList<LyricWord>(matches.size)
+
+        val firstStart = matches.first().range.first
+        if (firstStart > 0) {
+            clean.append(raw.substring(0, firstStart))
+        }
+
+        for (m in matches) {
+            val mins = m.groupValues[1].toLongOrNull() ?: 0L
+            val secs = m.groupValues[2].toLongOrNull() ?: 0L
+            val fracStr = m.groupValues[3]
+            val fracMs = when (fracStr.length) {
+                1 -> (fracStr.toLongOrNull() ?: 0L) * 100L
+                2 -> (fracStr.toLongOrNull() ?: 0L) * 10L
+                3 -> fracStr.toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            val wordTimeMs = mins * 60_000L + secs * 1_000L + fracMs
+            val segment = m.groupValues[4]
+            clean.append(segment)
+            if (segment.isNotEmpty()) {
+                words.add(LyricWord(timeMs = wordTimeMs, text = segment))
+            }
+        }
+
+        if (words.isEmpty()) return null
+        val full = clean.toString()
+        val trimmed = full.trim()
+        return (if (trimmed.isNotEmpty()) trimmed else full) to words
+    }
+
+    private companion object {
+        val ENHANCED_WORD_REGEX = Regex("""<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>([^<]*)""")
     }
 
     fun currentLinesForEditing(): List<LyricLine> {

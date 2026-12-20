@@ -1,9 +1,15 @@
 import Foundation
 
+struct LyricWord: Equatable, Hashable, Sendable {
+    var timeMs: Int
+    var text: String
+}
+
 struct LyricLine: Identifiable, Equatable, Hashable, Sendable {
     let id = UUID()
     var timeMs: Int?   // nil for plain/unsynced lines
     var text: String
+    var words: [LyricWord]? = nil
 
     var timeSeconds: TimeInterval? {
         guard let ms = timeMs else { return nil }

@@ -121,6 +121,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1168,6 +1170,8 @@ private fun SyncedLyricsList(
                     line = line,
                     isActive = isActive,
                     distance = distance,
+                    playback = playback,
+                    offsetMs = offsetMs,
                     lyricsFontOption = lyricsFontOption,
                     lyricsFontSizeSp = lyricsFontSizeSp,
                     lyricsAlignment = lyricsAlignment,
@@ -1228,15 +1232,108 @@ private fun SyncedLyricsList(
 }
 
 @Composable
-private fun CenteredLyricLine(
-    line: LyricLine,
-    isActive: Boolean,
-    distance: Int,
+private fun WordSyncedLyricLine(
+    words: List<dev.shelt33r.pulsedsp.lyrics.LyricWord>,
+    playback: PlaybackController,
+    offsetMs: Int,
     lyricsFontOption: LyricsFontOption,
     lyricsFontSizeSp: Float,
     lyricsAlignment: LyricsAlignmentOption,
     onClick: () -> Unit
 ) {
+    val anchor by playback.playbackAnchor.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var activeWordIndex by remember(words) { mutableIntStateOf(-1) }
+    var isLifecycleActive by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START,
+                Lifecycle.Event.ON_RESUME -> isLifecycleActive = true
+                Lifecycle.Event.ON_STOP -> isLifecycleActive = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(isLifecycleActive, anchor, words, offsetMs) {
+        if (!isLifecycleActive) return@LaunchedEffect
+        while (isActive) {
+            val rate = anchor.playbackRate.coerceIn(0.50f, 2.00f)
+            val elapsedMs = if (anchor.isPlaying) {
+                (((System.nanoTime() - anchor.anchorNanos).coerceAtLeast(0L) / 1_000_000.0) * rate).toLong()
+            } else {
+                0L
+            }
+            val effectiveMs = (anchor.positionMs + elapsedMs + offsetMs).coerceAtLeast(0L)
+            var best = -1
+            for (i in words.indices) {
+                if (words[i].timeMs <= effectiveMs) best = i else break
+            }
+            if (best != activeWordIndex) activeWordIndex = best
+            if (!anchor.isPlaying) break
+            val nextIdx = best + 1
+            if (nextIdx >= words.size) break
+            val waitWallMs = (((words[nextIdx].timeMs - effectiveMs).coerceAtLeast(16L)) / rate).toLong()
+            delay(waitWallMs)
+        }
+    }
+
+    val annotated = remember(words, activeWordIndex) {
+        buildAnnotatedString {
+            words.forEachIndexed { idx, w ->
+                val alpha = if (idx <= activeWordIndex) 1.0f else 0.36f
+                pushStyle(SpanStyle(color = Color.White.copy(alpha = alpha)))
+                append(w.text)
+                pop()
+            }
+        }
+    }
+
+    val isCentered = lyricsAlignment == LyricsAlignmentOption.CENTER
+    Text(
+        text = annotated,
+        fontFamily = lyricsFontOption.toFontFamily(),
+        fontSize = lyricsFontSizeSp.sp,
+        lineHeight = (lyricsFontSizeSp * 1.24f).sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = if (isCentered) TextAlign.Center else TextAlign.Start,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    )
+}
+
+@Composable
+private fun CenteredLyricLine(
+    line: LyricLine,
+    isActive: Boolean,
+    distance: Int,
+    playback: PlaybackController,
+    offsetMs: Int,
+    lyricsFontOption: LyricsFontOption,
+    lyricsFontSizeSp: Float,
+    lyricsAlignment: LyricsAlignmentOption,
+    onClick: () -> Unit
+) {
+    val words = line.words
+    if (isActive && !words.isNullOrEmpty()) {
+        WordSyncedLyricLine(
+            words = words,
+            playback = playback,
+            offsetMs = offsetMs,
+            lyricsFontOption = lyricsFontOption,
+            lyricsFontSizeSp = lyricsFontSizeSp,
+            lyricsAlignment = lyricsAlignment,
+            onClick = onClick
+        )
+        return
+    }
     val targetScale = if (isActive) 1.0f else 0.90f
     val targetAlpha = when {
         isActive -> 1.0f

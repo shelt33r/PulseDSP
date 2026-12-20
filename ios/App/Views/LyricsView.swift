@@ -155,12 +155,24 @@ private struct SyncedLyricsScrollView: View {
                             let targetOpacity: Double = isActive ? 1.0 : (distance == 1 ? 0.45 : 0.24)
                             let targetScale: CGFloat = isActive ? 1.0 : 0.90
 
-                            Text(line.text.isEmpty ? "•••" : line.text)
-                                .font(.system(size: fontSize, weight: .bold, design: fontDesign))
-                                .foregroundColor(.white.opacity(targetOpacity))
-                                .multilineTextAlignment(alignmentOption.textAlignment)
-                                .lineSpacing(4)
-                                .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
+                            Group {
+                                if isActive, let words = line.words, !words.isEmpty {
+                                    WordSyncedLyricText(
+                                        words: words,
+                                        offsetMs: currentOffsetMs,
+                                        fontDesign: fontDesign,
+                                        fontSize: fontSize,
+                                        alignmentOption: alignmentOption
+                                    )
+                                } else {
+                                    Text(line.text.isEmpty ? "•••" : line.text)
+                                        .font(.system(size: fontSize, weight: .bold, design: fontDesign))
+                                        .foregroundColor(.white.opacity(targetOpacity))
+                                        .multilineTextAlignment(alignmentOption.textAlignment)
+                                        .lineSpacing(4)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
                                 .scaleEffect(targetScale, anchor: alignmentOption.scaleAnchor)
                                 .padding(.horizontal, 24)
                                 .id(line.id)
@@ -357,5 +369,89 @@ private struct SyncedLyricsScrollView: View {
             }
         }
         return best
+    }
+}
+
+private struct WordSyncedLyricText: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var playback: PlaybackController
+
+    let words: [LyricWord]
+    let offsetMs: Int
+    let fontDesign: Font.Design
+    let fontSize: CGFloat
+    let alignmentOption: LyricsAlignmentOption
+
+    @State private var activeWordIndex: Int = -1
+    @State private var wordTimer: Timer? = nil
+
+    var body: some View {
+        let combined: Text = words.enumerated().reduce(Text("")) { acc, entry in
+            let isLit = entry.offset <= activeWordIndex
+            let piece = Text(entry.element.text)
+                .foregroundColor(.white.opacity(isLit ? 1.0 : 0.36))
+            return acc + piece
+        }
+
+        combined
+            .font(.system(size: fontSize, weight: .bold, design: fontDesign))
+            .multilineTextAlignment(alignmentOption.textAlignment)
+            .lineSpacing(4)
+            .onAppear { rescheduleWordTimer() }
+            .onDisappear { invalidateWordTimer() }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { rescheduleWordTimer() } else { invalidateWordTimer() }
+            }
+            .onChange(of: playback.isPlaying) { playing in
+                if playing { rescheduleWordTimer() } else { invalidateWordTimer(); syncActiveWord() }
+            }
+            .onChange(of: playback.seekRevision) { _ in rescheduleWordTimer() }
+            .onChange(of: playback.dspSettings.speed) { _ in rescheduleWordTimer() }
+            .onChange(of: offsetMs) { _ in rescheduleWordTimer() }
+            .onChange(of: words) { _ in rescheduleWordTimer() }
+    }
+
+    @MainActor
+    private func invalidateWordTimer() {
+        wordTimer?.invalidate()
+        wordTimer = nil
+    }
+
+    @MainActor
+    @discardableResult
+    private func syncActiveWord() -> Int {
+        let effectiveMs = max(0, Int((playback.precisePositionSeconds * 1000.0).rounded()) + offsetMs)
+        var best = -1
+        for (idx, w) in words.enumerated() {
+            if w.timeMs <= effectiveMs {
+                best = idx
+            } else {
+                break
+            }
+        }
+        if best != activeWordIndex {
+            activeWordIndex = best
+        }
+        return effectiveMs
+    }
+
+    @MainActor
+    private func rescheduleWordTimer() {
+        invalidateWordTimer()
+        guard scenePhase == .active else { return }
+        let currentMs = syncActiveWord()
+        guard playback.isPlaying else { return }
+
+        let nextIdx = activeWordIndex + 1
+        guard nextIdx < words.count else { return }
+        let targetMs = words[nextIdx].timeMs
+        let speed = max(0.5, min(2.0, Double(playback.dspSettings.speed)))
+        let delaySec = max(0.016, (Double(targetMs - currentMs) / 1000.0) / speed)
+
+        wordTimer = Timer.scheduledTimer(withTimeInterval: delaySec, repeats: false) { _ in
+            Task { @MainActor in
+                rescheduleWordTimer()
+            }
+        }
     }
 }

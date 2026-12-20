@@ -243,12 +243,64 @@ final class LyricsManager: ObservableObject {
             result.reserveCapacity(doc.line_count)
             for i in 0..<doc.line_count {
                 let cLine = ptr[i]
-                let text = cLine.text != nil ? String(cString: cLine.text) : ""
+                let rawText = cLine.text != nil ? String(cString: cLine.text) : ""
                 let ms: Int? = cLine.time_ms >= 0 ? Int(cLine.time_ms) : nil
-                result.append(LyricLine(timeMs: ms, text: text))
+                if rawText.contains("<"), let enhanced = Self.parseEnhancedWords(from: rawText) {
+                    result.append(LyricLine(timeMs: ms, text: enhanced.cleanText, words: enhanced.words))
+                } else {
+                    result.append(LyricLine(timeMs: ms, text: rawText))
+                }
             }
         }
         return result
+    }
+
+    private nonisolated static let enhancedWordRegex = try? NSRegularExpression(
+        pattern: #"<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>([^<]*)"#,
+        options: []
+    )
+
+    private nonisolated static func parseEnhancedWords(from raw: String) -> (cleanText: String, words: [LyricWord])? {
+        guard let regex = enhancedWordRegex else { return nil }
+        let ns = raw as NSString
+        let matches = regex.matches(in: raw, options: [], range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return nil }
+
+        var words: [LyricWord] = []
+        words.reserveCapacity(matches.count)
+        var clean = ""
+
+        // Preserve any text before the first <mm:ss.xx> tag
+        let firstLoc = matches[0].range.location
+        if firstLoc > 0 {
+            let prefix = ns.substring(with: NSRange(location: 0, length: firstLoc))
+            clean += prefix
+        }
+
+        for m in matches {
+            guard m.numberOfRanges >= 5 else { continue }
+            let mins = Int(ns.substring(with: m.range(at: 1))) ?? 0
+            let secs = Int(ns.substring(with: m.range(at: 2))) ?? 0
+            var fracMs = 0
+            let fracRange = m.range(at: 3)
+            if fracRange.location != NSNotFound {
+                let fracStr = ns.substring(with: fracRange)
+                let val = Int(fracStr) ?? 0
+                if fracStr.count == 1 { fracMs = val * 100 }
+                else if fracStr.count == 2 { fracMs = val * 10 }
+                else { fracMs = val }
+            }
+            let wordTimeMs = mins * 60_000 + secs * 1_000 + fracMs
+            let segment = ns.substring(with: m.range(at: 4))
+            clean += segment
+            if !segment.isEmpty {
+                words.append(LyricWord(timeMs: wordTimeMs, text: segment))
+            }
+        }
+
+        let trimmed = clean.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return nil }
+        return (trimmed.isEmpty ? clean : trimmed, words)
     }
 
     // MARK: - Background Resolution (Local -> Embedded -> Optional LRCLIB -> Optional NetEase)
