@@ -67,6 +67,7 @@ struct LyricsView: View {
                         .padding(.vertical, 32)
                         .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
                 }
+                .id(lyricsManager.currentTrackID)
             case .notFound:
                 emptyLyricsView(
                     message: strings.lyricsNotFound,
@@ -127,9 +128,15 @@ private struct SyncedLyricsScrollView: View {
     let fontSize: CGFloat
     let alignmentOption: LyricsAlignmentOption
 
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
     @State private var activeLineIndex: Int? = nil
     @State private var userScrollPauseUntil: Date = .distantPast
+    @State private var showJumpToCurrent: Bool = false
     @State private var nextLineTimer: Timer? = nil
+
+    private var isEnglish: Bool {
+        AppLanguage.from(code: languageCode) == .en
+    }
 
     private var currentOffsetMs: Int {
         lyricsManager.offsetMs(for: trackId)
@@ -137,6 +144,7 @@ private struct SyncedLyricsScrollView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
+            ZStack(alignment: .bottom) {
                 ScrollView(showsIndicators: false) {
                     LazyVStack(alignment: alignmentOption.horizontalAlignment, spacing: 22) {
                         Spacer(minLength: 60)
@@ -189,6 +197,11 @@ private struct SyncedLyricsScrollView: View {
                     DragGesture(minimumDistance: 6)
                         .onChanged { _ in
                             userScrollPauseUntil = Date().addingTimeInterval(2.5)
+                            if activeLineIndex != nil && !showJumpToCurrent {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    showJumpToCurrent = true
+                                }
+                            }
                         }
                 )
                 .onAppear {
@@ -229,11 +242,42 @@ private struct SyncedLyricsScrollView: View {
                     guard Date() >= userScrollPauseUntil,
                           let idx = newIdx,
                           lines.indices.contains(idx) else { return }
+                    showJumpToCurrent = false
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
                         proxy.scrollTo(lines[idx].id, anchor: UnitPoint(x: 0.5, y: 0.38))
                     }
                 }
+
+                if showJumpToCurrent, let idx = activeLineIndex, lines.indices.contains(idx) {
+                    Button {
+                        userScrollPauseUntil = .distantPast
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            showJumpToCurrent = false
+                        }
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                            proxy.scrollTo(lines[idx].id, anchor: UnitPoint(x: 0.5, y: 0.38))
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "scope")
+                                .font(.system(size: 13, weight: .bold))
+                            Text(isEnglish ? "Current line" : "К текущей строке")
+                                .font(.system(size: 12.5, weight: .bold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Color.black.opacity(0.62))
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5)
+                        )
+                    }
+                    .padding(.bottom, 12)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                }
             }
+        }
     }
 
     @MainActor

@@ -896,6 +896,9 @@ private fun LyricsModeContent(
             )
             is LyricsState.Plain -> {
                 val plainScroll = rememberScrollState()
+                LaunchedEffect(currentTrack?.id) {
+                    plainScroll.scrollTo(0)
+                }
                 val nestedConn = remember(plainScroll, lyricsDismissThresholdPx) {
                     createLyricsNestedScrollConnection(
                         isAtTop = { plainScroll.value == 0 },
@@ -1024,11 +1027,17 @@ private fun SyncedLyricsList(
 
     var activeLineIndex by remember(trackId, lines) { mutableIntStateOf(-1) }
     var userScrollPauseUntilMs by remember { mutableLongStateOf(0L) }
+    var showJumpToCurrent by remember(trackId, lines) { mutableStateOf(false) }
 
     // Pause auto-scroll for 2.5s whenever user manually drags the lyrics list
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start || interaction is DragInteraction.Stop || interaction is DragInteraction.Cancel) {
+            if (interaction is DragInteraction.Start) {
+                userScrollPauseUntilMs = System.currentTimeMillis() + 2500L
+                if (activeLineIndex >= 0) {
+                    showJumpToCurrent = true
+                }
+            } else if (interaction is DragInteraction.Stop || interaction is DragInteraction.Cancel) {
                 userScrollPauseUntilMs = System.currentTimeMillis() + 2500L
             }
         }
@@ -1165,10 +1174,53 @@ private fun SyncedLyricsList(
                     onClick = {
                         line.timeMs?.let { tappedMs ->
                             userScrollPauseUntilMs = 0L
+                            showJumpToCurrent = false
                             val seekMs = (tappedMs - offsetMs).coerceAtLeast(0L)
                             playback.seekToSeconds(seekMs / 1000.0)
                         }
                     }
+                )
+            }
+        }
+
+        val s = LocalStrings.current
+        AnimatedVisibility(
+            visible = showJumpToCurrent && activeLineIndex in lines.indices,
+            enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.92f),
+            exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.92f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .clickable {
+                        userScrollPauseUntilMs = 0L
+                        showJumpToCurrent = false
+                        val target = activeLineIndex
+                        if (target in lines.indices) {
+                            scope.launch {
+                                listState.animateScrollToItem(target)
+                            }
+                        }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDownward,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = if (s.isEnglish) "Current line" else "К текущей строке",
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
