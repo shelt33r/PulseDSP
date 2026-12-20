@@ -16,6 +16,7 @@ struct LrcEditorView: View {
     @State private var lines: [LyricLine] = []
     @State private var selectedIndex: Int = 0
     @State private var isImporterPresented = false
+    @State private var savedBannerText: String? = nil
 
     private var currentTimestampText: String {
         let ms = Int(max(0, playback.currentTime) * 1000.0)
@@ -109,11 +110,20 @@ struct LrcEditorView: View {
                         Button {
                             let shifted = lines.map { line -> LyricLine in
                                 guard let t = line.timeMs else { return line }
-                                return LyricLine(timeMs: max(0, t + offsetMs), text: line.text)
+                                return LyricLine(timeMs: max(0, t - offsetMs), text: line.text)
                             }
                             lines = shifted
                             lyricsManager.saveLrc(lines: shifted, for: track)
                             lyricsManager.resetOffset(for: track.id)
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                savedBannerText = strings.offsetSavedToLrc
+                            }
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    savedBannerText = nil
+                                }
+                            }
                         } label: {
                             Text(strings.saveOffsetToLrc)
                                 .font(.system(size: 12, weight: .bold))
@@ -139,6 +149,16 @@ struct LrcEditorView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
                 .background(Color(white: 0.08))
+
+                if let msg = savedBannerText {
+                    Text(msg)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(PulseTheme.accent)
+                        .transition(.opacity)
+                }
 
                 // Editable LRC Lines with live playback sync preview (respects timing offset)
                 let effectiveMs = max(0, Int(max(0, playback.currentTime) * 1000.0) + offsetMs)

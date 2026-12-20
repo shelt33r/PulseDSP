@@ -239,7 +239,7 @@ fun LrcEditorSheet(
                             .clickable {
                                 val shifted = lines.map { line ->
                                     val t = line.timeMs ?: return@map line
-                                    line.copy(timeMs = (t + offsetMs).coerceAtLeast(0L))
+                                    line.copy(timeMs = (t - offsetMs).coerceAtLeast(0L))
                                 }
                                 lines.clear()
                                 lines.addAll(shifted)
