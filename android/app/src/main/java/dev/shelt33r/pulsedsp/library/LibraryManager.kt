@@ -1586,6 +1586,8 @@ class LibraryManager(private val context: Context) {
     @Volatile
     private var cachedForgottenMixSession: List<Track> = emptyList()
     @Volatile
+    private var cachedQuickStartSession: List<Track> = emptyList()
+    @Volatile
     private var cachedMixTrackCount: Int = -1
 
     fun ensureHomeMixes(list: List<Track>) {
@@ -1595,14 +1597,28 @@ class LibraryManager(private val context: Context) {
         }
     }
 
+    fun refreshQuickStartTracks(list: List<Track> = _tracks.value) {
+        if (list.isEmpty()) return
+        cachedQuickStartSession = list.shuffled().take(8)
+        _homeMixRevision.value++
+    }
+
     fun refreshHomeMixes(list: List<Track> = _tracks.value) {
         if (list.isEmpty()) return
         val dailyIds = dailyMixTracks(list).mapTo(HashSet()) { it.id }
         cachedTopArtistMixSession = topArtistMix(list)
         cachedFreshMixSession = randomMixTracks(list, maxTracks = 15)
         cachedForgottenMixSession = forgottenTracks(list, excludeIds = dailyIds, maxTracks = 15)
+        if (cachedQuickStartSession.isEmpty()) {
+            cachedQuickStartSession = list.shuffled().take(8)
+        }
         cachedMixTrackCount = list.size
         _homeMixRevision.value++
+    }
+
+    fun sessionQuickStartTracks(list: List<Track>): List<Track> {
+        ensureHomeMixes(list)
+        return cachedQuickStartSession
     }
 
     fun sessionTopArtistMix(list: List<Track>): ArtistMix? {

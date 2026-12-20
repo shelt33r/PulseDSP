@@ -164,7 +164,8 @@ struct HomeView: View {
                     .foregroundColor(.white)
                 Spacer()
                 Button {
-                    quickStartTracks = Array(library.tracks.shuffled().prefix(8))
+                    library.refreshQuickStartTracks()
+                    quickStartTracks = library.cachedQuickStartTracks
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "shuffle")
@@ -325,10 +326,10 @@ struct HomeView: View {
     }
 
     private func refreshCollections() {
-        quickStartTracks = Array(library.tracks.shuffled().prefix(8))
-        let first = library.randomMixTracks(maxTracks: 15)
-        randomMix1 = first
-        randomMix2 = library.randomMixTracks(excludeIds: Set(first.map(\.id)), maxTracks: 15)
+        if library.cachedQuickStartTracks.isEmpty {
+            library.refreshQuickStartTracks()
+        }
+        quickStartTracks = library.cachedQuickStartTracks
     }
 }
 

@@ -66,6 +66,7 @@ final class LibraryManager: ObservableObject {
     private var cachedTopArtistMix: ArtistMix? = nil
     @Published private(set) var cachedFreshMixTracks: [Track] = []
     @Published private(set) var cachedForgottenMixTracks: [Track] = []
+    @Published private(set) var cachedQuickStartTracks: [Track] = []
     private var hasGeneratedSessionMixes: Bool = false
     private var cachedTotalPlayCount: Int = 0
     private var cachedFolderGroups: (revision: Int, isEnglish: Bool, groups: [FolderGroup])? = nil
@@ -1024,9 +1025,15 @@ final class LibraryManager: ObservableObject {
             if !tracks.isEmpty {
                 cachedFreshMixTracks = randomMixTracks(maxTracks: 15)
                 cachedForgottenMixTracks = forgottenTracks(excludeIds: Set(cachedDailyMixTracks.map(\.id)), maxTracks: 15)
+                cachedQuickStartTracks = Array(tracks.shuffled().prefix(8))
                 hasGeneratedSessionMixes = true
             }
         }
+    }
+
+    func refreshQuickStartTracks() {
+        cachedQuickStartTracks = Array(tracks.shuffled().prefix(8))
+        objectWillChange.send()
     }
 
     func refreshHomeMixes() {

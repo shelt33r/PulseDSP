@@ -91,8 +91,8 @@ fun HomeScreen(
     val totalPlays = remember(tracks) { tracks.sumOf { it.playCount } }
 
     var shuffleSeed by remember { mutableIntStateOf(0) }
-    val quickStartTracks = remember(tracks, shuffleSeed) {
-        if (tracks.isEmpty()) emptyList() else tracks.shuffled().take(8)
+    val quickStartTracks = remember(homeMixRevision, tracks.isEmpty()) {
+        library.sessionQuickStartTracks(tracks)
     }
     val headerTitle = customHomeTitle.trim().ifEmpty { s.tabHome }
 
@@ -182,7 +182,10 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(PulseTheme.Accent.copy(alpha = 0.14f))
-                                    .clickable { shuffleSeed++ }
+                                    .clickable {
+                                        library.refreshQuickStartTracks(tracks)
+                                        shuffleSeed++
+                                    }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
