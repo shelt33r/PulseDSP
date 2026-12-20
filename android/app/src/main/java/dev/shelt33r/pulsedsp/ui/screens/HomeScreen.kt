@@ -237,19 +237,26 @@ fun HomeScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.10f))
-                                    .clickable { library.refreshHomeMixes(tracks) },
-                                contentAlignment = Alignment.Center
+                                    .background(PulseTheme.Accent.copy(alpha = 0.14f))
+                                    .clickable { library.refreshHomeMixes(tracks) }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(18.dp)
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = s.refresh,
+                                    tint = PulseTheme.Accent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = s.refresh,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PulseTheme.Accent
                                 )
                             }
                         }

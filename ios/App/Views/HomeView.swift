@@ -210,12 +210,17 @@ struct HomeView: View {
                 Button {
                     library.refreshHomeMixes()
                 } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.85))
-                        .frame(width: 32, height: 32)
-                        .background(Color.white.opacity(0.10))
-                        .clipShape(Circle())
+                    HStack(spacing: 5) {
+                        Image(systemName: "shuffle")
+                            .font(.system(size: 12, weight: .bold))
+                        Text(strings.refresh)
+                            .font(.system(size: 12.5, weight: .bold))
+                    }
+                    .foregroundColor(PulseTheme.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(Capsule())
                 }
             }
 
