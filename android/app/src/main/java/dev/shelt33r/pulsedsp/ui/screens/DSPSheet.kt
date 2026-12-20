@@ -458,7 +458,7 @@ fun DSPSheet(
             }
 
             // Section 3: 10-Band EQ
-            DspSection(title = "Эквалайзер (10 полос)") {
+            DspSection(title = if (s.isEnglish) "Equalizer (10 bands)" else "Эквалайзер (10 полос)") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

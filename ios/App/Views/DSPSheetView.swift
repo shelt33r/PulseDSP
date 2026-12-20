@@ -5,6 +5,11 @@ struct DSPSheetView: View {
     @EnvironmentObject private var playback: PlaybackController
 
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
+
+    private var isEnglish: Bool {
+        AppLanguage.from(code: languageCode) == .en
+    }
 
     @State private var showAUv3Window = false
     @State private var showCompDetails = false
@@ -21,7 +26,7 @@ struct DSPSheetView: View {
                     .padding(.top, 10)
 
                 HStack {
-                    Text("DSP и RoughRider3")
+                    Text(isEnglish ? "DSP & RoughRider3" : "DSP и RoughRider3")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
 
@@ -50,14 +55,14 @@ struct DSPSheetView: View {
                     VStack(alignment: .leading, spacing: 20) {
                         // Section 1: Скорость воспроизведения
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Скорость воспроизведения")
+                            Text(isEnglish ? "Playback Speed" : "Скорость воспроизведения")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(PulseTheme.secondaryText)
                                 .padding(.horizontal, 4)
 
                             VStack(spacing: 0) {
                                 HStack {
-                                    Text("Скорость")
+                                    Text(isEnglish ? "Speed" : "Скорость")
                                         .font(.system(size: 16, weight: .medium))
                                         .foregroundColor(.white)
                                     Spacer()
@@ -116,7 +121,7 @@ struct DSPSheetView: View {
                                     HStack(spacing: 10) {
                                         Image(systemName: "arrow.counterclockwise")
                                             .font(.system(size: 16, weight: .medium))
-                                        Text("Сбросить 1.0x")
+                                        Text(isEnglish ? "Reset 1.0x" : "Сбросить 1.0x")
                                             .font(.system(size: 16, weight: .medium))
                                         Spacer()
                                     }
@@ -131,7 +136,7 @@ struct DSPSheetView: View {
                                 surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
                             )
 
-                            Text("Чистый ресемплинг (Speed + Pitch). Zero-CPU Bypass на 1.00x.")
+                            Text(isEnglish ? "Pure resampling (Speed + Pitch). Zero-CPU bypass at 1.00x." : "Чистый ресемплинг (Speed + Pitch). Zero-CPU Bypass на 1.00x.")
                                 .font(.system(size: 12.5))
                                 .foregroundColor(PulseTheme.tertiaryText)
                                 .padding(.horizontal, 6)
@@ -145,7 +150,7 @@ struct DSPSheetView: View {
                                 .padding(.horizontal, 4)
 
                             VStack(spacing: 0) {
-                                Picker("Режим компрессора", selection: $playback.dspSettings.compressorMode) {
+                                Picker(isEnglish ? "Compressor mode" : "Режим компрессора", selection: $playback.dspSettings.compressorMode) {
                                     ForEach(CompressorModeOption.allCases) { mode in
                                         Text(mode.title).tag(mode)
                                     }
@@ -156,7 +161,7 @@ struct DSPSheetView: View {
                                 Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
 
                                 HStack {
-                                    Text("Статус плагина")
+                                    Text(isEnglish ? "Plugin status" : "Статус плагина")
                                         .font(.system(size: 16, weight: .medium))
                                         .foregroundColor(.white)
                                     Spacer()
@@ -211,7 +216,7 @@ struct DSPSheetView: View {
                                         HStack(spacing: 10) {
                                             Image(systemName: "macwindow")
                                                 .font(.system(size: 16, weight: .medium))
-                                            Text("Открыть окно RoughRider3")
+                                            Text(isEnglish ? "Open RoughRider3 window" : "Открыть окно RoughRider3")
                                                 .font(.system(size: 16, weight: .medium))
                                             Spacer()
                                         }
@@ -225,7 +230,7 @@ struct DSPSheetView: View {
                                     Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
 
                                     HStack {
-                                        Text("Профиль C++ (Fallback)")
+                                        Text(isEnglish ? "C++ Profile (Fallback)" : "Профиль C++ (Fallback)")
                                             .font(.system(size: 16, weight: .medium))
                                             .foregroundColor(.white)
                                         Spacer()
@@ -260,7 +265,7 @@ struct DSPSheetView: View {
                                         }
                                     } label: {
                                         HStack {
-                                            Text(showCompDetails ? "Скрыть параметры C++" : "Параметры C++ компрессора")
+                                            Text(showCompDetails ? (isEnglish ? "Hide C++ parameters" : "Скрыть параметры C++") : (isEnglish ? "C++ compressor parameters" : "Параметры C++ компрессора"))
                                                 .font(.system(size: 15.5, weight: .medium))
                                                 .foregroundColor(PulseTheme.accent)
                                             Spacer()
@@ -300,7 +305,7 @@ struct DSPSheetView: View {
 
                                             compParamSlider(
                                                 label: "Attack",
-                                                valueText: "\(Int(playback.dspSettings.compressorAttackMs.rounded())) мс",
+                                                valueText: "\(Int(playback.dspSettings.compressorAttackMs.rounded())) \(isEnglish ? "ms" : "мс")",
                                                 value: Binding(
                                                     get: { Double(playback.dspSettings.compressorAttackMs) },
                                                     set: { playback.dspSettings.compressorAttackMs = Float($0.rounded()) }
@@ -311,7 +316,7 @@ struct DSPSheetView: View {
 
                                             compParamSlider(
                                                 label: "Release",
-                                                valueText: "\(Int(playback.dspSettings.compressorReleaseMs.rounded())) мс",
+                                                valueText: "\(Int(playback.dspSettings.compressorReleaseMs.rounded())) \(isEnglish ? "ms" : "мс")",
                                                 value: Binding(
                                                     get: { Double(playback.dspSettings.compressorReleaseMs) },
                                                     set: { playback.dspSettings.compressorReleaseMs = Float(($0 / 5.0).rounded() * 5.0) }
@@ -367,7 +372,7 @@ struct DSPSheetView: View {
 
                         // Section 3: 10-band Parametric/Graphic EQ
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Эквалайзер (10 полос)")
+                            Text(isEnglish ? "Equalizer (10 bands)" : "Эквалайзер (10 полос)")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(PulseTheme.secondaryText)
                                 .padding(.horizontal, 4)
@@ -401,7 +406,7 @@ struct DSPSheetView: View {
                                     }
                                 } label: {
                                     HStack {
-                                        Text(showEQDetails ? "Скрыть полосы" : "Настроить полосы (32 Hz – 16 kHz)")
+                                        Text(showEQDetails ? (isEnglish ? "Hide bands" : "Скрыть полосы") : (isEnglish ? "Adjust bands (32 Hz – 16 kHz)" : "Настроить полосы (32 Hz – 16 kHz)"))
                                             .font(.system(size: 15.5, weight: .medium))
                                             .foregroundColor(PulseTheme.accent)
                                         Spacer()
@@ -462,7 +467,7 @@ struct DSPSheetView: View {
 
                         // Section 3.5: Выходной уровень (после EQ)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Выходной уровень (после EQ)")
+                            Text(isEnglish ? "Output Level (Post-EQ)" : "Выходной уровень (после EQ)")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(PulseTheme.secondaryText)
                                 .padding(.horizontal, 4)
@@ -490,7 +495,7 @@ struct DSPSheetView: View {
 
                         // Section 4: Защита от клиппинга
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Защита от клиппинга")
+                            Text(isEnglish ? "Clipping Protection" : "Защита от клиппинга")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(PulseTheme.secondaryText)
                                 .padding(.horizontal, 4)
@@ -509,7 +514,7 @@ struct DSPSheetView: View {
                                 surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
                             )
 
-                            Text("Ограничивает пики сигнала на уровне -0.5 dB после микшера, предотвращая цифровые искажения.")
+                            Text(isEnglish ? "Limits signal peaks at -0.5 dB after the mixer, preventing digital distortion." : "Ограничивает пики сигнала на уровне -0.5 dB после микшера, предотвращая цифровые искажения.")
                                 .font(.system(size: 12.5))
                                 .foregroundColor(PulseTheme.tertiaryText)
                                 .padding(.horizontal, 6)
@@ -542,7 +547,7 @@ struct DSPSheetView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(.green)
-                Text("Установлен")
+                Text(isEnglish ? "Installed" : "Установлен")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(.green)
             }
@@ -550,7 +555,7 @@ struct DSPSheetView: View {
             HStack(spacing: 6) {
                 Image(systemName: "info.circle.fill")
                     .foregroundColor(.orange)
-                Text("Не установлен (Fallback C++)")
+                Text(isEnglish ? "Not installed (C++ Fallback)" : "Не установлен (Fallback C++)")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.orange)
             }
@@ -558,7 +563,7 @@ struct DSPSheetView: View {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundColor(.orange)
-                Text("Ошибка AUv3 (Fallback C++)")
+                Text(isEnglish ? "AUv3 Error (C++ Fallback)" : "Ошибка AUv3 (Fallback C++)")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.orange)
             }
