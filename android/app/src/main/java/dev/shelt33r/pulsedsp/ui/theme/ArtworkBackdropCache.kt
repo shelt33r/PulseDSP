@@ -28,11 +28,16 @@ object ArtworkBackdropCache {
 
         return withContext(Dispatchers.Default) {
             cache.get(key)?.let { return@withContext it }
-            val blurred = renderBlurredBackdrop(source)
-            val accent = extractAccentColor(blurred)
-            val result = BackdropResult(blurred, accent)
-            cache.put(key, result)
-            result
+            if (source.isRecycled) return@withContext null
+            try {
+                val blurred = renderBlurredBackdrop(source)
+                val accent = extractAccentColor(blurred)
+                val result = BackdropResult(blurred, accent)
+                cache.put(key, result)
+                result
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
@@ -107,13 +112,7 @@ object ArtworkBackdropCache {
         }
 
         val scaled = Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
-        if (cropped !== source && cropped !== scaled) {
-            cropped.recycle()
-        }
         val working = scaled.copy(Bitmap.Config.ARGB_8888, true)
-        if (scaled !== working && scaled !== source) {
-            scaled.recycle()
-        }
 
         // StackBlur clamps sampling coordinates at bitmap edges (TileMode.CLAMP behavior).
         stackBlurInPlace(working, 20)
@@ -139,7 +138,6 @@ object ArtworkBackdropCache {
             colorFilter = ColorMatrixColorFilter(cm)
         }
         canvas.drawBitmap(working, 0f, 0f, paint)
-        working.recycle()
         return output
     }
 

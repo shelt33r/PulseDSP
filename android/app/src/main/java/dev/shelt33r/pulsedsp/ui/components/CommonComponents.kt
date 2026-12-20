@@ -163,7 +163,7 @@ fun StaticBlurredBackdrop(
             .background(if (blurEnabled) Color(0xFF101014) else PulseTheme.PlayerBackground)
     ) {
         if (blurEnabled) {
-            backdrop?.let {
+            backdrop?.takeIf { !it.bitmap.isRecycled }?.let {
                 Image(
                     bitmap = it.bitmap.asImageBitmap(),
                     contentDescription = null,
