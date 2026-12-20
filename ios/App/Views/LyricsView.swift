@@ -277,15 +277,19 @@ private struct SyncedLyricsScrollView: View {
                                 .font(.system(size: 12.5, weight: .bold))
                         }
                         .foregroundColor(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Color.black.opacity(0.62))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.black.opacity(0.78))
                         .clipShape(Capsule())
                         .overlay(
-                            Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5)
+                            Capsule().stroke(Color.white.opacity(0.22), lineWidth: 0.75)
                         )
+                        .contentShape(Capsule())
                     }
-                    .padding(.bottom, 12)
+                    .buttonStyle(.plain)
+                    .contentShape(Capsule())
+                    .padding(.bottom, 16)
+                    .zIndex(10)
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
             }

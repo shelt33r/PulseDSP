@@ -1194,12 +1194,15 @@ private fun SyncedLyricsList(
             exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.92f),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp)
+                .padding(bottom = 16.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { }
+                }
         ) {
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.62f))
+                    .background(Color.Black.copy(alpha = 0.78f))
                     .clickable {
                         userScrollPauseUntilMs = 0L
                         showJumpToCurrent = false
@@ -1210,7 +1213,7 @@ private fun SyncedLyricsList(
                             }
                         }
                     }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
