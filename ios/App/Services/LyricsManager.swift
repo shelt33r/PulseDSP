@@ -151,6 +151,35 @@ final class LyricsManager: ObservableObject {
         }
     }
 
+    func saveCurrentLyricsToFile(for track: Track) -> Bool {
+        switch state {
+        case .synced(let lines):
+            guard !lines.isEmpty else { return false }
+            let serialized = lines.map { line -> String in
+                let prefix = (line.timeMs ?? -1) >= 0 ? line.formattedTimestamp : ""
+                if let words = line.words, !words.isEmpty {
+                    let body = words.map { w -> String in
+                        let mins = w.timeMs / 60_000
+                        let secs = (w.timeMs % 60_000) / 1_000
+                        let centis = (w.timeMs % 1_000) / 10
+                        return String(format: "<%02d:%02d.%02d>%@", mins, secs, centis, w.text)
+                    }.joined()
+                    return "\(prefix)\(body)"
+                }
+                return "\(prefix)\(line.text)"
+            }.joined(separator: "\n")
+            Self.saveLyricsText(serialized, for: track, ext: "lrc")
+            return true
+        case .plain(let text):
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return false }
+            Self.saveLyricsText(text, for: track, ext: "txt")
+            return true
+        default:
+            return false
+        }
+    }
+
     func saveLrc(lines: [LyricLine], for track: Track) {
         let serialized = lines.map { line in
             if let ms = line.timeMs, ms >= 0 {

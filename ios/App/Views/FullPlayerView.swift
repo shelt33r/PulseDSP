@@ -488,6 +488,18 @@ struct FullPlayerView: View {
             } label: {
                 Label(strings.importLrc, systemImage: "doc.badge.plus")
             }
+            if let t = track {
+                switch lyricsManager.state {
+                case .synced, .plain:
+                    Button {
+                        _ = lyricsManager.saveCurrentLyricsToFile(for: t)
+                    } label: {
+                        Label(strings.saveLyricsToLrc, systemImage: "square.and.arrow.down")
+                    }
+                default:
+                    EmptyView()
+                }
+            }
             Button {
                 lyricsManager.loadLyrics(for: track, forceNetworkRetry: true)
             } label: {

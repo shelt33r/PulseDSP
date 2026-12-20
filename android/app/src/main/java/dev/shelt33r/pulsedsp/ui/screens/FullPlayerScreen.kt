@@ -415,6 +415,21 @@ fun FullPlayerScreen(
                                         onImportLrc()
                                     }
                                 )
+                                val lyrState by lyricsManager.state.collectAsState()
+                                val hasSavableLyrics = lyrState is LyricsState.Synced || lyrState is LyricsState.Plain
+                                if (hasSavableLyrics && track != null) {
+                                    val ctx = LocalContext.current
+                                    DropdownMenuItem(
+                                        text = { Text(s.saveLyricsToLrc, color = Color.White) },
+                                        leadingIcon = { Icon(Icons.Rounded.UploadFile, null, tint = Color.White) },
+                                        onClick = {
+                                            lyricsMenuExpanded = false
+                                            if (lyricsManager.saveCurrentLyricsToFile(track)) {
+                                                android.widget.Toast.makeText(ctx, s.lyricsSavedToFile, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text(s.retryLyricsSearch, color = Color.White) },
                                     leadingIcon = { Icon(Icons.Rounded.Refresh, null, tint = Color.White) },
