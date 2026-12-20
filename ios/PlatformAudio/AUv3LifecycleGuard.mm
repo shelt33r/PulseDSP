@@ -47,6 +47,17 @@ constexpr int kProbeRenderBlockCount = 3;
         _isInstantiating = NO;
         _consecutiveRestartFailures = 0;
 
+        NSData *persisted = [[NSUserDefaults standardUserDefaults] dataForKey:@"PulseDSP.RoughRider3.FullState.v1"];
+        if (persisted) {
+            id plist = [NSPropertyListSerialization propertyListWithData:persisted
+                                                                 options:NSPropertyListImmutable
+                                                                  format:nil
+                                                                   error:nil];
+            if ([plist isKindOfClass:[NSDictionary class]] && [(NSDictionary *)plist count] > 0) {
+                _savedFullState = [(NSDictionary *)plist copy];
+            }
+        }
+
         _controlQueue = dispatch_queue_create("dev.shelt33r.PulseDSP.auv3Control", DISPATCH_QUEUE_SERIAL);
         _restartSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_DATA_OR, 0, 0, _controlQueue);
         _rtState.restartTrigger = _restartSource;
@@ -315,6 +326,13 @@ constexpr int kProbeRenderBlockCount = 3;
         NSDictionary<NSString *, id> *state = _activeUnit.fullState;
         if (state && state.count > 0) {
             _savedFullState = [state copy];
+            NSData *plistData = [NSPropertyListSerialization dataWithPropertyList:_savedFullState
+                                                                         format:NSPropertyListBinaryFormat_v1_0
+                                                                        options:0
+                                                                          error:nil];
+            if (plistData) {
+                [[NSUserDefaults standardUserDefaults] setObject:plistData forKey:@"PulseDSP.RoughRider3.FullState.v1"];
+            }
         }
     } @catch (NSException * /*ex*/) {
         // Ignore if XPC extension is already dead
@@ -447,6 +465,17 @@ constexpr int kProbeRenderBlockCount = 3;
     if (!_activeUnit) {
         if (_rtState.useFallbackCompressor.load(std::memory_order_acquire)) {
             _consecutiveRestartFailures = 0;
+
+        NSData *persisted = [[NSUserDefaults standardUserDefaults] dataForKey:@"PulseDSP.RoughRider3.FullState.v1"];
+        if (persisted) {
+            id plist = [NSPropertyListSerialization propertyListWithData:persisted
+                                                                 options:NSPropertyListImmutable
+                                                                  format:nil
+                                                                   error:nil];
+            if ([plist isKindOfClass:[NSDictionary class]] && [(NSDictionary *)plist count] > 0) {
+                _savedFullState = [(NSDictionary *)plist copy];
+            }
+        }
             [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
         }
         return;

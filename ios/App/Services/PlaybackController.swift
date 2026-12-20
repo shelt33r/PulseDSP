@@ -543,6 +543,7 @@ final class PlaybackController: ObservableObject {
     // MARK: - Event-Driven MPNowPlayingInfoCenter & MPRemoteCommandCenter
 
     private func setupRemoteCommands() {
+        UIApplication.shared.beginReceivingRemoteControlEvents()
         let center = MPRemoteCommandCenter.shared()
 
         center.playCommand.isEnabled = true

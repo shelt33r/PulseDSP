@@ -285,7 +285,10 @@ fun LrcEditorSheet(
             val listState = rememberLazyListState()
             androidx.compose.runtime.LaunchedEffect(playingIndex, isPlaying) {
                 if (isPlaying && playingIndex in lines.indices) {
-                    listState.animateScrollToItem(playingIndex)
+                    val alreadyVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == playingIndex }
+                    if (!alreadyVisible) {
+                        listState.scrollToItem(playingIndex)
+                    }
                 }
             }
 

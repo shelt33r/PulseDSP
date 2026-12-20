@@ -58,10 +58,10 @@ struct DSPSettings: Codable, Equatable, Sendable {
     var compressorRatio: Float = 2.0
     var compressorAttackMs: Float = 50.0
     var compressorReleaseMs: Float = 80.0
-    var compressorMakeupDb: Float = 4.5
+    var compressorMakeupDb: Float = 4.0
     var compressorSidechainHpfHz: Float = 160.0
     var compressorMix: Float = 0.50
-    var compressorOutputDb: Float = 0.0
+    var compressorOutputDb: Float = -2.5
     var postEqOutputDb: Float = 0.0
     var eqBypass: Bool = false
     var eqBands: [Float] = Array(repeating: 0.0, count: 10)
@@ -89,10 +89,10 @@ struct DSPSettings: Codable, Equatable, Sendable {
         compressorRatio = try c.decodeIfPresent(Float.self, forKey: .compressorRatio) ?? defaults.ratio
         compressorAttackMs = try c.decodeIfPresent(Float.self, forKey: .compressorAttackMs) ?? defaults.attackMs
         compressorReleaseMs = try c.decodeIfPresent(Float.self, forKey: .compressorReleaseMs) ?? defaults.releaseMs
-        compressorMakeupDb = try c.decodeIfPresent(Float.self, forKey: .compressorMakeupDb) ?? 4.5
+        compressorMakeupDb = try c.decodeIfPresent(Float.self, forKey: .compressorMakeupDb) ?? 4.0
         compressorSidechainHpfHz = try c.decodeIfPresent(Float.self, forKey: .compressorSidechainHpfHz) ?? 160.0
         compressorMix = try c.decodeIfPresent(Float.self, forKey: .compressorMix) ?? defaults.mix
-        compressorOutputDb = try c.decodeIfPresent(Float.self, forKey: .compressorOutputDb) ?? 0.0
+        compressorOutputDb = try c.decodeIfPresent(Float.self, forKey: .compressorOutputDb) ?? -2.5
         postEqOutputDb = try c.decodeIfPresent(Float.self, forKey: .postEqOutputDb) ?? 0.0
         eqBypass = try c.decodeIfPresent(Bool.self, forKey: .eqBypass) ?? false
         let decodedBands = try c.decodeIfPresent([Float].self, forKey: .eqBands) ?? Array(repeating: 0.0, count: 10)

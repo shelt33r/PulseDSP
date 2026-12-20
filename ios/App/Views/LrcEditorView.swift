@@ -162,7 +162,7 @@ struct LrcEditorView: View {
                                     selectedIndex = idx
                                 } label: {
                                     Text(line.timeMs != nil ? line.formattedTimestamp : "[--:--.--]")
-                                        .font(.system(size: 12.5, weight: isPlayingLine ? .bold : .medium).monospacedDigit())
+                                        .font(.system(size: 12.5, weight: .medium).monospacedDigit())
                                         .foregroundColor(isPlayingLine ? .white : (isSelected ? PulseTheme.accent : PulseTheme.secondaryText))
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 4)
@@ -181,7 +181,7 @@ struct LrcEditorView: View {
                                 ), onEditingChanged: { editing in
                                     if editing { selectedIndex = idx }
                                 })
-                                .font(.system(size: 15, weight: isPlayingLine ? .semibold : .regular))
+                                .font(.system(size: 15, weight: .regular))
                                 .foregroundColor(.white)
                             }
                             .id(line.id)
@@ -203,9 +203,7 @@ struct LrcEditorView: View {
                     .scrollContentBackground(.hidden)
                     .onChange(of: playingIndex) { newIdx in
                         guard playback.isPlaying, let idx = newIdx, lines.indices.contains(idx) else { return }
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            proxy.scrollTo(lines[idx].id, anchor: .center)
-                        }
+                        proxy.scrollTo(lines[idx].id, anchor: .center)
                     }
                 }
 
