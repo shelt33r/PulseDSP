@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,12 +81,11 @@ fun HomeScreen(
     val tracks by library.tracks.collectAsState()
     val scanProgress by library.scanProgress.collectAsState()
 
+    val homeMixRevision by library.homeMixRevision.collectAsState()
     val dailyMix = remember(tracks) { library.dailyMixTracks(tracks) }
-    val topArtist = remember(tracks) { library.topArtistMix(tracks) }
-    val randomMix1 = remember(tracks) { library.randomMixTracks(tracks, maxTracks = 15) }
-    val randomMix2 = remember(tracks, randomMix1) {
-        library.randomMixTracks(tracks, excludeIds = randomMix1.mapTo(HashSet()) { it.id }, maxTracks = 15)
-    }
+    val topArtist = remember(homeMixRevision, tracks.isEmpty()) { library.sessionTopArtistMix(tracks) }
+    val randomMix2 = remember(homeMixRevision, tracks.isEmpty()) { library.sessionFreshMix(tracks) }
+    val forgotten = remember(homeMixRevision, tracks.isEmpty()) { library.sessionForgottenMix(tracks) }
     val topArtists = remember(tracks) { library.topArtistsList(tracks, maxCount = 12) }
     val recent = remember(tracks) { library.recentlyAddedTracks(tracks).take(6) }
     val totalPlays = remember(tracks) { tracks.sumOf { it.playCount } }
@@ -223,12 +223,33 @@ fun HomeScreen(
                 // 2. For You (4 cards, max 15 tracks each, opens full playlist view)
                 item(key = "for_you", contentType = "section") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            text = s.forYou,
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = s.forYou,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .clickable { library.refreshHomeMixes(tracks) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = s.rescan,
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -279,9 +300,6 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             val title2 = s.freshMix.replace('\n', ' ')
-                            val forgotten = remember(tracks, dailyMix) {
-                                library.forgottenTracks(tracks, excludeIds = dailyMix.map { it.id }.toSet(), maxTracks = 15)
-                            }
                             val forgottenTitle = s.forgottenMix.replace('\n', ' ')
 
                             ForYouCollageCard(

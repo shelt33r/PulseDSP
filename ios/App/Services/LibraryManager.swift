@@ -64,6 +64,9 @@ final class LibraryManager: ObservableObject {
     private var cachedDailyMixTracks: [Track] = []
     private var cachedTopArtists: [ArtistMix] = []
     private var cachedTopArtistMix: ArtistMix? = nil
+    @Published private(set) var cachedFreshMixTracks: [Track] = []
+    @Published private(set) var cachedForgottenMixTracks: [Track] = []
+    private var hasGeneratedSessionMixes: Bool = false
     private var cachedTotalPlayCount: Int = 0
     private var cachedFolderGroups: (revision: Int, isEnglish: Bool, groups: [FolderGroup])? = nil
 
@@ -1007,7 +1010,42 @@ final class LibraryManager: ObservableObject {
 
         let eligibleForRandom = allArtistMixes.map(\.1).filter { $0.tracks.count >= 5 }
         let randomPool = eligibleForRandom.isEmpty ? allArtistMixes.map(\.1) : eligibleForRandom
-        if let picked = randomPool.randomElement() {
+        if !hasGeneratedSessionMixes || (cachedTopArtistMix == nil && !randomPool.isEmpty) {
+            if let picked = randomPool.randomElement() {
+                cachedTopArtistMix = ArtistMix(
+                    artist: picked.artist,
+                    tracks: Array(picked.tracks.shuffled().prefix(15)),
+                    totalPlays: picked.totalPlays,
+                    avatarTrack: picked.avatarTrack
+                )
+            } else {
+                cachedTopArtistMix = nil
+            }
+            if !tracks.isEmpty {
+                cachedFreshMixTracks = randomMixTracks(maxTracks: 15)
+                cachedForgottenMixTracks = forgottenTracks(excludeIds: Set(cachedDailyMixTracks.map(\.id)), maxTracks: 15)
+                hasGeneratedSessionMixes = true
+            }
+        }
+    }
+
+    func refreshHomeMixes() {
+        let grouped = Dictionary(grouping: tracks.filter {
+            $0.artist != "Неизвестный исполнитель" && !$0.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) { $0.artist }
+        let mixes = grouped.map { artist, artistTracks -> ArtistMix in
+            let totalPlays = artistTracks.reduce(0) { $0 + (playCounts[$1.id] ?? 0) }
+            let avatar = artistTracks.sorted { lhs, rhs in
+                let lp = playCounts[lhs.id] ?? 0
+                let rp = playCounts[rhs.id] ?? 0
+                if lp != rp { return lp > rp }
+                return (lhs.artworkFileName != nil) && (rhs.artworkFileName == nil)
+            }.first
+            return ArtistMix(artist: artist, tracks: artistTracks, totalPlays: totalPlays, avatarTrack: avatar)
+        }
+        let eligible = mixes.filter { $0.tracks.count >= 5 }
+        let pool = eligible.isEmpty ? mixes : eligible
+        if let picked = pool.randomElement() {
             cachedTopArtistMix = ArtistMix(
                 artist: picked.artist,
                 tracks: Array(picked.tracks.shuffled().prefix(15)),
@@ -1017,6 +1055,10 @@ final class LibraryManager: ObservableObject {
         } else {
             cachedTopArtistMix = nil
         }
+        cachedFreshMixTracks = randomMixTracks(maxTracks: 15)
+        cachedForgottenMixTracks = forgottenTracks(excludeIds: Set(cachedDailyMixTracks.map(\.id)), maxTracks: 15)
+        hasGeneratedSessionMixes = true
+        objectWillChange.send()
     }
 
     var totalDuration: TimeInterval {

@@ -1576,6 +1576,50 @@ class LibraryManager(private val context: Context) {
         return pool.shuffled().take(maxTracks)
     }
 
+    private val _homeMixRevision = MutableStateFlow(0)
+    val homeMixRevision: StateFlow<Int> = _homeMixRevision.asStateFlow()
+
+    @Volatile
+    private var cachedTopArtistMixSession: ArtistMix? = null
+    @Volatile
+    private var cachedFreshMixSession: List<Track> = emptyList()
+    @Volatile
+    private var cachedForgottenMixSession: List<Track> = emptyList()
+    @Volatile
+    private var cachedMixTrackCount: Int = -1
+
+    fun ensureHomeMixes(list: List<Track>) {
+        if (list.isEmpty()) return
+        if (cachedMixTrackCount == -1 || (cachedFreshMixSession.isEmpty() && list.isNotEmpty())) {
+            refreshHomeMixes(list)
+        }
+    }
+
+    fun refreshHomeMixes(list: List<Track> = _tracks.value) {
+        if (list.isEmpty()) return
+        val dailyIds = dailyMixTracks(list).mapTo(HashSet()) { it.id }
+        cachedTopArtistMixSession = topArtistMix(list)
+        cachedFreshMixSession = randomMixTracks(list, maxTracks = 15)
+        cachedForgottenMixSession = forgottenTracks(list, excludeIds = dailyIds, maxTracks = 15)
+        cachedMixTrackCount = list.size
+        _homeMixRevision.value++
+    }
+
+    fun sessionTopArtistMix(list: List<Track>): ArtistMix? {
+        ensureHomeMixes(list)
+        return cachedTopArtistMixSession
+    }
+
+    fun sessionFreshMix(list: List<Track>): List<Track> {
+        ensureHomeMixes(list)
+        return cachedFreshMixSession
+    }
+
+    fun sessionForgottenMix(list: List<Track>): List<Track> {
+        ensureHomeMixes(list)
+        return cachedForgottenMixSession
+    }
+
     fun forgottenTracks(
         list: List<Track> = _tracks.value,
         excludeIds: Set<String> = emptySet(),

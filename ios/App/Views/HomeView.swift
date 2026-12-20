@@ -195,15 +195,28 @@ struct HomeView: View {
     private var forYouSection: some View {
         let dailyTracks = library.dailyMixTracks
         let topArtist = library.topArtistMix
-        let mix1 = randomMix1.isEmpty ? library.randomMixTracks(maxTracks: 15) : randomMix1
-        let mix2 = randomMix2.isEmpty
-            ? library.randomMixTracks(excludeIds: Set(mix1.map(\.id)), maxTracks: 15)
-            : randomMix2
+        let mix2 = library.cachedFreshMixTracks.isEmpty ? library.randomMixTracks(maxTracks: 15) : library.cachedFreshMixTracks
+        let forgotten = library.cachedForgottenMixTracks.isEmpty
+            ? library.forgottenTracks(excludeIds: Set(dailyTracks.map(\.id)), maxTracks: 15)
+            : library.cachedForgottenMixTracks
 
         return VStack(alignment: .leading, spacing: 12) {
-            Text(strings.forYou)
-                .font(.system(size: 21, weight: .bold))
-                .foregroundColor(.white)
+            HStack {
+                Text(strings.forYou)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundColor(.white)
+                Spacer()
+                Button {
+                    library.refreshHomeMixes()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.85))
+                        .frame(width: 32, height: 32)
+                        .background(Color.white.opacity(0.10))
+                        .clipShape(Circle())
+                }
+            }
 
             LazyVGrid(columns: twoColumns, spacing: 14) {
                 ForYouCollageCard(
@@ -225,11 +238,11 @@ struct HomeView: View {
                         navigationPath.append(.playlist(title: openTitle, tracks: mix.tracks))
                     }
                 } else {
-                    let fallback = library.randomMixTracks(maxTracks: 15)
-                    let openTitle = strings.discoveryMix.replacingOccurrences(of: "\n", with: " ")
+                    let fallback = mix2
+                    let openTitle = strings.freshMix.replacingOccurrences(of: "\n", with: " ")
                     ForYouCollageCard(
-                        title: strings.discoveryMix,
-                        subtitle: strings.discoveryMixSub(fallback.count),
+                        title: strings.freshMix,
+                        subtitle: strings.freshMixSub(fallback.count),
                         tracks: fallback
                     ) {
                         navigationPath.append(.playlist(title: openTitle, tracks: fallback))
@@ -245,7 +258,6 @@ struct HomeView: View {
                     navigationPath.append(.playlist(title: title2, tracks: mix2))
                 }
 
-                let forgotten = library.forgottenTracks(excludeIds: Set(dailyTracks.map(\.id)), maxTracks: 15)
                 let forgottenTitle = strings.forgottenMix.replacingOccurrences(of: "\n", with: " ")
                 ForYouCollageCard(
                     title: strings.forgottenMix,
