@@ -267,11 +267,22 @@ struct FullPlayerView: View {
     private var artworkDismissGesture: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard displayMode == .artwork, !isDismissing else { return }
-                playerDragOffset = max(0, value.translation.height)
+                guard displayMode == .artwork, !isDismissing, !isArtworkHorizontalLock, abs(artworkOffsetX) < 1 else { return }
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard dy > abs(dx) * 1.1 else { return }
+                playerDragOffset = max(0, dy)
             }
             .onEnded { value in
                 guard displayMode == .artwork, !isDismissing else { return }
+                if isArtworkHorizontalLock || abs(artworkOffsetX) > 1 {
+                    if playerDragOffset != 0 {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                            playerDragOffset = 0
+                        }
+                    }
+                    return
+                }
                 if value.translation.height > 110 || value.predictedEndTranslation.height > 200 {
                     dismissPlayer()
                 } else {
@@ -345,6 +356,9 @@ struct FullPlayerView: View {
                                 isArtworkHorizontalLock = abs(dx) > abs(dy) * 1.3
                             }
                             if isArtworkHorizontalLock {
+                                if playerDragOffset != 0 {
+                                    playerDragOffset = 0
+                                }
                                 if dx > 0 && nextItem == nil {
                                     artworkOffsetX = dx * 0.25
                                 } else if dx < 0 && prevItem == nil {
