@@ -229,11 +229,12 @@ struct DSPSheetView: View {
                                 if playback.dspSettings.compressorMode == .builtIn || playback.auv3Status != .available {
                                     Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
 
-                                    HStack {
-                                        Text(isEnglish ? "C++ Profile (Fallback)" : "Профиль C++ (Fallback)")
+                                    HStack(spacing: 8) {
+                                        Text(isEnglish ? "C++ Profile" : "Профиль C++")
                                             .font(.system(size: 16, weight: .medium))
                                             .foregroundColor(.white)
-                                        Spacer()
+                                            .lineLimit(1)
+                                        Spacer(minLength: 8)
                                         Picker("", selection: Binding(
                                             get: { playback.dspSettings.compressorPreset },
                                             set: { preset in
@@ -249,10 +250,14 @@ struct DSPSheetView: View {
                                             }
                                         )) {
                                             ForEach(BuiltInCompressorPreset.allCases) { preset in
-                                                Text(preset.title).tag(preset)
+                                                Text(preset.title)
+                                                    .lineLimit(1)
+                                                    .tag(preset)
                                             }
                                         }
+                                        .labelsHidden()
                                         .tint(PulseTheme.accent)
+                                        .fixedSize(horizontal: true, vertical: false)
                                     }
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 8)
