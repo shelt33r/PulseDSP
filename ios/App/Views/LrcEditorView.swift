@@ -140,48 +140,74 @@ struct LrcEditorView: View {
                 .padding(.vertical, 8)
                 .background(Color(white: 0.08))
 
-                // Editable LRC Lines
-                List {
-                    ForEach(Array(lines.enumerated()), id: \.element.id) { idx, line in
-                        HStack(spacing: 8) {
-                            Button {
-                                selectedIndex = idx
-                            } label: {
-                                Text(line.timeMs != nil ? line.formattedTimestamp : "[--:--.--]")
-                                    .font(.system(size: 12.5, weight: .medium).monospacedDigit())
-                                    .foregroundColor(selectedIndex == idx ? PulseTheme.accent : PulseTheme.secondaryText)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 4)
-                                    .background(selectedIndex == idx ? PulseTheme.accent.opacity(0.18) : Color.white.opacity(0.06))
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                            }
-                            .buttonStyle(.plain)
-
-                            TextField(strings.lineTextHint, text: Binding(
-                                get: { lines.indices.contains(idx) ? lines[idx].text : "" },
-                                set: { newVal in
-                                    if lines.indices.contains(idx) {
-                                        lines[idx].text = newVal
-                                    }
-                                }
-                            ), onEditingChanged: { editing in
-                                if editing { selectedIndex = idx }
-                            })
-                            .font(.system(size: 15))
-                            .foregroundColor(.white)
+                // Editable LRC Lines with live playback sync preview (respects timing offset)
+                let effectiveMs = max(0, Int(max(0, playback.currentTime) * 1000.0) + offsetMs)
+                let playingIndex: Int? = {
+                    var best: Int? = nil
+                    for (i, l) in lines.enumerated() {
+                        if let t = l.timeMs, t <= effectiveMs {
+                            best = i
                         }
-                        .listRowBackground(selectedIndex == idx ? Color.white.opacity(0.06) : Color.clear)
                     }
-                    .onDelete { offsets in
-                        lines.remove(atOffsets: offsets)
-                        if lines.isEmpty {
-                            lines.append(LyricLine(timeMs: nil, text: ""))
+                    return best
+                }()
+
+                ScrollViewReader { proxy in
+                    List {
+                        ForEach(Array(lines.enumerated()), id: \.element.id) { idx, line in
+                            let isPlayingLine = (idx == playingIndex)
+                            let isSelected = (idx == selectedIndex)
+                            HStack(spacing: 8) {
+                                Button {
+                                    selectedIndex = idx
+                                } label: {
+                                    Text(line.timeMs != nil ? line.formattedTimestamp : "[--:--.--]")
+                                        .font(.system(size: 12.5, weight: isPlayingLine ? .bold : .medium).monospacedDigit())
+                                        .foregroundColor(isPlayingLine ? .white : (isSelected ? PulseTheme.accent : PulseTheme.secondaryText))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 4)
+                                        .background(isPlayingLine ? PulseTheme.accent : (isSelected ? PulseTheme.accent.opacity(0.18) : Color.white.opacity(0.06)))
+                                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                                }
+                                .buttonStyle(.plain)
+
+                                TextField(strings.lineTextHint, text: Binding(
+                                    get: { lines.indices.contains(idx) ? lines[idx].text : "" },
+                                    set: { newVal in
+                                        if lines.indices.contains(idx) {
+                                            lines[idx].text = newVal
+                                        }
+                                    }
+                                ), onEditingChanged: { editing in
+                                    if editing { selectedIndex = idx }
+                                })
+                                .font(.system(size: 15, weight: isPlayingLine ? .semibold : .regular))
+                                .foregroundColor(.white)
+                            }
+                            .id(line.id)
+                            .listRowBackground(
+                                isPlayingLine
+                                    ? PulseTheme.accent.opacity(0.16)
+                                    : (isSelected ? Color.white.opacity(0.06) : Color.clear)
+                            )
                         }
-                        selectedIndex = min(selectedIndex, lines.count - 1)
+                        .onDelete { offsets in
+                            lines.remove(atOffsets: offsets)
+                            if lines.isEmpty {
+                                lines.append(LyricLine(timeMs: nil, text: ""))
+                            }
+                            selectedIndex = min(selectedIndex, lines.count - 1)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .onChange(of: playingIndex) { newIdx in
+                        guard playback.isPlaying, let idx = newIdx, lines.indices.contains(idx) else { return }
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            proxy.scrollTo(lines[idx].id, anchor: .center)
+                        }
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
 
                 // Bottom Action Bar: Вставить таймкод + Добавить строку
                 HStack(spacing: 12) {

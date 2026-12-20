@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -269,8 +270,27 @@ fun LrcEditorSheet(
                 }
             }
 
-            // Editable lines
+            // Editable lines with live playback sync preview (respects timing offset)
+            val effectiveMs = (currentMs + offsetMs).coerceAtLeast(0L)
+            val playingIndex = remember(lines.size, effectiveMs) {
+                var best = -1
+                for (i in lines.indices) {
+                    val t = lines[i].timeMs
+                    if (t != null && t <= effectiveMs) {
+                        best = i
+                    }
+                }
+                best
+            }
+            val listState = rememberLazyListState()
+            androidx.compose.runtime.LaunchedEffect(playingIndex, isPlaying) {
+                if (isPlaying && playingIndex in lines.indices) {
+                    listState.animateScrollToItem(playingIndex)
+                }
+            }
+
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -278,23 +298,40 @@ fun LrcEditorSheet(
             ) {
                 itemsIndexed(lines, key = { _, item -> item.id }) { idx, line ->
                     val isSelected = idx == selectedIndex
+                    val isPlayingLine = idx == playingIndex
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (isSelected) Color.White.copy(alpha = 0.06f) else Color.Transparent)
+                            .background(
+                                when {
+                                    isPlayingLine -> PulseTheme.Accent.copy(alpha = 0.16f)
+                                    isSelected -> Color.White.copy(alpha = 0.06f)
+                                    else -> Color.Transparent
+                                }
+                            )
                             .clickable { selectedIndex = idx }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = if (line.timeMs != null) line.formattedTimestamp else "[--:--.--]",
-                            style = PulseTheme.TechMonoStyle.copy(fontSize = 12.5.sp),
-                            color = if (isSelected) PulseTheme.Accent else PulseTheme.SecondaryText,
+                            style = PulseTheme.TechMonoStyle.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isPlayingLine) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            color = when {
+                                isPlayingLine -> Color.White
+                                isSelected -> PulseTheme.Accent
+                                else -> PulseTheme.SecondaryText
+                            },
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(
-                                    if (isSelected) PulseTheme.Accent.copy(alpha = 0.18f)
-                                    else Color.White.copy(alpha = 0.06f)
+                                    when {
+                                        isPlayingLine -> PulseTheme.Accent
+                                        isSelected -> PulseTheme.Accent.copy(alpha = 0.18f)
+                                        else -> Color.White.copy(alpha = 0.06f)
+                                    }
                                 )
                                 .clickable { selectedIndex = idx }
                                 .padding(horizontal = 7.dp, vertical = 5.dp)
