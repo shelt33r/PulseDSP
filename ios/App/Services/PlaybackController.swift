@@ -92,8 +92,7 @@ final class PlaybackController: ObservableObject {
     }
 
     var precisePositionSeconds: TimeInterval {
-        let raw = engine.currentPositionSeconds
-        return max(0.0, raw - outputLatencySeconds * Double(dspSettings.speed))
+        max(0.0, engine.currentPositionSeconds)
     }
 
     private func setupEngineCallbacks() {

@@ -1066,7 +1066,7 @@ private fun SyncedLyricsList(
                 0L
             }
             val decoderPositionMs = anchor.positionMs + elapsedSourceMs
-            val audibleMs = (decoderPositionMs - (cachedLatencyMs * varispeedRate).toLong() + offsetMs).coerceAtLeast(0L)
+            val audibleMs = (decoderPositionMs + offsetMs).coerceAtLeast(0L)
 
             val nextIndex = findActiveLyricIndexBinary(lines, audibleMs)
             if (nextIndex != activeLineIndex) {
