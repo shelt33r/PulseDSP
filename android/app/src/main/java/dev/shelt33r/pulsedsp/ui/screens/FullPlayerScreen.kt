@@ -1211,7 +1211,7 @@ private fun SyncedLyricsList(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.ArrowDownward,
+                    imageVector = Icons.Rounded.ArrowUpward,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)

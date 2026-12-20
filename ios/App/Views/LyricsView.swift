@@ -259,7 +259,7 @@ private struct SyncedLyricsScrollView: View {
                         }
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "scope")
+                            Image(systemName: "arrow.up")
                                 .font(.system(size: 13, weight: .bold))
                             Text(isEnglish ? "Current line" : "К текущей строке")
                                 .font(.system(size: 12.5, weight: .bold))
