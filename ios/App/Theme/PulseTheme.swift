@@ -251,7 +251,7 @@ struct ArtworkImageView: View {
 struct StaticBlurredBackdropView: View {
     @EnvironmentObject private var library: LibraryManager
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
-    @AppStorage(PulseSettingsKeys.playerBackdropDarkness) private var playerBackdropDarkness: Double = 0.75
+    @AppStorage(PulseSettingsKeys.playerBackdropDarkness) private var playerBackdropDarkness: Double = 1.0
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
 
     let track: Track?

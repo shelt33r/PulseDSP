@@ -9,7 +9,7 @@ struct SettingsSheetView: View {
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.playlistOledModeEnabled) private var playlistOledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
-    @AppStorage(PulseSettingsKeys.playerBackdropDarkness) private var playerBackdropDarkness: Double = 0.75
+    @AppStorage(PulseSettingsKeys.playerBackdropDarkness) private var playerBackdropDarkness: Double = 1.0
     @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsFontFamily) private var lyricsFontFamilyRaw: String = LyricsFontFamilyOption.default.rawValue
     @AppStorage(PulseSettingsKeys.lyricsFontSize) private var lyricsFontSize: Double = 25.0

@@ -157,7 +157,7 @@ class UiPreferencesManager(context: Context) {
     val playerBlurEnabled: StateFlow<Boolean> = _playerBlurEnabled.asStateFlow()
 
     private val _playerBackdropDarkness = MutableStateFlow(
-        prefs.getFloat(KEY_PLAYER_BACKDROP_DARKNESS, 0.75f).coerceIn(0f, 2.5f)
+        prefs.getFloat(KEY_PLAYER_BACKDROP_DARKNESS, 1.0f).coerceIn(0f, 2.5f)
     )
     val playerBackdropDarkness: StateFlow<Float> = _playerBackdropDarkness.asStateFlow()
 

@@ -171,7 +171,7 @@ fun FullPlayerScreen(
     keepScreenOnLyrics: Boolean = false,
     powerSavingMode: Boolean = false,
     playerBlurEnabled: Boolean = true,
-    backdropDarkness: Float = 0.75f,
+    backdropDarkness: Float = 1.0f,
     artworkCornerRadiusDp: Float = 16f,
     lyricsFontOption: LyricsFontOption = LyricsFontOption.DEFAULT,
     lyricsFontSizeSp: Float = 25f,

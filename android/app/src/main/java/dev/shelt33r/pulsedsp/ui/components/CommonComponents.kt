@@ -139,7 +139,7 @@ fun StaticBlurredBackdrop(
     library: LibraryManager,
     track: Track?,
     blurEnabled: Boolean = true,
-    backdropDarkness: Float = 0.75f,
+    backdropDarkness: Float = 1.0f,
     onAccentColor: (Color) -> Unit = {}
 ) {
     var backdrop by remember { mutableStateOf<BackdropResult?>(null) }

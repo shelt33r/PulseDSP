@@ -263,8 +263,8 @@ struct PulseStrings: Sendable {
     var settingsPowerSaving: String { isEnglish ? "Power Saving Mode" : "Режим энергосбережения" }
     var settingsPowerSavingSub: String {
         isEnglish
-            ? "Disables player blur and uses 250 ms background audio buffer"
-            : "Отключает размытие фона плеера и использует буфер 250 мс в фоне"
+            ? "Uses 250 ms background audio buffer"
+            : "Использует буфер 250 мс в фоне"
     }
     var keepScreenOnPlayer: String { isEnglish ? "Keep screen on in Player" : "Не выключать экран в плеере" }
     var keepScreenOnPlayerSub: String {

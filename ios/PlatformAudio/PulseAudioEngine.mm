@@ -191,7 +191,15 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 - (void)setupAudioSession {
     AVAudioSession *session = [AVAudioSession sharedInstance];
     NSError *err = nil;
-    [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:0 error:&err];
+    if (@available(iOS 11.0, *)) {
+        [session setCategory:AVAudioSessionCategoryPlayback
+                        mode:AVAudioSessionModeDefault
+          routeSharingPolicy:AVAudioSessionRouteSharingPolicyLongFormAudio
+                     options:0
+                       error:&err];
+    } else {
+        [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:0 error:&err];
+    }
     [session setPreferredIOBufferDuration:0.023 error:&err];
     [session setActive:YES error:&err];
 
