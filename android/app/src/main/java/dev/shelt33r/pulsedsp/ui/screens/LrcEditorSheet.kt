@@ -336,7 +336,13 @@ fun LrcEditorSheet(
                                         else -> Color.White.copy(alpha = 0.06f)
                                     }
                                 )
-                                .clickable { selectedIndex = idx }
+                                .clickable {
+                                    selectedIndex = idx
+                                    line.timeMs?.let { t ->
+                                        val seekMs = (t - offsetMs).coerceAtLeast(0L)
+                                        playback.seekToSeconds(seekMs / 1000.0)
+                                    }
+                                }
                                 .padding(horizontal = 7.dp, vertical = 5.dp)
                         )
 

@@ -160,6 +160,10 @@ struct LrcEditorView: View {
                             HStack(spacing: 8) {
                                 Button {
                                     selectedIndex = idx
+                                    if let t = line.timeMs {
+                                        let seekMs = max(0, t - offsetMs)
+                                        playback.seek(to: Double(seekMs) / 1000.0)
+                                    }
                                 } label: {
                                     Text(line.timeMs != nil ? line.formattedTimestamp : "[--:--.--]")
                                         .font(.system(size: 12.5, weight: .medium).monospacedDigit())
