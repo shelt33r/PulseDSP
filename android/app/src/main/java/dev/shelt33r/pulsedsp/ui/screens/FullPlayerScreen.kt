@@ -24,6 +24,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -335,7 +336,7 @@ fun FullPlayerScreen(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .background(Color.White.copy(alpha = 0.12f))
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
@@ -467,6 +468,7 @@ fun FullPlayerScreen(
                     when (targetMode) {
                         PlayerDisplayMode.ARTWORK -> ArtworkModeContent(
                             library = library,
+                            playback = playback,
                             track = track,
                             isPlaying = isPlaying,
                             cornerRadiusDp = artworkCornerRadiusDp,
@@ -487,7 +489,10 @@ fun FullPlayerScreen(
                             onToggleFavorite = { track?.let { library.toggleFavorite(it) } },
                             onOpenLrcEditor = { track?.let(onOpenLrcEditor) },
                             onImportLrc = onImportLrc,
-                            onOpenDSP = onOpenDSP
+                            onOpenDSP = onOpenDSP,
+                            onNextTrack = { playback.nextTrack() },
+                            onPreviousTrack = { playback.previousTrackForce() },
+                            onDismissPlayer = onDismiss
                         )
                         PlayerDisplayMode.LYRICS -> LyricsModeContent(
                             playback = playback,
@@ -540,6 +545,7 @@ fun FullPlayerScreen(
 @Composable
 private fun ArtworkModeContent(
     library: LibraryManager,
+    playback: PlaybackController,
     track: Track?,
     isPlaying: Boolean,
     cornerRadiusDp: Float,
@@ -549,7 +555,10 @@ private fun ArtworkModeContent(
     onToggleFavorite: () -> Unit,
     onOpenLrcEditor: () -> Unit,
     onImportLrc: () -> Unit,
-    onOpenDSP: () -> Unit
+    onOpenDSP: () -> Unit,
+    onNextTrack: () -> Unit,
+    onPreviousTrack: () -> Unit,
+    onDismissPlayer: () -> Unit
 ) {
     val s = LocalStrings.current
     var moreMenuExpanded by remember { mutableStateOf(false) }
@@ -565,29 +574,168 @@ private fun ArtworkModeContent(
                     onDragCancel = onSwipeDownEnd
                 )
             }
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.weight(0.22f))
 
-        ArtworkImage(
-            library = library,
-            track = track,
-            cornerRadius = cornerRadiusDp.dp,
-            thumbnail = false,
+        val scope = rememberCoroutineScope()
+        val queue by playback.queue.collectAsState()
+        val currentIndex by playback.currentIndex.collectAsState()
+        val repeatMode by playback.repeatMode.collectAsState()
+
+        val nextTrackItem = remember(queue, currentIndex, repeatMode) {
+            when {
+                queue.isEmpty() -> null
+                currentIndex + 1 < queue.size -> queue[currentIndex + 1]
+                repeatMode == RepeatMode.ALL -> queue.first()
+                else -> null
+            }
+        }
+        val prevTrackItem = remember(queue, currentIndex, repeatMode) {
+            when {
+                queue.isEmpty() -> null
+                currentIndex - 1 >= 0 -> queue[currentIndex - 1]
+                repeatMode == RepeatMode.ALL -> queue.last()
+                else -> null
+            }
+        }
+
+        val artworkOffsetX = remember { Animatable(0f) }
+        var isArtworkTransitioning by remember { mutableStateOf(false) }
+
+        BoxWithConstraints(
             modifier = Modifier
+                .padding(top = 24.dp)
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .shadow(if (isPlaying) 24.dp else 10.dp, RoundedCornerShape(cornerRadiusDp.dp))
-        )
+                .pointerInput(swipeEnabled, nextTrackItem?.id, prevTrackItem?.id) {
+                    if (!swipeEnabled) return@pointerInput
+                    val pageWidthPx = size.width.toFloat()
+                    val gapPx = 18.dp.toPx()
+                    val pageStridePx = pageWidthPx + gapPx
+                    val thresholdPx = 80.dp.toPx()
+                    var totalDragX = 0f
+                    var totalDragY = 0f
+                    var gestureLockedHorizontal = false
+                    var gestureDecided = false
+                    detectDragGestures(
+                        onDragStart = {
+                            totalDragX = 0f
+                            totalDragY = 0f
+                            gestureLockedHorizontal = false
+                            gestureDecided = false
+                        },
+                        onDrag = { change, dragAmount ->
+                            if (!isArtworkTransitioning) {
+                                totalDragX += dragAmount.x
+                                totalDragY += dragAmount.y
+                                if (!gestureDecided && (abs(totalDragX) > 10f || abs(totalDragY) > 10f)) {
+                                    gestureDecided = true
+                                    gestureLockedHorizontal = abs(totalDragX) > abs(totalDragY) * 1.3f
+                                }
+                                if (gestureLockedHorizontal) {
+                                    change.consume()
+                                    val clamped = totalDragX.let { dx ->
+                                        if (dx > 0f && nextTrackItem == null) dx * 0.25f
+                                        else if (dx < 0f && prevTrackItem == null) dx * 0.25f
+                                        else dx
+                                    }
+                                    scope.launch {
+                                        artworkOffsetX.snapTo(clamped)
+                                    }
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            if (!isArtworkTransitioning) {
+                                scope.launch {
+                                    artworkOffsetX.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium))
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            if (!isArtworkTransitioning && gestureLockedHorizontal) {
+                                val triggerRight = totalDragX >= thresholdPx && nextTrackItem != null
+                                val triggerLeft = totalDragX <= -thresholdPx && prevTrackItem != null
+                                if (triggerRight || triggerLeft) {
+                                    isArtworkTransitioning = true
+                                    val targetOffset = if (triggerRight) pageStridePx else -pageStridePx
+                                    scope.launch {
+                                        artworkOffsetX.animateTo(
+                                            targetOffset,
+                                            tween(160, easing = FastOutSlowInEasing)
+                                        )
+                                        if (triggerRight) onNextTrack() else onPreviousTrack()
+                                        artworkOffsetX.snapTo(0f)
+                                        isArtworkTransitioning = false
+                                    }
+                                } else {
+                                    scope.launch {
+                                        artworkOffsetX.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium))
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
+        ) {
+            val density = LocalDensity.current
+            val cardSizePx = with(density) { maxWidth.toPx() }
+            val gapPx = with(density) { 18.dp.toPx() }
+            val stridePx = cardSizePx + gapPx
+
+            // Left neighbor: next track (revealed when swiping right →)
+            if (nextTrackItem != null && artworkOffsetX.value > 0.5f) {
+                ArtworkImage(
+                    library = library,
+                    track = nextTrackItem,
+                    cornerRadius = cornerRadiusDp.dp,
+                    thumbnail = false,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = artworkOffsetX.value - stridePx
+                        }
+                )
+            }
+
+            // Right neighbor: previous track (revealed when swiping left ←)
+            if (prevTrackItem != null && artworkOffsetX.value < -0.5f) {
+                ArtworkImage(
+                    library = library,
+                    track = prevTrackItem,
+                    cornerRadius = cornerRadiusDp.dp,
+                    thumbnail = false,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = artworkOffsetX.value + stridePx
+                        }
+                )
+            }
+
+            // Center: active track artwork
+            ArtworkImage(
+                library = library,
+                track = track,
+                cornerRadius = cornerRadiusDp.dp,
+                thumbnail = false,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = artworkOffsetX.value
+                    }
+                    .shadow(if (isPlaying) 24.dp else 10.dp, RoundedCornerShape(cornerRadiusDp.dp))
+            )
+        }
 
         Spacer(modifier = Modifier.weight(0.50f))
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp)
                 .padding(bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -738,6 +886,7 @@ private fun LyricsModeContent(
                 trackId = currentTrack?.id ?: "",
                 lines = s.lines,
                 playback = playback,
+                lyricsManager = lyricsManager,
                 lyricsFontOption = lyricsFontOption,
                 lyricsFontSizeSp = lyricsFontSizeSp,
                 lyricsAlignment = lyricsAlignment,
@@ -848,6 +997,7 @@ private fun SyncedLyricsList(
     trackId: String,
     lines: List<LyricLine>,
     playback: PlaybackController,
+    lyricsManager: LyricsManager,
     lyricsFontOption: LyricsFontOption,
     lyricsFontSizeSp: Float,
     lyricsAlignment: LyricsAlignmentOption,
@@ -859,6 +1009,8 @@ private fun SyncedLyricsList(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val anchor by playback.playbackAnchor.collectAsState()
+    val offsetsMap by lyricsManager.lyricsOffsets.collectAsState()
+    val offsetMs = if (trackId.isEmpty()) 0 else (offsetsMap[trackId] ?: 0)
 
     val nestedConn = remember(listState, lyricsDismissThresholdPx) {
         createLyricsNestedScrollConnection(
@@ -902,7 +1054,7 @@ private fun SyncedLyricsList(
         }
     }
 
-    LaunchedEffect(isLifecycleActive, anchor, lines) {
+    LaunchedEffect(isLifecycleActive, anchor, lines, offsetMs) {
         if (!isLifecycleActive) return@LaunchedEffect
 
         var cachedLatencyMs = anchor.outputLatencyMs
@@ -914,7 +1066,7 @@ private fun SyncedLyricsList(
                 0L
             }
             val decoderPositionMs = anchor.positionMs + elapsedSourceMs
-            val audibleMs = (decoderPositionMs - (cachedLatencyMs * varispeedRate).toLong()).coerceAtLeast(0L)
+            val audibleMs = (decoderPositionMs - (cachedLatencyMs * varispeedRate).toLong() + offsetMs).coerceAtLeast(0L)
 
             val nextIndex = findActiveLyricIndexBinary(lines, audibleMs)
             if (nextIndex != activeLineIndex) {
@@ -1013,7 +1165,8 @@ private fun SyncedLyricsList(
                     onClick = {
                         line.timeMs?.let { tappedMs ->
                             userScrollPauseUntilMs = 0L
-                            playback.seekToSeconds(tappedMs / 1000.0)
+                            val seekMs = (tappedMs - offsetMs).coerceAtLeast(0L)
+                            playback.seekToSeconds(seekMs / 1000.0)
                         }
                     }
                 )
@@ -1294,7 +1447,7 @@ private fun PlayerControlsBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 20.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

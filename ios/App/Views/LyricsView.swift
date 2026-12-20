@@ -50,6 +50,7 @@ struct LyricsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .synced(let lines):
                 SyncedLyricsScrollView(
+                    trackId: lyricsManager.currentTrackID,
                     lines: lines,
                     fontDesign: fontFamily.fontDesign,
                     fontSize: clampedFontSize,
@@ -118,7 +119,9 @@ struct LyricsView: View {
 private struct SyncedLyricsScrollView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var lyricsManager: LyricsManager
 
+    let trackId: String?
     let lines: [LyricLine]
     let fontDesign: Font.Design
     let fontSize: CGFloat
@@ -128,101 +131,109 @@ private struct SyncedLyricsScrollView: View {
     @State private var userScrollPauseUntil: Date = .distantPast
     @State private var nextLineTimer: Timer? = nil
 
+    private var currentOffsetMs: Int {
+        lyricsManager.offsetMs(for: trackId)
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: alignmentOption.horizontalAlignment, spacing: 22) {
-                    Spacer(minLength: 60)
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(alignment: alignmentOption.horizontalAlignment, spacing: 22) {
+                        Spacer(minLength: 60)
 
-                    ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                        let isActive = (index == activeLineIndex)
-                        let distance = activeLineIndex.map { abs(index - $0) } ?? 2
-                        let targetOpacity: Double = isActive ? 1.0 : (distance == 1 ? 0.45 : 0.24)
-                        let targetScale: CGFloat = isActive ? 1.0 : 0.90
+                        ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+                            let isActive = (index == activeLineIndex)
+                            let distance = activeLineIndex.map { abs(index - $0) } ?? 2
+                            let targetOpacity: Double = isActive ? 1.0 : (distance == 1 ? 0.45 : 0.24)
+                            let targetScale: CGFloat = isActive ? 1.0 : 0.90
 
-                        Text(line.text.isEmpty ? "•••" : line.text)
-                            .font(.system(size: fontSize, weight: .bold, design: fontDesign))
-                            .foregroundColor(.white.opacity(targetOpacity))
-                            .multilineTextAlignment(alignmentOption.textAlignment)
-                            .lineSpacing(4)
-                            .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
-                            .scaleEffect(targetScale, anchor: alignmentOption.scaleAnchor)
-                            .padding(.horizontal, 24)
-                            .id(line.id)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                if let sec = line.timeSeconds {
-                                    userScrollPauseUntil = .distantPast
-                                    playback.seek(to: sec)
-                                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                                        activeLineIndex = index
+                            Text(line.text.isEmpty ? "•••" : line.text)
+                                .font(.system(size: fontSize, weight: .bold, design: fontDesign))
+                                .foregroundColor(.white.opacity(targetOpacity))
+                                .multilineTextAlignment(alignmentOption.textAlignment)
+                                .lineSpacing(4)
+                                .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
+                                .scaleEffect(targetScale, anchor: alignmentOption.scaleAnchor)
+                                .padding(.horizontal, 24)
+                                .id(line.id)
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    if let timeMs = line.timeMs {
+                                        let seekMs = max(0, timeMs - currentOffsetMs)
+                                        userScrollPauseUntil = .distantPast
+                                        playback.seek(to: Double(seekMs) / 1000.0)
+                                        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                                            activeLineIndex = index
+                                        }
+                                        rescheduleOneShotTimer(animated: true)
                                     }
-                                    rescheduleOneShotTimer(animated: true)
                                 }
-                            }
-                    }
+                        }
 
-                    Spacer(minLength: 140)
-                }
-            }
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.0),
-                        .init(color: .black, location: 0.10),
-                        .init(color: .black, location: 0.88),
-                        .init(color: .clear, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 6)
-                    .onChanged { _ in
-                        userScrollPauseUntil = Date().addingTimeInterval(2.5)
+                        Spacer(minLength: 140)
                     }
-            )
-            .onAppear {
-                rescheduleOneShotTimer(animated: false)
-            }
-            .onDisappear {
-                invalidateTimer()
-            }
-            .onChange(of: scenePhase) { newPhase in
-                if newPhase == .active {
+                }
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .black, location: 0.10),
+                            .init(color: .black, location: 0.88),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { _ in
+                            userScrollPauseUntil = Date().addingTimeInterval(2.5)
+                        }
+                )
+                .onAppear {
                     rescheduleOneShotTimer(animated: false)
-                } else {
+                }
+                .onDisappear {
                     invalidateTimer()
                 }
-            }
-            .onChange(of: playback.isPlaying) { playing in
-                if playing {
+                .onChange(of: scenePhase) { newPhase in
+                    if newPhase == .active {
+                        rescheduleOneShotTimer(animated: false)
+                    } else {
+                        invalidateTimer()
+                    }
+                }
+                .onChange(of: playback.isPlaying) { playing in
+                    if playing {
+                        rescheduleOneShotTimer(animated: true)
+                    } else {
+                        invalidateTimer()
+                        syncActiveLine(animated: false)
+                    }
+                }
+                .onChange(of: playback.seekRevision) { _ in
                     rescheduleOneShotTimer(animated: true)
-                } else {
-                    invalidateTimer()
-                    syncActiveLine(animated: false)
+                }
+                .onChange(of: playback.dspSettings.speed) { _ in
+                    rescheduleOneShotTimer(animated: false)
+                }
+                .onChange(of: currentOffsetMs) { _ in
+                    rescheduleOneShotTimer(animated: true)
+                }
+                .onChange(of: lines) { _ in
+                    activeLineIndex = nil
+                    rescheduleOneShotTimer(animated: false)
+                }
+                .onChange(of: activeLineIndex) { newIdx in
+                    guard Date() >= userScrollPauseUntil,
+                          let idx = newIdx,
+                          lines.indices.contains(idx) else { return }
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                        proxy.scrollTo(lines[idx].id, anchor: UnitPoint(x: 0.5, y: 0.38))
+                    }
                 }
             }
-            .onChange(of: playback.seekRevision) { _ in
-                rescheduleOneShotTimer(animated: true)
-            }
-            .onChange(of: playback.dspSettings.speed) { _ in
-                rescheduleOneShotTimer(animated: false)
-            }
-            .onChange(of: lines) { _ in
-                activeLineIndex = nil
-                rescheduleOneShotTimer(animated: false)
-            }
-            .onChange(of: activeLineIndex) { newIdx in
-                guard Date() >= userScrollPauseUntil,
-                      let idx = newIdx,
-                      lines.indices.contains(idx) else { return }
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                    proxy.scrollTo(lines[idx].id, anchor: UnitPoint(x: 0.5, y: 0.38))
-                }
-            }
-        }
     }
 
     @MainActor
@@ -267,7 +278,8 @@ private struct SyncedLyricsScrollView: View {
     @MainActor
     @discardableResult
     private func syncActiveLine(animated: Bool) -> Int {
-        let currentMs = max(0, Int((playback.precisePositionSeconds * 1000.0).rounded()))
+        let baseMs = Int((playback.precisePositionSeconds * 1000.0).rounded())
+        let currentMs = max(0, baseMs + currentOffsetMs)
         let next = Self.findActiveLyricIndex(lines: lines, currentMs: currentMs)
         if next != activeLineIndex {
             if animated {

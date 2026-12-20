@@ -64,7 +64,7 @@ class PulseMedia3Player(
                 C.TIME_UNSET
             }
 
-            MediaItemData.Builder(track.id)
+            MediaItemData.Builder("${track.id}#$index")
                 .setMediaItem(
                     MediaItem.Builder()
                         .setMediaId(track.id)

@@ -1499,7 +1499,10 @@ class LibraryManager(private val context: Context) {
             while ((maxDim / (sampleSize * 2)) >= 128) {
                 sampleSize *= 2
             }
-            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
             val decoded = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return@withContext null
             val bmp = if (maxOf(decoded.width, decoded.height) > 128) {
                 val scale = 128f / maxOf(decoded.width, decoded.height).toFloat()
@@ -1573,6 +1576,18 @@ class LibraryManager(private val context: Context) {
         return pool.shuffled().take(maxTracks)
     }
 
+    fun forgottenTracks(
+        list: List<Track> = _tracks.value,
+        excludeIds: Set<String> = emptySet(),
+        maxTracks: Int = 15
+    ): List<Track> {
+        if (list.isEmpty()) return emptyList()
+        val filtered = list.filter { it.id !in excludeIds }
+        val base = if (filtered.size >= minOf(6, list.size)) filtered else list
+        val sorted = base.sortedWith(compareBy<Track> { it.playCount }.thenBy { it.dateAddedMs })
+        return sorted.take(25).shuffled().take(maxTracks)
+    }
+
     fun topArtistsList(list: List<Track> = _tracks.value, maxCount: Int = 12): List<ArtistMix> {
         if (list.isEmpty()) return emptyList()
         val byArtist = list
@@ -1602,11 +1617,22 @@ class LibraryManager(private val context: Context) {
     }
 
     fun topArtistMix(list: List<Track> = _tracks.value): ArtistMix? {
-        val top = topArtistsList(list, maxCount = 1).firstOrNull() ?: return null
-        val cappedTracks = top.tracks
-            .sortedByDescending { it.playCount }
-            .take(15)
-        return top.copy(tracks = cappedTracks)
+        val grouped = list
+            .filter { it.artist != UNKNOWN_ARTIST && it.artist.isNotBlank() }
+            .groupBy { it.artist }
+        if (grouped.isEmpty()) return null
+
+        val eligible = grouped.filterValues { it.size >= 5 }
+        val pool = if (eligible.isNotEmpty()) eligible else grouped
+        val (artist, artistTracks) = pool.entries.random()
+        val totalPlays = artistTracks.sumOf { it.playCount }
+        val avatar = artistTracks.maxByOrNull { (it.playCount * 2) + if (it.artworkFileName != null) 1 else 0 }
+        return ArtistMix(
+            artist = artist,
+            tracks = artistTracks.shuffled().take(15),
+            totalPlays = totalPlays,
+            avatarTrack = avatar
+        )
     }
 
     companion object {

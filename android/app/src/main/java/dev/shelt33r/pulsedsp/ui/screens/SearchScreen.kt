@@ -185,7 +185,9 @@ fun SearchScreen(
                     onTap = { playback.playTrack(track, filtered) },
                     onToggleFavorite = { library.toggleFavorite(track) },
                     onEditLyrics = { onOpenLrcEditor(track) },
-                    onOpenDSP = onOpenDSP
+                    onOpenDSP = onOpenDSP,
+                    onPlayNext = { playback.playNext(track) },
+                    onAddToQueue = { playback.addToQueue(track) }
                 )
                 HorizontalDivider(
                     color = PulseTheme.DividerColor,

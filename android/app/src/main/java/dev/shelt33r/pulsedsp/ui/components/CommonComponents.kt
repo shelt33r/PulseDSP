@@ -120,7 +120,7 @@ fun ArtworkImage(
                 bitmap = imageBitmap,
                 contentDescription = track?.title,
                 contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
+                filterQuality = if (thumbnail) FilterQuality.Low else FilterQuality.Medium,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -171,7 +171,7 @@ fun StaticBlurredBackdrop(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            val darkness = backdropDarkness.coerceIn(0f, 1.5f)
+            val darkness = backdropDarkness.coerceIn(0f, 2.5f)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -198,7 +198,9 @@ fun TrackRow(
     onTap: () -> Unit,
     onToggleFavorite: () -> Unit,
     onEditLyrics: () -> Unit,
-    onOpenDSP: () -> Unit
+    onOpenDSP: () -> Unit,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val s = LocalStrings.current
@@ -268,11 +270,12 @@ fun TrackRow(
                 )
             }
 
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                containerColor = PulseTheme.ElevatedSurface
-            ) {
+            if (menuExpanded) {
+                DropdownMenu(
+                    expanded = true,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = PulseTheme.ElevatedSurface
+                ) {
                 DropdownMenuItem(
                     text = { Text(s.play, color = Color.White, fontWeight = FontWeight.Medium) },
                     leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = Color.White) },
@@ -281,6 +284,26 @@ fun TrackRow(
                         onTap()
                     }
                 )
+                if (onPlayNext != null) {
+                    DropdownMenuItem(
+                        text = { Text(s.playNext, color = Color.White, fontWeight = FontWeight.Medium) },
+                        leadingIcon = { Icon(Icons.Rounded.Add, null, tint = Color.White) },
+                        onClick = {
+                            menuExpanded = false
+                            onPlayNext()
+                        }
+                    )
+                }
+                if (onAddToQueue != null) {
+                    DropdownMenuItem(
+                        text = { Text(s.addToQueue, color = Color.White, fontWeight = FontWeight.Medium) },
+                        leadingIcon = { Icon(Icons.Rounded.Add, null, tint = Color.White) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToQueue()
+                        }
+                    )
+                }
                 DropdownMenuItem(
                     text = {
                         Text(
@@ -312,11 +335,12 @@ fun TrackRow(
                 DropdownMenuItem(
                     text = { Text(s.dspSettings, color = Color.White, fontWeight = FontWeight.Medium) },
                     leadingIcon = { Icon(Icons.Rounded.Tune, null, tint = Color.White) },
-                    onClick = {
-                        menuExpanded = false
-                        onOpenDSP()
-                    }
-                )
+                        onClick = {
+                            menuExpanded = false
+                            onOpenDSP()
+                        }
+                    )
+                }
             }
         }
     }

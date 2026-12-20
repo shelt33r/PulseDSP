@@ -7,6 +7,7 @@ struct SettingsSheetView: View {
     @EnvironmentObject private var lyricsManager: LyricsManager
 
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.playlistOledModeEnabled) private var playlistOledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
     @AppStorage(PulseSettingsKeys.playerBackdropDarkness) private var playerBackdropDarkness: Double = 0.75
     @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
@@ -28,6 +29,8 @@ struct SettingsSheetView: View {
     @State private var onlineLyricsExpanded: Bool = false
     @State private var engineExpanded: Bool = false
     @State private var aboutExpanded: Bool = false
+    @State private var backupExpanded: Bool = false
+    @State private var backupBannerMessage: String? = nil
 
     var onOpenFolderPicker: (() -> Void)? = nil
     var onOpenImportFiles: (() -> Void)? = nil
@@ -92,6 +95,15 @@ struct SettingsSheetView: View {
 
                                 Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
 
+                                // Optional OLED Mode for Playlists / Folders
+                                SettingsToggleRow(
+                                    title: strings.settingsPlaylistOledMode,
+                                    subtitle: strings.settingsPlaylistOledModeSub,
+                                    isOn: $playlistOledModeEnabled
+                                )
+
+                                Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
+
                                 // Independent Player Blur
                                 SettingsToggleRow(
                                     title: strings.settingsPlayerBlur,
@@ -112,7 +124,7 @@ struct SettingsSheetView: View {
                                                 .font(.system(size: 13, weight: .semibold).monospacedDigit())
                                                 .foregroundColor(.white.opacity(0.65))
                                         }
-                                        Slider(value: $playerBackdropDarkness, in: 0.0...1.5, step: 0.05)
+                                        Slider(value: $playerBackdropDarkness, in: 0.0...2.5, step: 0.05)
                                             .tint(PulseTheme.accent)
                                     }
                                     .padding(.horizontal, 16)
@@ -451,7 +463,56 @@ struct SettingsSheetView: View {
                             }
                         }
 
-                        // 5. О приложении
+                        // 5. Резервная копия (JSON Export / Import)
+                        ExpandableSettingsSection(
+                            icon: "square.and.arrow.up.on.square",
+                            title: strings.settingsBackupSection,
+                            summary: "JSON",
+                            oledModeEnabled: oledModeEnabled,
+                            isExpanded: $backupExpanded
+                        ) {
+                            VStack(spacing: 0) {
+                                Button {
+                                    exportSettingsBackup()
+                                } label: {
+                                    HStack {
+                                        Text(strings.settingsExportJson)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundColor(.white)
+                                        Spacer()
+                                        Image(systemName: "square.and.arrow.up")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundColor(PulseTheme.accent)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 13)
+                                    .contentShape(Rectangle())
+                                }
+
+                                Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
+
+                                Button {
+                                    DocumentPickerPresenter.shared.presentJsonFilePicker { url in
+                                        importSettingsBackup(from: url)
+                                    }
+                                } label: {
+                                    HStack {
+                                        Text(strings.settingsImportJson)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundColor(.white)
+                                        Spacer()
+                                        Image(systemName: "square.and.arrow.down")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundColor(PulseTheme.accent)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 13)
+                                    .contentShape(Rectangle())
+                                }
+                            }
+                        }
+
+                        // 6. О приложении
                         ExpandableSettingsSection(
                             icon: "info.circle.fill",
                             title: strings.settingsAbout,
@@ -469,6 +530,121 @@ struct SettingsSheetView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 14)
                     .padding(.bottom, 28)
+                }
+            }
+
+            if let msg = backupBannerMessage {
+                VStack {
+                    Text(msg)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(PulseTheme.accent)
+                        .clipShape(Capsule())
+                        .padding(.top, 18)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+    }
+
+    private struct PulseDSPBackup: Codable {
+        struct AppBackupSettings: Codable {
+            let oledModeEnabled: Bool
+            let playlistOledModeEnabled: Bool
+            let playerBlurEnabled: Bool
+            let playerBackdropDarkness: Double
+            let powerSavingModeEnabled: Bool
+            let language: String
+            let importExternalLrcEnabled: Bool
+            let keepScreenOnPlayer: Bool
+            let keepScreenOnLyrics: Bool
+            let lyricsOnlineLrclibEnabled: Bool
+            let lyricsOnlineNeteaseEnabled: Bool
+        }
+
+        let version: Int
+        let exportedAt: String
+        let dspSettings: DSPSettings
+        let appSettings: AppBackupSettings
+        let lyricsOffsets: [String: Int]
+    }
+
+    private func exportSettingsBackup() {
+        let formatter = ISO8601DateFormatter()
+        let backup = PulseDSPBackup(
+            version: 1,
+            exportedAt: formatter.string(from: Date()),
+            dspSettings: playback.dspSettings,
+            appSettings: PulseDSPBackup.AppBackupSettings(
+                oledModeEnabled: oledModeEnabled,
+                playlistOledModeEnabled: playlistOledModeEnabled,
+                playerBlurEnabled: playerBlurEnabled,
+                playerBackdropDarkness: playerBackdropDarkness,
+                powerSavingModeEnabled: powerSavingModeEnabled,
+                language: languageCode,
+                importExternalLrcEnabled: UserDefaults.standard.bool(forKey: PulseSettingsKeys.importExternalLrcEnabled),
+                keepScreenOnPlayer: keepScreenOnPlayer,
+                keepScreenOnLyrics: keepScreenOnLyrics,
+                lyricsOnlineLrclibEnabled: lyricsOnlineLrclibEnabled,
+                lyricsOnlineNeteaseEnabled: lyricsOnlineNeteaseEnabled
+            ),
+            lyricsOffsets: lyricsManager.lyricsOffsets
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(backup) else { return }
+
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("PulseDSP_Settings.json")
+        do {
+            try data.write(to: tempURL, options: .atomic)
+            DocumentPickerPresenter.shared.presentShareSheet(for: tempURL)
+        } catch {
+            showBackupBanner(strings.settingsImportFailed)
+        }
+    }
+
+    private func importSettingsBackup(from url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        guard let data = try? Data(contentsOf: url),
+              let backup = try? JSONDecoder().decode(PulseDSPBackup.self, from: data) else {
+            showBackupBanner(strings.settingsImportFailed)
+            return
+        }
+
+        playback.dspSettings = backup.dspSettings
+        oledModeEnabled = backup.appSettings.oledModeEnabled
+        playlistOledModeEnabled = backup.appSettings.playlistOledModeEnabled
+        playerBlurEnabled = backup.appSettings.playerBlurEnabled
+        playerBackdropDarkness = backup.appSettings.playerBackdropDarkness
+        powerSavingModeEnabled = backup.appSettings.powerSavingModeEnabled
+        languageCode = backup.appSettings.language
+        UserDefaults.standard.set(backup.appSettings.importExternalLrcEnabled, forKey: PulseSettingsKeys.importExternalLrcEnabled)
+        keepScreenOnPlayer = backup.appSettings.keepScreenOnPlayer
+        keepScreenOnLyrics = backup.appSettings.keepScreenOnLyrics
+        lyricsOnlineLrclibEnabled = backup.appSettings.lyricsOnlineLrclibEnabled
+        lyricsOnlineNeteaseEnabled = backup.appSettings.lyricsOnlineNeteaseEnabled
+        lyricsManager.replaceAllOffsets(backup.lyricsOffsets)
+        showBackupBanner(strings.settingsImportSuccess)
+    }
+
+    private func showBackupBanner(_ message: String) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            backupBannerMessage = message
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if backupBannerMessage == message {
+                    backupBannerMessage = nil
                 }
             }
         }

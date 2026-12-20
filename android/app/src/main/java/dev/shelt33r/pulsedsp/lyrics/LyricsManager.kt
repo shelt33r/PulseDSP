@@ -37,6 +37,61 @@ class LyricsManager(
     private val _state = MutableStateFlow<LyricsState>(LyricsState.Idle)
     val state: StateFlow<LyricsState> = _state.asStateFlow()
 
+    private val offsetsFile = File(context.filesDir, "lyrics_offsets.json")
+    private val _lyricsOffsets = MutableStateFlow<Map<String, Int>>(loadOffsetsFromDisk())
+    val lyricsOffsets: StateFlow<Map<String, Int>> = _lyricsOffsets.asStateFlow()
+
+    fun offsetMs(trackId: String?): Int =
+        if (trackId == null) 0 else (_lyricsOffsets.value[trackId] ?: 0)
+
+    fun adjustOffset(trackId: String, deltaMs: Int) {
+        val current = _lyricsOffsets.value[trackId] ?: 0
+        val next = (current + deltaMs).coerceIn(-30_000, 30_000)
+        val updated = _lyricsOffsets.value.toMutableMap()
+        if (next == 0) updated.remove(trackId) else updated[trackId] = next
+        _lyricsOffsets.value = updated
+        saveOffsetsToDisk(updated)
+    }
+
+    fun resetOffset(trackId: String) {
+        if (!_lyricsOffsets.value.containsKey(trackId)) return
+        val updated = _lyricsOffsets.value.toMutableMap().apply { remove(trackId) }
+        _lyricsOffsets.value = updated
+        saveOffsetsToDisk(updated)
+    }
+
+    fun replaceAllOffsets(map: Map<String, Int>) {
+        val cleaned = map.filterValues { it != 0 }
+        _lyricsOffsets.value = cleaned
+        saveOffsetsToDisk(cleaned)
+    }
+
+    private fun loadOffsetsFromDisk(): Map<String, Int> {
+        return try {
+            if (!offsetsFile.exists()) return emptyMap()
+            val obj = JSONObject(offsetsFile.readText(Charsets.UTF_8))
+            val result = mutableMapOf<String, Int>()
+            obj.keys().forEach { key ->
+                val v = obj.optInt(key, 0)
+                if (v != 0) result[key] = v
+            }
+            result
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+    }
+
+    private fun saveOffsetsToDisk(map: Map<String, Int>) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val obj = JSONObject()
+                map.forEach { (k, v) -> if (v != 0) obj.put(k, v) }
+                offsetsFile.writeText(obj.toString(), Charsets.UTF_8)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private var currentTrackId: String? = null
     private var activeJob: Job? = null
     @Volatile

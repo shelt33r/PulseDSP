@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -69,7 +70,8 @@ fun TrackCollectionScreen(
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
-    onOpenDSP: () -> Unit
+    onOpenDSP: () -> Unit,
+    oledMode: Boolean = false
 ) {
     val s = LocalStrings.current
     val lang = LocalAppLanguage.current
@@ -84,90 +86,113 @@ fun TrackCollectionScreen(
     val summary = s.collectionSummary(tracks.size, hours, mins)
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
+    val bgColor = if (oledMode) Color.Black else PulseTheme.Background
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PulseTheme.Background)
+            .background(bgColor)
     ) {
-        StaticBlurredBackdrop(library = library, track = tracks.firstOrNull())
-
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = statusBarTop + 60.dp,
                 bottom = bottomContentPadding
             )
         ) {
             item(key = "collection_hero", contentType = "hero") {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ArtworkImage(
-                        library = library,
-                        track = tracks.firstOrNull(),
-                        cornerRadius = 14.dp,
-                        thumbnail = false,
-                        modifier = Modifier
-                            .size(190.dp)
-                            .shadow(18.dp, RoundedCornerShape(14.dp))
-                    )
-                    Text(
-                        text = title,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = summary,
-                        style = PulseTheme.TechMonoStyle.copy(fontSize = 13.sp),
-                        color = PulseTheme.SecondaryText
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (!oledMode) {
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(PulseTheme.CardSurface.copy(alpha = 0.9f))
-                                .clickable {
-                                    tracks.firstOrNull()?.let { playback.playTrack(it, tracks, startShuffled = false) }
-                                }
-                                .padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                                .matchParentSize()
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(s.play, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PulseTheme.Accent)
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(PulseTheme.CardSurface.copy(alpha = 0.9f))
-                                .clickable {
-                                    tracks.randomOrNull()?.let { playback.playTrack(it, tracks, startShuffled = true) }
-                                }
-                                .padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Shuffle, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(s.shuffle, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PulseTheme.Accent)
+                            StaticBlurredBackdrop(library = library, track = tracks.firstOrNull())
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colorStops = arrayOf(
+                                                0.0f to Color.Transparent,
+                                                0.62f to Color.Transparent,
+                                                0.88f to bgColor.copy(alpha = 0.85f),
+                                                1.0f to bgColor
+                                            )
+                                        )
+                                    )
+                            )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = statusBarTop + 60.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ArtworkImage(
+                            library = library,
+                            track = tracks.firstOrNull(),
+                            cornerRadius = 14.dp,
+                            thumbnail = false,
+                            modifier = Modifier
+                                .size(190.dp)
+                                .shadow(18.dp, RoundedCornerShape(14.dp))
+                        )
+                        Text(
+                            text = title,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = summary,
+                            style = PulseTheme.TechMonoStyle.copy(fontSize = 13.sp),
+                            color = PulseTheme.SecondaryText
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .background(PulseTheme.CardSurface.copy(alpha = 0.9f))
+                                    .clickable {
+                                        tracks.firstOrNull()?.let { playback.playTrack(it, tracks, startShuffled = false) }
+                                    }
+                                    .padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(s.play, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PulseTheme.Accent)
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .background(PulseTheme.CardSurface.copy(alpha = 0.9f))
+                                    .clickable {
+                                        tracks.randomOrNull()?.let { playback.playTrack(it, tracks, startShuffled = true) }
+                                    }
+                                    .padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, null, tint = PulseTheme.Accent, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(s.shuffle, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PulseTheme.Accent)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                 }
             }
 
@@ -176,20 +201,24 @@ fun TrackCollectionScreen(
                 key = { it.id },
                 contentType = { "track" }
             ) { track ->
-                TrackRow(
-                    library = library,
-                    track = track,
-                    isActive = currentTrack?.id == track.id,
-                    isPlaying = isPlaying,
-                    onTap = { playback.playTrack(track, tracks) },
-                    onToggleFavorite = { library.toggleFavorite(track) },
-                    onEditLyrics = { onOpenLrcEditor(track) },
-                    onOpenDSP = onOpenDSP
-                )
-                HorizontalDivider(
-                    color = PulseTheme.DividerColor,
-                    modifier = Modifier.padding(start = 62.dp)
-                )
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    TrackRow(
+                        library = library,
+                        track = track,
+                        isActive = currentTrack?.id == track.id,
+                        isPlaying = isPlaying,
+                        onTap = { playback.playTrack(track, tracks) },
+                        onToggleFavorite = { library.toggleFavorite(track) },
+                        onEditLyrics = { onOpenLrcEditor(track) },
+                        onOpenDSP = onOpenDSP,
+                        onPlayNext = { playback.playNext(track) },
+                        onAddToQueue = { playback.addToQueue(track) }
+                    )
+                    HorizontalDivider(
+                        color = PulseTheme.DividerColor,
+                        modifier = Modifier.padding(start = 62.dp)
+                    )
+                }
             }
         }
 

@@ -95,16 +95,36 @@ fun DSPSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
         ) {
-            Text(
-                text = s.dspAndEffects,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                textAlign = TextAlign.Center,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = s.dspAndEffects,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (dsp.globalBypass) Color.White else PulseTheme.Accent)
+                        .clickable {
+                            playback.updateDspSettings { it.copy(globalBypass = !it.globalBypass) }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (dsp.globalBypass) "BYPASS" else "DSP ON",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (dsp.globalBypass) Color.Black else Color.White
+                    )
+                }
+            }
             HorizontalDivider(color = PulseTheme.DividerColor)
 
             Column(

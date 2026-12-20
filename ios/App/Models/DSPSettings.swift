@@ -58,7 +58,7 @@ struct DSPSettings: Codable, Equatable, Sendable {
     var compressorRatio: Float = 2.0
     var compressorAttackMs: Float = 50.0
     var compressorReleaseMs: Float = 80.0
-    var compressorMakeupDb: Float = 4.0
+    var compressorMakeupDb: Float = 4.5
     var compressorSidechainHpfHz: Float = 160.0
     var compressorMix: Float = 0.50
     var compressorOutputDb: Float = 0.0
@@ -66,6 +66,7 @@ struct DSPSettings: Codable, Equatable, Sendable {
     var eqBypass: Bool = false
     var eqBands: [Float] = Array(repeating: 0.0, count: 10)
     var limiterEnabled: Bool = false
+    var globalBypass: Bool = false
 
     static let eqFrequencies: [String] = [
         "32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"
@@ -88,7 +89,7 @@ struct DSPSettings: Codable, Equatable, Sendable {
         compressorRatio = try c.decodeIfPresent(Float.self, forKey: .compressorRatio) ?? defaults.ratio
         compressorAttackMs = try c.decodeIfPresent(Float.self, forKey: .compressorAttackMs) ?? defaults.attackMs
         compressorReleaseMs = try c.decodeIfPresent(Float.self, forKey: .compressorReleaseMs) ?? defaults.releaseMs
-        compressorMakeupDb = try c.decodeIfPresent(Float.self, forKey: .compressorMakeupDb) ?? 4.0
+        compressorMakeupDb = try c.decodeIfPresent(Float.self, forKey: .compressorMakeupDb) ?? 4.5
         compressorSidechainHpfHz = try c.decodeIfPresent(Float.self, forKey: .compressorSidechainHpfHz) ?? 160.0
         compressorMix = try c.decodeIfPresent(Float.self, forKey: .compressorMix) ?? defaults.mix
         compressorOutputDb = try c.decodeIfPresent(Float.self, forKey: .compressorOutputDb) ?? 0.0
@@ -97,6 +98,7 @@ struct DSPSettings: Codable, Equatable, Sendable {
         let decodedBands = try c.decodeIfPresent([Float].self, forKey: .eqBands) ?? Array(repeating: 0.0, count: 10)
         eqBands = decodedBands.count == 10 ? decodedBands : Array(repeating: 0.0, count: 10)
         limiterEnabled = try c.decodeIfPresent(Bool.self, forKey: .limiterEnabled) ?? false
+        globalBypass = try c.decodeIfPresent(Bool.self, forKey: .globalBypass) ?? false
     }
 
     private static let defaultsKey = "PulseDSP.DSPSettings.v1"

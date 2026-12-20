@@ -7,7 +7,6 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.util.LruCache
 import androidx.compose.ui.graphics.Color
-import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -29,23 +28,65 @@ object ArtworkBackdropCache {
 
         return withContext(Dispatchers.Default) {
             cache.get(key)?.let { return@withContext it }
-            val accent = extractAccentColor(source)
             val blurred = renderBlurredBackdrop(source)
+            val accent = extractAccentColor(blurred)
             val result = BackdropResult(blurred, accent)
             cache.put(key, result)
             result
         }
     }
 
-    private fun extractAccentColor(source: Bitmap): Color {
+    private fun extractAccentColor(blurred: Bitmap): Color {
         return try {
-            val palette = Palette.from(source).generate()
-            val rgb = palette.getVibrantColor(
-                palette.getLightVibrantColor(
-                    palette.getMutedColor(0xFFE91E5A.toInt())
-                )
-            )
-            Color(rgb)
+            val w = blurred.width
+            val h = blurred.height
+            if (w <= 0 || h <= 0) return PulseTheme.Accent
+
+            val pix = IntArray(w * h)
+            blurred.getPixels(pix, 0, w, 0, 0, w, h)
+
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            val maxDist = kotlin.math.sqrt(cx * cx + cy * cy).coerceAtLeast(1f)
+
+            var rSum = 0.0
+            var gSum = 0.0
+            var bSum = 0.0
+            var wSum = 0.0
+
+            val step = 4
+            var y = 0
+            while (y < h) {
+                var x = 0
+                while (x < w) {
+                    val p = pix[y * w + x]
+                    val dx = x - cx
+                    val dy = y - cy
+                    val distRatio = kotlin.math.sqrt(dx * dx + dy * dy) / maxDist
+                    // Center-weighted sampling avoids dark corners skewing the hue.
+                    val weight = (1.0 - 0.55 * distRatio).coerceAtLeast(0.25)
+                    rSum += ((p shr 16) and 0xFF) * weight
+                    gSum += ((p shr 8) and 0xFF) * weight
+                    bSum += (p and 0xFF) * weight
+                    wSum += weight
+                    x += step
+                }
+                y += step
+            }
+
+            if (wSum <= 0.0) return PulseTheme.Accent
+            val avgR = (rSum / wSum).toInt().coerceIn(0, 255)
+            val avgG = (gSum / wSum).toInt().coerceIn(0, 255)
+            val avgB = (bSum / wSum).toInt().coerceIn(0, 255)
+
+            val hsv = FloatArray(3)
+            android.graphics.Color.RGBToHSV(avgR, avgG, avgB, hsv)
+            val isNeutral = hsv[1] < 0.14f
+            if (isNeutral) {
+                Color.hsv(0f, 0f, 0.85f)
+            } else {
+                Color.hsv(hsv[0], hsv[1].coerceIn(0.35f, 0.90f), maxOf(hsv[2], 0.85f))
+            }
         } catch (_: Throwable) {
             PulseTheme.Accent
         }
@@ -53,31 +94,52 @@ object ArtworkBackdropCache {
 
     private fun renderBlurredBackdrop(source: Bitmap): Bitmap {
         val targetSize = 160
-        val small = Bitmap.createScaledBitmap(source, targetSize, targetSize, true)
-            .copy(Bitmap.Config.ARGB_8888, true)
+        // Crop ~12.5% from each edge before scaling/blurring (matches insetBy(dx: 20, dy: 20) on 160x160)
+        // so album borders or white frames do not bleed into the backdrop.
+        val insetX = (source.width * 0.125f).toInt()
+        val insetY = (source.height * 0.125f).toInt()
+        val cropW = source.width - insetX * 2
+        val cropH = source.height - insetY * 2
+        val cropped = if (cropW > 8 && cropH > 8) {
+            Bitmap.createBitmap(source, insetX, insetY, cropW, cropH)
+        } else {
+            source
+        }
 
-        stackBlurInPlace(small, 22)
+        val scaled = Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
+        if (cropped !== source && cropped !== scaled) {
+            cropped.recycle()
+        }
+        val working = scaled.copy(Bitmap.Config.ARGB_8888, true)
+        if (scaled !== working && scaled !== source) {
+            scaled.recycle()
+        }
 
-        // Apply slight saturation boost & darkening so white typography stays crisp
+        // StackBlur clamps sampling coordinates at bitmap edges (TileMode.CLAMP behavior).
+        stackBlurInPlace(working, 20)
+
+        // Color grading: saturation = 1.22, contrast = 1.04, brightness = -0.04.
         val output = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
         val cm = ColorMatrix().apply {
-            setSaturation(1.15f)
-            val dark = ColorMatrix(
+            setSaturation(1.22f)
+            val c = 1.04f
+            val t = (1f - c) * 127.5f + (-0.04f * 255f)
+            val grade = ColorMatrix(
                 floatArrayOf(
-                    0.72f, 0f, 0f, 0f, 0f,
-                    0f, 0.72f, 0f, 0f, 0f,
-                    0f, 0f, 0.72f, 0f, 0f,
+                    c, 0f, 0f, 0f, t,
+                    0f, c, 0f, 0f, t,
+                    0f, 0f, c, 0f, t,
                     0f, 0f, 0f, 1f, 0f
                 )
             )
-            postConcat(dark)
+            postConcat(grade)
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(cm)
         }
-        canvas.drawBitmap(small, 0f, 0f, paint)
-        small.recycle()
+        canvas.drawBitmap(working, 0f, 0f, paint)
+        working.recycle()
         return output
     }
 

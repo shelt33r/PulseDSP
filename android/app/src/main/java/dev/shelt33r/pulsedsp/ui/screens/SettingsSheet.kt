@@ -1,6 +1,16 @@
 package dev.shelt33r.pulsedsp.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.platform.LocalContext
+import dev.shelt33r.pulsedsp.audio.AudioBackendOption
+import dev.shelt33r.pulsedsp.audio.BuiltInCompressorPreset
+import dev.shelt33r.pulsedsp.audio.DSPSettings
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -30,6 +40,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FontDownload
@@ -41,6 +52,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenLockPortrait
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -122,6 +134,7 @@ fun SettingsSheet(
     val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
     val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
     val oledMode by uiPreferences.oledModeEnabled.collectAsState()
+    val playlistOledMode by uiPreferences.playlistOledModeEnabled.collectAsState()
     val playerBlur by uiPreferences.playerBlurEnabled.collectAsState()
     val backdropDarkness by uiPreferences.playerBackdropDarkness.collectAsState()
     val artworkCornerRadius by uiPreferences.artworkCornerRadiusDp.collectAsState()
@@ -137,7 +150,132 @@ fun SettingsSheet(
     var libraryExpanded by rememberSaveable { mutableStateOf(false) }
     var onlineLyricsExpanded by rememberSaveable { mutableStateOf(false) }
     var engineExpanded by rememberSaveable { mutableStateOf(false) }
+    var backupExpanded by rememberSaveable { mutableStateOf(false) }
     var aboutExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val context = LocalContext.current
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val dsp = playback.dspSettings.value
+            val root = JSONObject().apply {
+                put("version", 1)
+                put("exportedAt", Instant.now().toString())
+                put("dspSettings", JSONObject().apply {
+                    put("speed", dsp.speed.toDouble())
+                    put("compressorPreset", dsp.compressorPreset.rawValue)
+                    put("compressorBypass", dsp.compressorBypass)
+                    put("compressorThresholdDb", dsp.compressorThresholdDb.toDouble())
+                    put("compressorRatio", dsp.compressorRatio.toDouble())
+                    put("compressorAttackMs", dsp.compressorAttackMs.toDouble())
+                    put("compressorReleaseMs", dsp.compressorReleaseMs.toDouble())
+                    put("compressorMakeupDb", dsp.compressorMakeupDb.toDouble())
+                    put("compressorSidechainHpfHz", dsp.compressorSidechainHpfHz.toDouble())
+                    put("compressorMix", dsp.compressorMix.toDouble())
+                    put("compressorOutputDb", dsp.compressorOutputDb.toDouble())
+                    put("postEqOutputDb", dsp.postEqOutputDb.toDouble())
+                    put("eqBypass", dsp.eqBypass)
+                    put("eqBands", JSONArray().apply { dsp.eqBands.forEach { put(it.toDouble()) } })
+                    put("limiterEnabled", dsp.limiterEnabled)
+                    put("globalBypass", dsp.globalBypass)
+                    put("audioBackend", dsp.audioBackend.rawValue)
+                })
+                put("appSettings", JSONObject().apply {
+                    put("oledModeEnabled", oledMode)
+                    put("playlistOledModeEnabled", playlistOledMode)
+                    put("playerBlurEnabled", playerBlur)
+                    put("playerBackdropDarkness", backdropDarkness.toDouble())
+                    put("powerSavingModeEnabled", powerSavingMode)
+                    put("language", language.code)
+                    put("keepScreenOnPlayer", keepScreenOnPlayer)
+                    put("keepScreenOnLyrics", keepScreenOnLyrics)
+                    put("lyricsOnlineLrclibEnabled", lyricsOnlineLrclib)
+                    put("lyricsOnlineNeteaseEnabled", lyricsOnlineNetease)
+                })
+                put("lyricsOffsets", JSONObject().apply {
+                    lyricsManager.lyricsOffsets.value.forEach { (k, v) -> put(k, v) }
+                })
+            }
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(root.toString(2).toByteArray(Charsets.UTF_8))
+            }
+            Toast.makeText(context, s.settingsExportJson, Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) {
+            Toast.makeText(context, s.settingsImportFailed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val raw = context.contentResolver.openInputStream(uri)?.use {
+                it.readBytes().toString(Charsets.UTF_8)
+            } ?: throw IllegalStateException("Empty file")
+            val root = JSONObject(raw)
+
+            root.optJSONObject("dspSettings")?.let { d ->
+                val preset = BuiltInCompressorPreset.fromRaw(d.optInt("compressorPreset", 0))
+                val defaults = preset.defaultParams()
+                val arr = d.optJSONArray("eqBands")
+                val bands = if (arr != null && arr.length() == 10) {
+                    List(10) { i -> arr.optDouble(i, 0.0).toFloat().coerceIn(-12f, 12f) }
+                } else {
+                    List(10) { 0f }
+                }
+                val importedDsp = DSPSettings(
+                    speed = d.optDouble("speed", 1.0).toFloat().coerceIn(0.50f, 2.00f),
+                    compressorPreset = preset,
+                    compressorBypass = d.optBoolean("compressorBypass", false),
+                    compressorThresholdDb = d.optDouble("compressorThresholdDb", defaults.thresholdDb.toDouble()).toFloat().coerceIn(-40f, 0f),
+                    compressorRatio = d.optDouble("compressorRatio", defaults.ratio.toDouble()).toFloat().coerceIn(1f, 20f),
+                    compressorAttackMs = d.optDouble("compressorAttackMs", defaults.attackMs.toDouble()).toFloat().coerceIn(1f, 100f),
+                    compressorReleaseMs = d.optDouble("compressorReleaseMs", defaults.releaseMs.toDouble()).toFloat().coerceIn(10f, 500f),
+                    compressorMakeupDb = d.optDouble("compressorMakeupDb", 4.5).toFloat().coerceIn(-12f, 24f),
+                    compressorSidechainHpfHz = d.optDouble("compressorSidechainHpfHz", 160.0).toFloat().coerceIn(20f, 500f),
+                    compressorMix = d.optDouble("compressorMix", defaults.mix.toDouble()).toFloat().coerceIn(0f, 1f),
+                    compressorOutputDb = d.optDouble("compressorOutputDb", 0.0).toFloat().coerceIn(-18f, 12f),
+                    postEqOutputDb = d.optDouble("postEqOutputDb", 0.0).toFloat().coerceIn(-18f, 12f),
+                    eqBypass = d.optBoolean("eqBypass", false),
+                    eqBands = bands,
+                    limiterEnabled = d.optBoolean("limiterEnabled", false),
+                    globalBypass = d.optBoolean("globalBypass", false),
+                    audioBackend = AudioBackendOption.fromRaw(d.optInt("audioBackend", 0))
+                )
+                playback.updateDspSettings { importedDsp }
+            }
+
+            root.optJSONObject("appSettings")?.let { a ->
+                if (a.has("oledModeEnabled")) uiPreferences.setOledModeEnabled(a.optBoolean("oledModeEnabled"))
+                if (a.has("playlistOledModeEnabled")) uiPreferences.setPlaylistOledModeEnabled(a.optBoolean("playlistOledModeEnabled"))
+                if (a.has("playerBlurEnabled")) uiPreferences.setPlayerBlurEnabled(a.optBoolean("playerBlurEnabled"))
+                if (a.has("playerBackdropDarkness")) uiPreferences.setPlayerBackdropDarkness(a.optDouble("playerBackdropDarkness", 0.75).toFloat())
+                if (a.has("powerSavingModeEnabled")) uiPreferences.setPowerSavingMode(a.optBoolean("powerSavingModeEnabled"))
+                if (a.has("language")) uiPreferences.setLanguage(dev.shelt33r.pulsedsp.ui.theme.AppLanguage.fromCode(a.optString("language")))
+                if (a.has("keepScreenOnPlayer")) uiPreferences.setKeepScreenOnPlayer(a.optBoolean("keepScreenOnPlayer"))
+                if (a.has("keepScreenOnLyrics")) uiPreferences.setKeepScreenOnLyrics(a.optBoolean("keepScreenOnLyrics"))
+                if (a.has("lyricsOnlineLrclibEnabled")) uiPreferences.setLyricsOnlineLrclib(a.optBoolean("lyricsOnlineLrclibEnabled"))
+                if (a.has("lyricsOnlineNeteaseEnabled")) uiPreferences.setLyricsOnlineNetease(a.optBoolean("lyricsOnlineNeteaseEnabled"))
+            }
+
+            root.optJSONObject("lyricsOffsets")?.let { o ->
+                val map = mutableMapOf<String, Int>()
+                o.keys().forEach { key ->
+                    val v = o.optInt(key, 0)
+                    if (v != 0) map[key] = v
+                }
+                lyricsManager.replaceAllOffsets(map)
+            }
+
+            Toast.makeText(context, s.settingsImportSuccess, Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) {
+            Toast.makeText(context, s.settingsImportFailed, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -201,6 +339,16 @@ fun SettingsSheet(
 
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
 
+                // Optional OLED Mode for Playlists / Collections
+                KeepScreenOnRow(
+                    title = s.settingsPlaylistOledMode,
+                    subtitle = s.settingsPlaylistOledModeSub,
+                    checked = playlistOledMode,
+                    onCheckedChange = { uiPreferences.setPlaylistOledModeEnabled(it) }
+                )
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
                 // Independent Player Blur
                 KeepScreenOnRow(
                     title = s.settingsPlayerBlur,
@@ -239,7 +387,7 @@ fun SettingsSheet(
                         Slider(
                             value = backdropDarkness,
                             onValueChange = { uiPreferences.setPlayerBackdropDarkness(it) },
-                            valueRange = 0f..1.5f,
+                            valueRange = 0f..2.5f,
                             colors = SliderDefaults.colors(
                                 thumbColor = PulseTheme.Accent,
                                 activeTrackColor = PulseTheme.Accent,
@@ -805,6 +953,58 @@ fun SettingsSheet(
             }
 
             // 5. About
+            ExpandableSettingsSection(
+                icon = Icons.Rounded.UploadFile,
+                title = s.settingsBackupSection,
+                summary = "JSON",
+                expanded = backupExpanded,
+                onToggle = { backupExpanded = !backupExpanded }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { exportJsonLauncher.launch("PulseDSP_Settings.json") }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = s.settingsExportJson,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.UploadFile,
+                        contentDescription = null,
+                        tint = PulseTheme.Accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { importJsonLauncher.launch(arrayOf("application/json", "text/plain")) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = s.settingsImportJson,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        tint = PulseTheme.Accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
             ExpandableSettingsSection(
                 icon = Icons.Rounded.Info,
                 title = s.settingsAbout,

@@ -5,11 +5,68 @@ import AVFoundation
 final class LyricsManager: ObservableObject {
     @Published private(set) var state: LyricsState = .idle
     @Published private(set) var currentTrackID: String?
+    @Published private(set) var lyricsOffsets: [String: Int] = [:]
 
     private var notFoundTrackIDs: Set<String> = []
     private var activeTask: Task<Void, Never>?
     private var isForeground: Bool = true
     private var deferredNetworkTrack: Track? = nil
+
+    private nonisolated static var offsetsFileURL: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = appSupport.appendingPathComponent("PulseDSP", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("lyrics_offsets.json")
+    }
+
+    init() {
+        loadOffsetsFromDisk()
+    }
+
+    func offsetMs(for trackId: String?) -> Int {
+        guard let id = trackId else { return 0 }
+        return lyricsOffsets[id] ?? 0
+    }
+
+    func adjustOffset(for trackId: String, deltaMs: Int) {
+        let next = max(-30_000, min(30_000, (lyricsOffsets[trackId] ?? 0) + deltaMs))
+        if next == 0 {
+            lyricsOffsets.removeValue(forKey: trackId)
+        } else {
+            lyricsOffsets[trackId] = next
+        }
+        saveOffsetsToDisk()
+    }
+
+    func resetOffset(for trackId: String) {
+        guard lyricsOffsets.removeValue(forKey: trackId) != nil else { return }
+        saveOffsetsToDisk()
+    }
+
+    func replaceAllOffsets(_ map: [String: Int]) {
+        lyricsOffsets = map.filter { $0.value != 0 }
+        saveOffsetsToDisk()
+    }
+
+    private func loadOffsetsFromDisk() {
+        let url = Self.offsetsFileURL
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([String: Int].self, from: data) else {
+            return
+        }
+        lyricsOffsets = decoded.filter { $0.value != 0 }
+    }
+
+    private func saveOffsetsToDisk() {
+        let snapshot = lyricsOffsets
+        let url = Self.offsetsFileURL
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
 
     private nonisolated static var isLrclibEnabled: Bool {
         UserDefaults.standard.bool(forKey: PulseSettingsKeys.lyricsOnlineLrclibEnabled)
@@ -66,6 +123,9 @@ final class LyricsManager: ObservableObject {
         let anyOnlineEnabled = lrclibOn || neteaseOn
         let allowNetwork = anyOnlineEnabled && (isForeground || forceNetworkRetry)
         let skipNetwork = !allowNetwork || (!forceNetworkRetry && notFoundTrackIDs.contains(track.id))
+        if !skipNetwork {
+            state = .loading
+        }
 
         activeTask = Task {
             let resolved = await Self.resolveLyrics(
@@ -395,6 +455,7 @@ final class LyricsManager: ObservableObject {
         guard let searchURL = searchComps?.url else { return nil }
 
         var req = URLRequest(url: searchURL, timeoutInterval: 8.0)
+        req.allowsConstrainedNetworkAccess = true
         req.setValue("PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse, http.statusCode == 200,
@@ -413,6 +474,7 @@ final class LyricsManager: ObservableObject {
 
     private nonisolated static func requestLRCLIB(url: URL) async -> (synced: String?, plain: String?)? {
         var req = URLRequest(url: url, timeoutInterval: 8.0)
+        req.allowsConstrainedNetworkAccess = true
         req.setValue("PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse, http.statusCode == 200,
@@ -460,6 +522,7 @@ final class LyricsManager: ObservableObject {
         guard let searchURL = searchComps?.url else { return nil }
 
         var searchReq = URLRequest(url: searchURL, timeoutInterval: 8.0)
+        searchReq.allowsConstrainedNetworkAccess = true
         searchReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
         searchReq.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
 
@@ -493,6 +556,7 @@ final class LyricsManager: ObservableObject {
         guard let lyrURL = lyrComps?.url else { return nil }
 
         var lyrReq = URLRequest(url: lyrURL, timeoutInterval: 8.0)
+        lyrReq.allowsConstrainedNetworkAccess = true
         lyrReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
         lyrReq.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
 

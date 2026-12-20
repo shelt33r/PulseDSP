@@ -1,6 +1,8 @@
 package dev.shelt33r.pulsedsp.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Forward5
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay5
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.UploadFile
@@ -178,6 +181,92 @@ fun LrcEditorSheet(
                         .background(PulseTheme.CardSurface)
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
+            }
+
+            // Global LRC timing offset controls (non-destructive, persisted per track)
+            val offsetsMap by lyricsManager.lyricsOffsets.collectAsState()
+            val offsetMs = offsetsMap[track.id] ?: 0
+            val offsetText = if (offsetMs == 0) {
+                "0.0s"
+            } else {
+                String.format(java.util.Locale.US, "%+.1fs", offsetMs / 1000.0)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF141416))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (s.isEnglish) "Timing offset" else "Сдвиг тайминга",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = PulseTheme.SecondaryText
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable { lyricsManager.adjustOffset(track.id, -100) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text("−0.1s", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    text = offsetText,
+                    style = PulseTheme.TechMonoStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    color = if (offsetMs == 0) Color.White.copy(alpha = 0.8f) else PulseTheme.Accent
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable { lyricsManager.adjustOffset(track.id, 100) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text("+0.1s", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (offsetMs != 0) {
+                    val context = LocalContext.current
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(PulseTheme.Accent)
+                            .clickable {
+                                val shifted = lines.map { line ->
+                                    val t = line.timeMs ?: return@map line
+                                    line.copy(timeMs = (t + offsetMs).coerceAtLeast(0L))
+                                }
+                                lines.clear()
+                                lines.addAll(shifted)
+                                lyricsManager.saveLrc(shifted, track)
+                                lyricsManager.resetOffset(track.id)
+                                Toast.makeText(context, s.offsetSavedToLrc, Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) {
+                        Text(s.saveOffsetToLrc, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable { lyricsManager.resetOffset(track.id) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
             }
 
             // Editable lines

@@ -318,7 +318,9 @@ fun LibraryScreen(
                     onTap = { playback.playTrack(track, displayedTracks) },
                     onToggleFavorite = { library.toggleFavorite(track) },
                     onEditLyrics = { onOpenLrcEditor(track) },
-                    onOpenDSP = onOpenDSP
+                    onOpenDSP = onOpenDSP,
+                    onPlayNext = { playback.playNext(track) },
+                    onAddToQueue = { playback.addToQueue(track) }
                 )
                 HorizontalDivider(
                     color = PulseTheme.DividerColor,

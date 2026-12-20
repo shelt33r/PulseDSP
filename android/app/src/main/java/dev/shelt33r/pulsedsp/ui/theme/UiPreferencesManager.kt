@@ -146,13 +146,18 @@ class UiPreferencesManager(context: Context) {
     )
     val oledModeEnabled: StateFlow<Boolean> = _oledModeEnabled.asStateFlow()
 
+    private val _playlistOledModeEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_PLAYLIST_OLED_MODE, false)
+    )
+    val playlistOledModeEnabled: StateFlow<Boolean> = _playlistOledModeEnabled.asStateFlow()
+
     private val _playerBlurEnabled = MutableStateFlow(
         prefs.getBoolean(KEY_PLAYER_BLUR, true)
     )
     val playerBlurEnabled: StateFlow<Boolean> = _playerBlurEnabled.asStateFlow()
 
     private val _playerBackdropDarkness = MutableStateFlow(
-        prefs.getFloat(KEY_PLAYER_BACKDROP_DARKNESS, 0.75f).coerceIn(0f, 1.5f)
+        prefs.getFloat(KEY_PLAYER_BACKDROP_DARKNESS, 0.75f).coerceIn(0f, 2.5f)
     )
     val playerBackdropDarkness: StateFlow<Float> = _playerBackdropDarkness.asStateFlow()
 
@@ -231,6 +236,12 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putBoolean(KEY_OLED_MODE, enabled).apply()
     }
 
+    fun setPlaylistOledModeEnabled(enabled: Boolean) {
+        if (_playlistOledModeEnabled.value == enabled) return
+        _playlistOledModeEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_PLAYLIST_OLED_MODE, enabled).apply()
+    }
+
     fun setPlayerBlurEnabled(enabled: Boolean) {
         if (_playerBlurEnabled.value == enabled) return
         _playerBlurEnabled.value = enabled
@@ -238,7 +249,7 @@ class UiPreferencesManager(context: Context) {
     }
 
     fun setPlayerBackdropDarkness(darkness: Float) {
-        val clamped = darkness.coerceIn(0f, 1.5f)
+        val clamped = darkness.coerceIn(0f, 2.5f)
         if (_playerBackdropDarkness.value == clamped) return
         _playerBackdropDarkness.value = clamped
         prefs.edit().putFloat(KEY_PLAYER_BACKDROP_DARKNESS, clamped).apply()
@@ -281,6 +292,7 @@ class UiPreferencesManager(context: Context) {
         const val KEY_LYRICS_ONLINE_LRCLIB = "lyrics_online_lrclib_enabled"
         const val KEY_LYRICS_ONLINE_NETEASE = "lyrics_online_netease_enabled"
         const val KEY_OLED_MODE = "oled_mode_enabled"
+        const val KEY_PLAYLIST_OLED_MODE = "playlist_oled_mode_enabled"
         const val KEY_PLAYER_BLUR = "player_blur_enabled"
         const val KEY_PLAYER_BACKDROP_DARKNESS = "player_backdrop_darkness"
         const val KEY_ARTWORK_CORNER_RADIUS = "artwork_corner_radius_dp"

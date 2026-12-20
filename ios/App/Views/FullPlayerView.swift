@@ -23,6 +23,11 @@ struct FullPlayerView: View {
     @State private var isLrcImporterPresented = false
     @State private var playerDragOffset: CGFloat = 0
     @State private var lyricsDragOffset: CGFloat = 0
+    @State private var artworkOffsetX: CGFloat = 0
+    @State private var artworkAlpha: Double = 1.0
+    @State private var isArtworkSwiping: Bool = false
+    @State private var isArtworkHorizontalLock: Bool = false
+    @State private var isArtworkTransitioning: Bool = false
     @State private var isDismissing: Bool = false
 
     private var dragCornerRadius: CGFloat {
@@ -277,38 +282,117 @@ struct FullPlayerView: View {
             }
     }
 
+    private var nextTrackItem: Track? {
+        guard !playback.queue.isEmpty else { return nil }
+        if playback.currentIndex + 1 < playback.queue.count {
+            return playback.queue[playback.currentIndex + 1]
+        } else if playback.repeatMode == .all {
+            return playback.queue.first
+        }
+        return nil
+    }
+
+    private var prevTrackItem: Track? {
+        guard !playback.queue.isEmpty else { return nil }
+        if playback.currentIndex - 1 >= 0 {
+            return playback.queue[playback.currentIndex - 1]
+        } else if playback.repeatMode == .all {
+            return playback.queue.last
+        }
+        return nil
+    }
+
     private var artworkModeContent: some View {
         let corner = CGFloat(artworkCornerRadius)
         let shadowRadius: CGFloat = playback.isPlaying ? 24 : 10
         let shadowOpacity: Double = playback.isPlaying ? 0.48 : 0.26
+        let nextItem = nextTrackItem
+        let prevItem = prevTrackItem
 
         return VStack(spacing: 18) {
-            Color.clear
-                .aspectRatio(1.0, contentMode: .fit)
-                .overlay {
-                    if let uiImage = library.artworkImage(for: track) {
-                        Image(uiImage: uiImage)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        ZStack {
-                            LinearGradient(
-                                colors: [Color(white: 0.18), Color(white: 0.10)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                            Image(systemName: "music.note")
-                                .font(.system(size: 84, weight: .medium))
-                                .foregroundColor(.white.opacity(0.35))
-                        }
+            GeometryReader { geo in
+                let cardWidth = min(420, geo.size.width)
+                let stride = cardWidth + 18
+
+                ZStack {
+                    // Left neighbor: next track (revealed when swiping right →)
+                    if let nextT = nextItem, artworkOffsetX > 0.5 {
+                        ArtworkImageView(track: nextT, cornerRadius: corner, size: cardWidth)
+                            .offset(x: artworkOffsetX - stride)
                     }
+
+                    // Right neighbor: previous track (revealed when swiping left ←)
+                    if let prevT = prevItem, artworkOffsetX < -0.5 {
+                        ArtworkImageView(track: prevT, cornerRadius: corner, size: cardWidth)
+                            .offset(x: artworkOffsetX + stride)
+                    }
+
+                    // Center: active track artwork (async loaded, no main-thread decode stall)
+                    ArtworkImageView(track: track, cornerRadius: corner, size: cardWidth)
+                        .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: playback.isPlaying ? 12 : 6)
+                        .offset(x: artworkOffsetX)
                 }
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-                .frame(maxWidth: 420)
-                .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: playback.isPlaying ? 12 : 6)
-                .padding(.horizontal, 22)
-                .padding(.top, 24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 12)
+                        .onChanged { value in
+                            guard !isArtworkTransitioning else { return }
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            if !isArtworkSwiping {
+                                isArtworkSwiping = true
+                                isArtworkHorizontalLock = abs(dx) > abs(dy) * 1.3
+                            }
+                            if isArtworkHorizontalLock {
+                                if dx > 0 && nextItem == nil {
+                                    artworkOffsetX = dx * 0.25
+                                } else if dx < 0 && prevItem == nil {
+                                    artworkOffsetX = dx * 0.25
+                                } else {
+                                    artworkOffsetX = dx
+                                }
+                            }
+                        }
+                        .onEnded { value in
+                            guard !isArtworkTransitioning else { return }
+                            let wasHorizontal = isArtworkHorizontalLock
+                            isArtworkSwiping = false
+                            isArtworkHorizontalLock = false
+                            guard wasHorizontal else { return }
+
+                            let dx = value.translation.width
+                            let predictedDx = value.predictedEndTranslation.width
+                            let triggerRight = (dx >= 80 || predictedDx >= 170) && nextItem != nil
+                            let triggerLeft = (dx <= -80 || predictedDx <= -170) && prevItem != nil
+
+                            if triggerRight || triggerLeft {
+                                isArtworkTransitioning = true
+                                let targetOffset: CGFloat = triggerRight ? stride : -stride
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    artworkOffsetX = targetOffset
+                                }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                                    if triggerRight {
+                                        playback.nextTrack()
+                                    } else {
+                                        playback.previousTrackForce()
+                                    }
+                                    artworkOffsetX = 0
+                                    isArtworkTransitioning = false
+                                }
+                            } else {
+                                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                    artworkOffsetX = 0
+                                }
+                            }
+                        }
+                )
+            }
+            .aspectRatio(1.0, contentMode: .fit)
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 22)
+            .padding(.top, 24)
 
             Spacer(minLength: 12)
 

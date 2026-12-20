@@ -100,6 +100,7 @@ enum ArtworkCornerOption: Double, CaseIterable, Identifiable, Sendable {
 
 enum PulseSettingsKeys {
     static let oledModeEnabled = "oledModeEnabled"
+    static let playlistOledModeEnabled = "playlistOledModeEnabled"
     static let playerBlurEnabled = "playerBlurEnabled"
     static let playerBackdropDarkness = "playerBackdropDarkness"
     static let powerSavingModeEnabled = "powerSavingModeEnabled"
@@ -166,7 +167,7 @@ struct PulseStrings: Sendable {
     }
     var mixPrefix: String { isEnglish ? "Mix:" : "Микс:" }
     func mixArtistSub(_ artist: String, _ plays: Int) -> String {
-        isEnglish ? "Featuring \(artist) · \(plays) plays" : "Вокруг: \(artist) · \(plays) прослушиваний"
+        isEnglish ? "Deep dive" : "Погружение в дискографию"
     }
     var discoveryMix: String { isEnglish ? "Discovery\nMix" : "Случайный\nмикс" }
     func discoveryMixSub(_ count: Int) -> String {
@@ -241,6 +242,10 @@ struct PulseStrings: Sendable {
     var settingsOledModeSub: String {
         isEnglish ? "Pure black backgrounds with thin card borders" : "Чисто чёрный фон и тонкая обводка карточек"
     }
+    var settingsPlaylistOledMode: String { isEnglish ? "OLED mode in playlists" : "OLED-режим в плейлистах" }
+    var settingsPlaylistOledModeSub: String {
+        isEnglish ? "Disable blurred backdrop on playlist and folder screens" : "Отключать размытый фон на экранах плейлистов и папок"
+    }
     var settingsPlayerBlur: String { isEnglish ? "Blurred player backdrop" : "Размытие фона в плеере" }
     var settingsPlayerBlurSub: String {
         isEnglish ? "Static cached texture generated per track" : "Статичная текстура из обложки (1 раз на трек)"
@@ -310,6 +315,17 @@ struct PulseStrings: Sendable {
             : "Онлайн-поиск отключён в Настройках (автономный режим)"
     }
     var settingsAbout: String { isEnglish ? "About" : "О приложении" }
+    var settingsBackupSection: String { isEnglish ? "Backup" : "Резервная копия" }
+    var settingsExportJson: String { isEnglish ? "Export Settings (JSON)" : "Экспорт настроек (JSON)" }
+    var settingsImportJson: String { isEnglish ? "Import Settings (JSON)" : "Импорт настроек (JSON)" }
+    var settingsImportSuccess: String { isEnglish ? "Settings imported" : "Настройки импортированы" }
+    var settingsImportFailed: String { isEnglish ? "Failed to read JSON" : "Не удалось прочитать JSON" }
+    var playNext: String { isEnglish ? "Play Next" : "Играть следующим" }
+    var addToQueue: String { isEnglish ? "Add to Queue" : "Добавить в очередь" }
+    var forgottenMix: String { isEnglish ? "Forgotten\ntracks" : "Забытые\nтреки" }
+    var forgottenMixSub: String { isEnglish ? "Rarely played" : "Давно не слушали" }
+    var saveOffsetToLrc: String { isEnglish ? "Save" : "В файл" }
+    var offsetSavedToLrc: String { isEnglish ? "Timing saved to .lrc" : "Тайминг сохранён в .lrc" }
     var versionLabel: String { isEnglish ? "Version" : "Версия" }
 
     // LRC Editor

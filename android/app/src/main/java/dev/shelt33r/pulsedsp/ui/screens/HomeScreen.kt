@@ -278,18 +278,11 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            val title1 = s.discoveryMix.replace('\n', ' ')
                             val title2 = s.freshMix.replace('\n', ' ')
-                            ForYouCollageCard(
-                                library = library,
-                                title = s.discoveryMix,
-                                subtitle = s.discoveryMixSub(randomMix1.size),
-                                tracks = randomMix1,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    onOpenPlaylist(title1, randomMix1)
-                                }
-                            )
+                            val forgotten = remember(tracks, dailyMix) {
+                                library.forgottenTracks(tracks, excludeIds = dailyMix.map { it.id }.toSet(), maxTracks = 15)
+                            }
+                            val forgottenTitle = s.forgottenMix.replace('\n', ' ')
 
                             ForYouCollageCard(
                                 library = library,
@@ -299,6 +292,17 @@ fun HomeScreen(
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     onOpenPlaylist(title2, randomMix2)
+                                }
+                            )
+
+                            ForYouCollageCard(
+                                library = library,
+                                title = s.forgottenMix,
+                                subtitle = s.forgottenMixSub,
+                                tracks = forgotten,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    onOpenPlaylist(forgottenTitle, forgotten)
                                 }
                             )
                         }

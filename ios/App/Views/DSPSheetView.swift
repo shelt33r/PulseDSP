@@ -20,11 +20,28 @@ struct DSPSheetView: View {
                     .frame(width: 40, height: 5)
                     .padding(.top, 10)
 
-                Text("DSP и RoughRider3")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.top, 12)
-                    .padding(.bottom, 12)
+                HStack {
+                    Text("DSP и RoughRider3")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(.white)
+
+                    Spacer()
+
+                    Button {
+                        playback.dspSettings.globalBypass.toggle()
+                    } label: {
+                        Text(playback.dspSettings.globalBypass ? "BYPASS" : "DSP ON")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(playback.dspSettings.globalBypass ? .black : .white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(playback.dspSettings.globalBypass ? Color.white : PulseTheme.accent)
+                            .clipShape(Capsule())
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 12)
 
                 Divider()
                     .background(PulseTheme.dividerColor)

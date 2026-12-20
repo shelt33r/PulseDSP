@@ -40,6 +40,34 @@ final class DocumentPickerPresenter: NSObject, UIDocumentPickerDelegate {
         host.present(picker, animated: true)
     }
 
+    func presentJsonFilePicker(onPick: @escaping (URL) -> Void) {
+        guard let host = Self.topMostViewController() else { return }
+        onPickURLs = { urls in
+            if let first = urls.first {
+                onPick(first)
+            }
+        }
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.json],
+            asCopy: true
+        )
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        picker.modalPresentationStyle = .formSheet
+        host.present(picker, animated: true)
+    }
+
+    func presentShareSheet(for url: URL) {
+        guard let host = Self.topMostViewController() else { return }
+        let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if let popover = activity.popoverPresentationController {
+            popover.sourceView = host.view
+            popover.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        host.present(activity, animated: true)
+    }
+
     nonisolated func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         Task { @MainActor in
             let callback = self.onPickURLs
@@ -69,5 +97,46 @@ final class DocumentPickerPresenter: NSObject, UIDocumentPickerDelegate {
             top = presented
         }
         return top
+    }
+}
+
+/// SwiftUI wrapper around `UIDocumentPickerViewController` configured for selecting a folder
+/// (`[.folder]`, `asCopy: false`) so iOS grants a security-scoped URL suitable for bookmarking.
+struct FolderDocumentPicker: UIViewControllerRepresentable {
+    @Binding var isPresented: Bool
+    let onPick: (URL) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isPresented: $isPresented, onPick: onPick)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        picker.delegate = context.coordinator
+        picker.allowsMultipleSelection = false
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        @Binding var isPresented: Bool
+        let onPick: (URL) -> Void
+
+        init(isPresented: Binding<Bool>, onPick: @escaping (URL) -> Void) {
+            _isPresented = isPresented
+            self.onPick = onPick
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            isPresented = false
+            if let folderURL = urls.first {
+                onPick(folderURL)
+            }
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            isPresented = false
+        }
     }
 }

@@ -6,6 +6,7 @@ struct OnThisDeviceView: View {
     @EnvironmentObject private var playback: PlaybackController
 
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.playlistOledModeEnabled) private var playlistOledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
 
     let title: String
@@ -30,71 +31,97 @@ struct OnThisDeviceView: View {
     }
 
     var body: some View {
+        let bgColor = playlistOledModeEnabled ? Color.black : PulseTheme.background(oled: oledModeEnabled)
+
         ZStack(alignment: .top) {
-            StaticBlurredBackdropView(track: tracks.first)
+            bgColor.ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 16) {
-                    ArtworkImageView(track: tracks.first, cornerRadius: 14, size: 190)
-                        .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
-                        .padding(.top, 56)
+                VStack(spacing: 0) {
+                    // Hero header with blurred backdrop fading smoothly into solid background
+                    VStack(spacing: 16) {
+                        ArtworkImageView(track: tracks.first, cornerRadius: 14, size: 190)
+                            .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
+                            .padding(.top, 56)
 
-                    VStack(spacing: 4) {
-                        Text(title)
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundColor(.white)
-                            .multilineTextAlignment(.center)
-                        Text(summaryText)
-                            .font(.system(size: 13, weight: .medium).monospacedDigit())
-                            .foregroundColor(PulseTheme.secondaryText)
-                    }
-
-                    HStack(spacing: 12) {
-                        Button {
-                            if let first = tracks.first {
-                                playback.playTrack(first, in: tracks, startShuffled: false)
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 15))
-                                Text(strings.play)
-                                    .font(.system(size: 15, weight: .bold))
-                            }
-                            .foregroundColor(PulseTheme.accent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(oledModeEnabled ? Color.black : PulseTheme.cardSurface.opacity(0.9))
-                            .clipShape(Capsule())
-                            .overlay(
-                                Capsule()
-                                    .stroke(oledModeEnabled ? PulseTheme.oledBorderColor : .clear, lineWidth: 0.5)
-                            )
+                        VStack(spacing: 4) {
+                            Text(title)
+                                .font(.system(size: 22, weight: .bold))
+                                .foregroundColor(.white)
+                                .multilineTextAlignment(.center)
+                            Text(summaryText)
+                                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                                .foregroundColor(PulseTheme.secondaryText)
                         }
 
-                        Button {
-                            if let random = tracks.randomElement() {
-                                playback.playTrack(random, in: tracks, startShuffled: true)
+                        HStack(spacing: 12) {
+                            Button {
+                                if let first = tracks.first {
+                                    playback.playTrack(first, in: tracks, startShuffled: false)
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 15))
+                                    Text(strings.play)
+                                        .font(.system(size: 15, weight: .bold))
+                                }
+                                .foregroundColor(PulseTheme.accent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(oledModeEnabled ? Color.black : PulseTheme.cardSurface.opacity(0.9))
+                                .clipShape(Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .stroke(oledModeEnabled ? PulseTheme.oledBorderColor : .clear, lineWidth: 0.5)
+                                )
                             }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "shuffle")
-                                    .font(.system(size: 15))
-                                Text(strings.shuffle)
-                                    .font(.system(size: 15, weight: .bold))
+
+                            Button {
+                                if let random = tracks.randomElement() {
+                                    playback.playTrack(random, in: tracks, startShuffled: true)
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "shuffle")
+                                        .font(.system(size: 15))
+                                    Text(strings.shuffle)
+                                        .font(.system(size: 15, weight: .bold))
+                                }
+                                .foregroundColor(PulseTheme.accent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(oledModeEnabled ? Color.black : PulseTheme.cardSurface.opacity(0.9))
+                                .clipShape(Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .stroke(oledModeEnabled ? PulseTheme.oledBorderColor : .clear, lineWidth: 0.5)
+                                )
                             }
-                            .foregroundColor(PulseTheme.accent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(oledModeEnabled ? Color.black : PulseTheme.cardSurface.opacity(0.9))
-                            .clipShape(Capsule())
-                            .overlay(
-                                Capsule()
-                                    .stroke(oledModeEnabled ? PulseTheme.oledBorderColor : .clear, lineWidth: 0.5)
-                            )
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .background {
+                        if !playlistOledModeEnabled {
+                            ZStack {
+                                StaticBlurredBackdropView(track: tracks.first)
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: .clear, location: 0.0),
+                                        .init(color: .clear, location: 0.62),
+                                        .init(color: bgColor.opacity(0.85), location: 0.88),
+                                        .init(color: bgColor, location: 1.0)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            }
+                            .clipped()
+                            .ignoresSafeArea(edges: .top)
                         }
                     }
-                    .padding(.horizontal, 16)
 
                     LazyVStack(spacing: 0) {
                         ForEach(tracks) { track in

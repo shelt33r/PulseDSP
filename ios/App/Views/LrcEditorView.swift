@@ -66,6 +66,80 @@ struct LrcEditorView: View {
                 .padding(.vertical, 10)
                 .background(Color(white: 0.10))
 
+                // Global LRC timing offset controls (non-destructive, persisted per track)
+                let offsetMs = lyricsManager.offsetMs(for: track.id)
+                let offsetText = offsetMs == 0 ? "0.0s" : String(format: "%+.1fs", Double(offsetMs) / 1000.0)
+                HStack(spacing: 10) {
+                    Text(strings.isEnglish ? "Timing offset" : "Сдвиг тайминга")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(PulseTheme.secondaryText)
+
+                    Spacer()
+
+                    Button {
+                        lyricsManager.adjustOffset(for: track.id, deltaMs: -100)
+                    } label: {
+                        Text("−0.1s")
+                            .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.white.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+
+                    Text(offsetText)
+                        .font(.system(size: 13, weight: .bold).monospacedDigit())
+                        .foregroundColor(offsetMs == 0 ? .white.opacity(0.8) : PulseTheme.accent)
+                        .frame(minWidth: 44)
+
+                    Button {
+                        lyricsManager.adjustOffset(for: track.id, deltaMs: 100)
+                    } label: {
+                        Text("+0.1s")
+                            .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.white.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+
+                    if offsetMs != 0 {
+                        Button {
+                            let shifted = lines.map { line -> LyricLine in
+                                guard let t = line.timeMs else { return line }
+                                return LyricLine(timeMs: max(0, t + offsetMs), text: line.text)
+                            }
+                            lines = shifted
+                            lyricsManager.saveLrc(lines: shifted, for: track)
+                            lyricsManager.resetOffset(for: track.id)
+                        } label: {
+                            Text(strings.saveOffsetToLrc)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(PulseTheme.accent)
+                                .clipShape(Capsule())
+                        }
+
+                        Button {
+                            lyricsManager.resetOffset(for: track.id)
+                        } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white.opacity(0.85))
+                                .frame(width: 26, height: 26)
+                                .background(Color.white.opacity(0.12))
+                                .clipShape(Circle())
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color(white: 0.08))
+
                 // Editable LRC Lines
                 List {
                     ForEach(Array(lines.enumerated()), id: \.element.id) { idx, line in

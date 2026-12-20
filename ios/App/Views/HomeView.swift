@@ -236,15 +236,6 @@ struct HomeView: View {
                     }
                 }
 
-                let title1 = strings.discoveryMix.replacingOccurrences(of: "\n", with: " ")
-                ForYouCollageCard(
-                    title: strings.discoveryMix,
-                    subtitle: strings.discoveryMixSub(mix1.count),
-                    tracks: mix1
-                ) {
-                    navigationPath.append(.playlist(title: title1, tracks: mix1))
-                }
-
                 let title2 = strings.freshMix.replacingOccurrences(of: "\n", with: " ")
                 ForYouCollageCard(
                     title: strings.freshMix,
@@ -252,6 +243,16 @@ struct HomeView: View {
                     tracks: mix2
                 ) {
                     navigationPath.append(.playlist(title: title2, tracks: mix2))
+                }
+
+                let forgotten = library.forgottenTracks(excludeIds: Set(dailyTracks.map(\.id)), maxTracks: 15)
+                let forgottenTitle = strings.forgottenMix.replacingOccurrences(of: "\n", with: " ")
+                ForYouCollageCard(
+                    title: strings.forgottenMix,
+                    subtitle: strings.forgottenMixSub,
+                    tracks: forgotten
+                ) {
+                    navigationPath.append(.playlist(title: forgottenTitle, tracks: forgotten))
                 }
             }
         }

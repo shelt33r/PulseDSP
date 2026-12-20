@@ -285,6 +285,45 @@ class PlaybackController(
         playTrack(track, listOf(track), startShuffled = false)
     }
 
+    fun playNext(track: Track) {
+        if (_queue.value.isEmpty() || _currentTrack.value == null) {
+            playTrack(track, listOf(track), startShuffled = false)
+            return
+        }
+        val q = _queue.value.toMutableList()
+        val insertIdx = (_currentIndex.value + 1).coerceIn(0, q.size)
+        q.add(insertIdx, track)
+        _queue.value = q
+
+        val orig = originalQueueBeforeShuffle
+        if (orig.isNotEmpty()) {
+            val activeId = _currentTrack.value?.id
+            val origIdx = orig.indexOfFirst { it.id == activeId }
+            val updated = orig.toMutableList()
+            if (origIdx >= 0) {
+                updated.add((origIdx + 1).coerceIn(0, updated.size), track)
+            } else {
+                updated.add(track)
+            }
+            originalQueueBeforeShuffle = updated
+        }
+        notifyMediaSession()
+        persistStateAsync()
+    }
+
+    fun addToQueue(track: Track) {
+        if (_queue.value.isEmpty() || _currentTrack.value == null) {
+            playTrack(track, listOf(track), startShuffled = false)
+            return
+        }
+        _queue.value = _queue.value + track
+        if (originalQueueBeforeShuffle.isNotEmpty()) {
+            originalQueueBeforeShuffle = originalQueueBeforeShuffle + track
+        }
+        notifyMediaSession()
+        persistStateAsync()
+    }
+
     fun jumpToQueueIndex(index: Int) {
         val q = _queue.value
         if (index !in q.indices) return
@@ -379,6 +418,21 @@ class PlaybackController(
         }
     }
 
+    fun previousTrackForce() {
+        val q = _queue.value
+        if (q.isEmpty()) return
+        val idx = _currentIndex.value
+        if (idx - 1 >= 0) {
+            _currentIndex.value = idx - 1
+            loadAndPlayCurrent()
+        } else if (_repeatMode.value == RepeatMode.ALL) {
+            _currentIndex.value = q.size - 1
+            loadAndPlayCurrent()
+        } else {
+            seekToSeconds(0.0)
+        }
+    }
+
     fun previousTrack() {
         val q = _queue.value
         if (q.isEmpty()) return
@@ -468,6 +522,13 @@ class PlaybackController(
                 refreshDiagnostics()
             }
         }
+        if (prev.globalBypass != next.globalBypass || next.globalBypass) {
+            applyDspToEngine(next)
+            updateAnchor()
+            notifyMediaSession()
+            refreshDiagnostics()
+            return
+        }
         if (prev.speed != next.speed) {
             engine.setSpeed(next.speed)
             updateAnchor()
@@ -533,6 +594,14 @@ class PlaybackController(
     }
 
     private fun applyDspToEngine(s: DSPSettings) {
+        if (s.globalBypass) {
+            engine.setSpeed(1.0f)
+            engine.setCompressorBypass(true)
+            engine.setEqBypass(true)
+            engine.setPostEqOutputDb(0.0f)
+            engine.setLimiterEnabled(false)
+            return
+        }
         engine.setSpeed(s.speed)
         engine.setCompressorPreset(s.compressorPreset.rawValue)
         engine.setCompressorParams(

@@ -133,6 +133,7 @@ fun RootScreen(
     val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
     val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
     val playerBlurEnabled by uiPreferences.playerBlurEnabled.collectAsState()
+    val playlistOledMode by uiPreferences.playlistOledModeEnabled.collectAsState()
     val playerBackdropDarkness by uiPreferences.playerBackdropDarkness.collectAsState()
     val artworkCornerRadiusDp by uiPreferences.artworkCornerRadiusDp.collectAsState()
     val lyricsFontOption by uiPreferences.lyricsFontOption.collectAsState()
@@ -216,7 +217,8 @@ fun RootScreen(
                             bottomContentPadding = bottomContentPadding,
                             onBack = { selectedFolder = null },
                             onOpenLrcEditor = { lrcEditorTrack = it },
-                            onOpenDSP = { isDspOpen = true }
+                            onOpenDSP = { isDspOpen = true },
+                            oledMode = playlistOledMode
                         )
                     } else {
                         LibraryFoldersScreen(
@@ -244,7 +246,8 @@ fun RootScreen(
                         bottomContentPadding = bottomContentPadding,
                         onBack = { activeCollection = LibraryCollection.NONE },
                         onOpenLrcEditor = { lrcEditorTrack = it },
-                        onOpenDSP = { isDspOpen = true }
+                        onOpenDSP = { isDspOpen = true },
+                        oledMode = playlistOledMode
                     )
                 }
                 LibraryCollection.NONE -> Unit
@@ -273,7 +276,8 @@ fun RootScreen(
                 bottomContentPadding = bottomContentPadding,
                 onBack = { activeHomePlaylist = null },
                 onOpenLrcEditor = { lrcEditorTrack = it },
-                onOpenDSP = { isDspOpen = true }
+                onOpenDSP = { isDspOpen = true },
+                oledMode = playlistOledMode
             )
         } else {
             when (selectedTab) {

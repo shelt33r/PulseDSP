@@ -52,6 +52,7 @@ final class LibraryManager: ObservableObject {
     }
 
     private static let sortOrderKey = "PulseDSP.SortOrder.v1"
+    private static let bookmarkedFoldersKey = "PulseDSP.BookmarkedFolders.v1"
     private let supportedExtensions: Set<String> = ["mp3", "flac", "m4a", "aac", "wav", "aiff", "aif", "alac", "ogg", "opus"]
     private let artworkMemCache = NSCache<NSString, UIImage>()
     private let thumbnailMemCache = NSCache<NSString, UIImage>()
@@ -314,6 +315,126 @@ final class LibraryManager: ObservableObject {
                 self.scanProgress = nil
                 if self.pendingRescan {
                     self.pendingRescan = false
+                    self.rescan()
+                }
+            }
+        }
+    }
+
+    // MARK: - Security-Scoped Folder Bookmarks
+
+    private func loadBookmarkedFoldersData() -> [Data] {
+        UserDefaults.standard.array(forKey: Self.bookmarkedFoldersKey) as? [Data] ?? []
+    }
+
+    private func saveBookmarkedFoldersData(_ bookmarks: [Data]) {
+        UserDefaults.standard.set(bookmarks, forKey: Self.bookmarkedFoldersKey)
+    }
+
+    func addBookmarkedFolder(_ folderURL: URL) {
+        ensureDirectories()
+        let hasAccess = folderURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasAccess {
+                folderURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        // On iOS, security-scoped bookmark data is included automatically with options: [].
+        if let bookmark = try? folderURL.bookmarkData(
+            options: [],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) {
+            var existing = loadBookmarkedFoldersData()
+            let targetPath = folderURL.standardizedFileURL.path
+            var alreadySaved = false
+            for (idx, data) in existing.enumerated() {
+                var isStale = false
+                if let resolved = try? URL(
+                    resolvingBookmarkData: data,
+                    options: [],
+                    relativeTo: nil,
+                    bookmarkDataIsStale: &isStale
+                ) {
+                    if resolved.standardizedFileURL.path == targetPath {
+                        alreadySaved = true
+                        if isStale {
+                            existing[idx] = bookmark
+                        }
+                        break
+                    }
+                }
+            }
+            if !alreadySaved {
+                existing.append(bookmark)
+            }
+            saveBookmarkedFoldersData(existing)
+        }
+
+        importFolder(from: folderURL)
+    }
+
+    /// Re-scans all previously bookmarked folders using iOS security-scoped bookmarks.
+    func refreshBookmarkedFolders() {
+        let bookmarks = loadBookmarkedFoldersData()
+        guard !bookmarks.isEmpty else { return }
+
+        let targetRoot = Self.documentsURL
+        let audioExts = supportedExtensions
+        let includeLyrics = UserDefaults.standard.bool(forKey: PulseSettingsKeys.importExternalLrcEnabled)
+        let importableExts = includeLyrics ? audioExts.union(["lrc", "txt"]) : audioExts
+
+        Task.detached(priority: .utility) {
+            var updatedBookmarks = bookmarks
+            var bookmarksChanged = false
+            var totalCopiedAudio = 0
+
+            for (idx, data) in bookmarks.enumerated() {
+                var isStale = false
+                guard let url = try? URL(
+                    resolvingBookmarkData: data,
+                    options: [],
+                    relativeTo: nil,
+                    bookmarkDataIsStale: &isStale
+                ) else {
+                    continue
+                }
+
+                let hasAccess = url.startAccessingSecurityScopedResource()
+                defer {
+                    if hasAccess {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                }
+
+                if isStale, let refreshed = try? url.bookmarkData(
+                    options: [],
+                    includingResourceValuesForKeys: nil,
+                    relativeTo: nil
+                ) {
+                    updatedBookmarks[idx] = refreshed
+                    bookmarksChanged = true
+                }
+
+                let result = Self.copyDirectoryContents(
+                    from: url,
+                    into: targetRoot,
+                    allowedExtensions: importableExts,
+                    audioExtensions: audioExts
+                )
+                totalCopiedAudio += result.copiedAudio
+            }
+
+            let finalBookmarks = updatedBookmarks
+            let shouldSave = bookmarksChanged
+            let copiedCount = totalCopiedAudio
+
+            await MainActor.run {
+                if shouldSave {
+                    self.saveBookmarkedFoldersData(finalBookmarks)
+                }
+                if copiedCount > 0 {
                     self.rescan()
                 }
             }
@@ -629,26 +750,21 @@ final class LibraryManager: ObservableObject {
                 }
             }
 
-            // Recursive contentsOfDirectory walk (more reliable than FileManager.enumerator on FileProvider URLs).
-            var stack: [URL] = [rootFolder]
-            while let currentDir = stack.popLast() {
-                do {
-                    let children = try fm.contentsOfDirectory(
-                        at: currentDir,
-                        includingPropertiesForKeys: [.isDirectoryKey],
-                        options: [.skipsHiddenFiles]
-                    )
-                    for child in children {
-                        let isDir = (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-                        if isDir {
-                            stack.append(child)
-                        } else {
-                            copyOneFile(child)
-                        }
-                    }
-                } catch let err as NSError {
-                    if err.domain == NSCocoaErrorDomain && (err.code == 257 || err.code == 513) {
-                        permissionDenied = true
+            // Recursive FileManager.enumerator walk skipping hidden and unsupported files.
+            if let enumerator = fm.enumerator(
+                at: rootFolder,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                while let obj = enumerator.nextObject() as? URL {
+                    do {
+                        let res = try obj.resourceValues(forKeys: [.isRegularFileKey])
+                        guard res.isRegularFile == true else { continue }
+                        let ext = obj.pathExtension.lowercased()
+                        guard allowedExtensions.contains(ext) else { continue }
+                        copyOneFile(obj)
+                    } catch {
+                        continue
                     }
                 }
             }
@@ -741,6 +857,64 @@ final class LibraryManager: ObservableObject {
         }
     }
 
+    func cachedArtwork(for track: Track?) -> UIImage? {
+        guard let name = track?.artworkFileName else { return nil }
+        return artworkMemCache.object(forKey: name as NSString)
+    }
+
+    func cachedThumbnail(for track: Track?) -> UIImage? {
+        guard let name = track?.artworkFileName else { return nil }
+        return thumbnailMemCache.object(forKey: name as NSString)
+    }
+
+    func loadArtworkAsync(for track: Track?) async -> UIImage? {
+        guard let name = track?.artworkFileName else { return nil }
+        let key = name as NSString
+        if let cached = artworkMemCache.object(forKey: key) {
+            return cached
+        }
+        let fileURL = artworkDir.appendingPathComponent(name)
+        let decoded: UIImage? = await Task.detached(priority: .userInitiated) {
+            guard let img = UIImage(contentsOfFile: fileURL.path) else { return nil }
+            if #available(iOS 15.0, *) {
+                return img.preparingForDisplay() ?? img
+            }
+            return img
+        }.value
+        if let decoded {
+            artworkMemCache.setObject(decoded, forKey: key)
+        }
+        return decoded
+    }
+
+    func loadThumbnailAsync(for track: Track?) async -> UIImage? {
+        guard let name = track?.artworkFileName else { return nil }
+        let key = name as NSString
+        if let cached = thumbnailMemCache.object(forKey: key) {
+            return cached
+        }
+        let fileURL = artworkDir.appendingPathComponent(name)
+        let decoded: UIImage? = await Task.detached(priority: .utility) {
+            let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+            if let source = CGImageSourceCreateWithURL(fileURL as CFURL, options as CFDictionary) {
+                let thumbOpts: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 128
+                ]
+                if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) {
+                    return UIImage(cgImage: cgThumb)
+                }
+            }
+            return UIImage(contentsOfFile: fileURL.path)
+        }.value
+        if let decoded {
+            thumbnailMemCache.setObject(decoded, forKey: key)
+        }
+        return decoded
+    }
+
     func artworkImage(for track: Track?) -> UIImage? {
         guard let track = track, let name = track.artworkFileName else { return nil }
         let key = name as NSString
@@ -811,7 +985,7 @@ final class LibraryManager: ObservableObject {
             $0.artist != "Неизвестный исполнитель" && !$0.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }) { $0.artist }
 
-        cachedTopArtists = grouped.map { artist, artistTracks in
+        let allArtistMixes = grouped.map { artist, artistTracks in
             let totalPlays = artistTracks.reduce(0) { $0 + (playCounts[$1.id] ?? 0) }
             let score = artistTracks.reduce(0) { $0 + max(1, playCounts[$1.id] ?? 0) }
             let avatar = artistTracks.sorted { lhs, rhs in
@@ -822,20 +996,23 @@ final class LibraryManager: ObservableObject {
             }.first
             return (score, ArtistMix(artist: artist, tracks: artistTracks, totalPlays: totalPlays, avatarTrack: avatar))
         }
-        .sorted { lhs, rhs in
-            if lhs.0 != rhs.0 { return lhs.0 > rhs.0 }
-            return lhs.1.tracks.count > rhs.1.tracks.count
-        }
-        .prefix(12)
-        .map { $0.1 }
 
-        if let top = cachedTopArtists.first {
-            let capped = top.tracks.sorted { (playCounts[$0.id] ?? 0) > (playCounts[$1.id] ?? 0) }
+        cachedTopArtists = allArtistMixes
+            .sorted { lhs, rhs in
+                if lhs.0 != rhs.0 { return lhs.0 > rhs.0 }
+                return lhs.1.tracks.count > rhs.1.tracks.count
+            }
+            .prefix(12)
+            .map { $0.1 }
+
+        let eligibleForRandom = allArtistMixes.map(\.1).filter { $0.tracks.count >= 5 }
+        let randomPool = eligibleForRandom.isEmpty ? allArtistMixes.map(\.1) : eligibleForRandom
+        if let picked = randomPool.randomElement() {
             cachedTopArtistMix = ArtistMix(
-                artist: top.artist,
-                tracks: Array(capped.prefix(15)),
-                totalPlays: top.totalPlays,
-                avatarTrack: top.avatarTrack
+                artist: picked.artist,
+                tracks: Array(picked.tracks.shuffled().prefix(15)),
+                totalPlays: picked.totalPlays,
+                avatarTrack: picked.avatarTrack
             )
         } else {
             cachedTopArtistMix = nil
@@ -863,6 +1040,19 @@ final class LibraryManager: ObservableObject {
         let preferred = tracks.filter { !excludeIds.contains($0.id) }
         let pool = preferred.count >= min(6, tracks.count) ? preferred : tracks
         return Array(pool.shuffled().prefix(maxTracks))
+    }
+
+    func forgottenTracks(excludeIds: Set<String> = [], maxTracks: Int = 15) -> [Track] {
+        guard !tracks.isEmpty else { return [] }
+        let filtered = tracks.filter { !excludeIds.contains($0.id) }
+        let base = filtered.count >= min(6, tracks.count) ? filtered : tracks
+        let sorted = base.sorted { lhs, rhs in
+            let lp = playCounts[lhs.id] ?? 0
+            let rp = playCounts[rhs.id] ?? 0
+            if lp != rp { return lp < rp }
+            return lhs.dateAdded < rhs.dateAdded
+        }
+        return Array(Array(sorted.prefix(25)).shuffled().prefix(maxTracks))
     }
 
     func topArtistsList(maxCount: Int = 12) -> [ArtistMix] {

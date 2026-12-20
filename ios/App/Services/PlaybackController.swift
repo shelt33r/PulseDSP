@@ -259,6 +259,19 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    func previousTrackForce() {
+        guard !queue.isEmpty else { return }
+        if currentIndex - 1 >= 0 {
+            currentIndex -= 1
+            loadAndPlayCurrent()
+        } else if repeatMode == .all {
+            currentIndex = queue.count - 1
+            loadAndPlayCurrent()
+        } else {
+            seek(to: 0)
+        }
+    }
+
     func previousTrack() {
         guard !queue.isEmpty else { return }
         if engine.currentPositionSeconds > 3.0 {
@@ -444,7 +457,47 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - DSP Application
 
+    func playNext(_ track: Track) {
+        if queue.isEmpty || currentTrack == nil {
+            playTrack(track, in: [track], startShuffled: false)
+            return
+        }
+        let insertIdx = min(currentIndex + 1, queue.count)
+        queue.insert(track, at: insertIdx)
+        if !originalQueueBeforeShuffle.isEmpty {
+            if let active = currentTrack,
+               let origIdx = originalQueueBeforeShuffle.firstIndex(of: active) {
+                originalQueueBeforeShuffle.insert(track, at: min(origIdx + 1, originalQueueBeforeShuffle.count))
+            } else {
+                originalQueueBeforeShuffle.append(track)
+            }
+        }
+        persistStateNow()
+    }
+
+    func addToQueue(_ track: Track) {
+        if queue.isEmpty || currentTrack == nil {
+            playTrack(track, in: [track], startShuffled: false)
+            return
+        }
+        queue.append(track)
+        if !originalQueueBeforeShuffle.isEmpty {
+            originalQueueBeforeShuffle.append(track)
+        }
+        persistStateNow()
+    }
+
     func applyDSPSettings() {
+        if dspSettings.globalBypass {
+            engine.setSpeed(1.0)
+            engine.setCompressorBypass(true)
+            engine.setEQBypass(true)
+            engine.setPostEqOutputGainDb(0.0)
+            engine.setLimiterEnabled(false)
+            refreshDiagnostics()
+            publishNowPlayingInfo()
+            return
+        }
         engine.setSpeed(dspSettings.speed)
         let mode: PulseCompressorMode = (dspSettings.compressorMode == .auv3) ? .auv3 : .builtIn
         engine.setCompressorMode(mode)
@@ -542,11 +595,14 @@ final class PlaybackController: ObservableObject {
     }
 
     private func publishNowPlayingInfo() {
+        let center = MPNowPlayingInfoCenter.default()
         guard let track = currentTrack else {
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            center.nowPlayingInfo = nil
+            center.playbackState = .stopped
             return
         }
 
+        let trackId = track.id
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
@@ -554,13 +610,26 @@ final class PlaybackController: ObservableObject {
             MPMediaItemPropertyPlaybackDuration: duration > 0 ? duration : track.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: engine.currentPositionSeconds,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(dspSettings.speed) : 0.0,
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(dspSettings.speed)
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(dspSettings.speed),
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
         ]
 
-        if let art = library?.artworkImage(for: track) {
+        if let art = library?.cachedArtwork(for: track) {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: art.size) { _ in art }
         }
 
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        center.nowPlayingInfo = info
+        center.playbackState = isPlaying ? .playing : .paused
+
+        if library?.cachedArtwork(for: track) == nil, let library = library {
+            Task { @MainActor [weak self] in
+                guard let art = await library.loadArtworkAsync(for: track),
+                      let self = self,
+                      self.currentTrack?.id == trackId else { return }
+                var updated = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? info
+                updated[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: art.size) { _ in art }
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = updated
+            }
+        }
     }
 }

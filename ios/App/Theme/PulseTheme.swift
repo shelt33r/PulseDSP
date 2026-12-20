@@ -193,12 +193,24 @@ struct ArtworkImageView: View {
     var cornerRadius: CGFloat = 8
     var size: CGFloat? = nil
 
+    @State private var loadedImage: UIImage? = nil
+
+    private var isThumbnail: Bool {
+        (size ?? 80) <= 64
+    }
+
+    private var cacheKey: String {
+        "\(track?.artworkFileName ?? "")_\(isThumbnail ? "t" : "f")"
+    }
+
     var body: some View {
-        let img: UIImage? = (size ?? 80) <= 64
-            ? library.thumbnailImage(for: track)
-            : library.artworkImage(for: track)
+        let cached: UIImage? = isThumbnail
+            ? library.cachedThumbnail(for: track)
+            : library.cachedArtwork(for: track)
+        let uiImage = cached ?? loadedImage
+
         Group {
-            if let uiImage = img {
+            if let uiImage = uiImage {
                 Image(uiImage: uiImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -217,6 +229,22 @@ struct ArtworkImageView: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .task(id: cacheKey) {
+            if track?.artworkFileName == nil {
+                loadedImage = nil
+                return
+            }
+            if cached != nil {
+                loadedImage = cached
+                return
+            }
+            let img = isThumbnail
+                ? await library.loadThumbnailAsync(for: track)
+                : await library.loadArtworkAsync(for: track)
+            if !Task.isCancelled {
+                loadedImage = img
+            }
+        }
     }
 }
 
@@ -264,7 +292,7 @@ struct StaticBlurredBackdropView: View {
                 }
 
                 if effectiveBlurEnabled {
-                    let darkness = max(0.0, min(1.5, playerBackdropDarkness))
+                    let darkness = max(0.0, min(2.5, playerBackdropDarkness))
                     LinearGradient(
                         colors: [
                             Color.black.opacity(min(1.0, (oledModeEnabled ? 0.30 : 0.21) * darkness)),
@@ -301,7 +329,7 @@ struct StaticBlurredBackdropView: View {
             return
         }
 
-        let art = library.artworkImage(for: track)
+        let art = await library.loadArtworkAsync(for: track)
         let result: BackdropResult? = await withCheckedContinuation { continuation in
             ArtworkBackdropCache.shared.backdrop(for: key, sourceImage: art) { res in
                 continuation.resume(returning: res)
@@ -424,6 +452,18 @@ struct TrackRowView: View {
                     onTap()
                 } label: {
                     Label(strings.play, systemImage: "play.fill")
+                }
+
+                Button {
+                    playback.playNext(track)
+                } label: {
+                    Label(strings.playNext, systemImage: "text.insert")
+                }
+
+                Button {
+                    playback.addToQueue(track)
+                } label: {
+                    Label(strings.addToQueue, systemImage: "text.append")
                 }
 
                 Button {
