@@ -23,6 +23,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 import kotlin.math.roundToInt
 
 class LyricsManager(
@@ -361,6 +362,49 @@ class LyricsManager(
         }
     }
 
+    fun deleteLyrics(track: Track) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                deleteSiblingAndCache(track, "lrc")
+                deleteSiblingAndCache(track, "txt")
+            }
+            resetOffset(track.id)
+            notFoundTrackIds.add(track.id)
+            if (currentTrackId == track.id) {
+                _state.value = LyricsState.NotFound
+            }
+        }
+    }
+
+    private fun deleteSiblingAndCache(track: Track, ext: String) {
+        val targetName = "${track.baseFileNameWithoutExtension}.$ext"
+        val uri = Uri.parse(track.uriString)
+        if (uri.scheme == "file") {
+            val path = uri.path
+            if (path != null) {
+                try {
+                    val sibling = File(File(path).parentFile, targetName)
+                    if (sibling.exists()) sibling.delete()
+                } catch (_: Throwable) {
+                }
+            }
+        } else if (track.parentTreeUri != null) {
+            try {
+                val root = DocumentFile.fromTreeUri(context, Uri.parse(track.parentTreeUri))
+                if (root != null) {
+                    val parentDir = findParentDocument(root, track.uriString) ?: root
+                    parentDir.findFile(targetName)?.delete()
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            val cached = cachedLyricsFile(track, ext)
+            if (cached.exists()) cached.delete()
+        } catch (_: Throwable) {
+        }
+    }
+
     fun saveLrc(lines: List<LyricLine>, track: Track) {
         val serialized = serializeLrcLines(lines)
 
@@ -598,6 +642,84 @@ class LyricsManager(
 
     // --- NetEase Cloud Music Fallback ---
 
+    private fun normalizeForLyricsMatch(raw: String): String {
+        val lower = cleanedSearchTitle(raw).lowercase(Locale.ROOT)
+        val sb = StringBuilder(lower.length)
+        for (ch in lower) {
+            sb.append(if (ch.isLetterOrDigit()) ch else ' ')
+        }
+        return sb.toString().trim().replace(Regex("\\s+"), " ")
+    }
+
+    private fun isCjkCodePoint(cp: Int): Boolean =
+        cp in 0x4E00..0x9FFF ||
+            cp in 0x3400..0x4DBF ||
+            cp in 0x3040..0x30FF ||
+            cp in 0xAC00..0xD7AF
+
+    private fun containsCjk(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            if (isCjkCodePoint(cp)) return true
+            i += Character.charCount(cp)
+        }
+        return false
+    }
+
+    private fun cjkLetterRatio(text: String): Double {
+        var cjk = 0
+        var letters = 0
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            if (isCjkCodePoint(cp)) {
+                cjk++
+                letters++
+            } else if (Character.isLetter(cp)) {
+                letters++
+            }
+            i += Character.charCount(cp)
+        }
+        return if (letters > 0) cjk.toDouble() / letters.toDouble() else 0.0
+    }
+
+    private fun titlesMatchStrictly(trackTitle: String, candidateTitle: String): Boolean {
+        val a = normalizeForLyricsMatch(trackTitle)
+        val b = normalizeForLyricsMatch(candidateTitle)
+        if (a.isEmpty() || b.isEmpty()) return false
+        if (a == b) return true
+        val shorter = if (a.length <= b.length) a else b
+        val longer = if (a.length <= b.length) b else a
+        if (shorter.length >= 4 && longer.contains(shorter)) return true
+        val tokensA = a.split(' ').toSet()
+        val tokensB = b.split(' ').toSet()
+        val overlap = tokensA.intersect(tokensB).size
+        val minCount = minOf(tokensA.size, tokensB.size)
+        return minCount >= 2 && overlap.toDouble() / minCount.toDouble() >= 0.85
+    }
+
+    private fun artistsMatchStrictly(trackArtist: String, candidateArtists: List<String>): Boolean {
+        val trackTokens = trackArtist
+            .replace(Regex("\\s+(?:feat\\.?|ft\\.?|featuring)\\s+", RegexOption.IGNORE_CASE), ",")
+            .split(',', ';', '/')
+            .map { normalizeForLyricsMatch(it) }
+            .filter { it.isNotEmpty() }
+        if (trackTokens.isEmpty()) return true
+        val candTokens = candidateArtists
+            .map { normalizeForLyricsMatch(it) }
+            .filter { it.isNotEmpty() }
+        if (candTokens.isEmpty()) return false
+        for (t in trackTokens) {
+            for (c in candTokens) {
+                if (t == c) return true
+                if (t.length >= 3 && c.contains(t)) return true
+                if (c.length >= 3 && t.contains(c)) return true
+            }
+        }
+        return false
+    }
+
     private fun fetchFromNetEase(track: Track): String? {
         val artistQuery = if (isUnknownArtist(track.artist)) "" else track.artist.trim()
         val titleQuery = cleanedSearchTitle(track.title)
@@ -606,25 +728,38 @@ class LyricsManager(
 
         val ua = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
         val headers = mapOf("Referer" to "https://music.163.com/")
-        val searchUrl = "https://music.163.com/api/search/get?s=${URLEncoder.encode(keyword, "UTF-8")}&type=1&limit=5"
+        val searchUrl = "https://music.163.com/api/search/get?s=${URLEncoder.encode(keyword, "UTF-8")}&type=1&limit=8"
         val searchJson = httpGet(searchUrl, ua, headers) ?: return null
 
         val targetMs = (track.durationSec * 1000.0).roundToInt().toLong()
         val songId = try {
             val songs = JSONObject(searchJson).optJSONObject("result")?.optJSONArray("songs") ?: return null
-            if (songs.length() == 0) return null
-            var bestId: Long = songs.getJSONObject(0).optLong("id", 0L)
-            if (targetMs > 1000L) {
-                for (i in 0 until songs.length()) {
-                    val sObj = songs.getJSONObject(i)
-                    val dur = sObj.optLong("duration", 0L)
-                    if (dur > 0L && kotlin.math.abs(dur - targetMs) <= 10_000L) {
-                        bestId = sObj.optLong("id", bestId)
-                        break
+            var matchedId: Long? = null
+            for (i in 0 until songs.length()) {
+                val sObj = songs.getJSONObject(i)
+                val candTitle = sObj.optString("name", "")
+                if (!titlesMatchStrictly(track.title, candTitle)) continue
+                if (artistQuery.isNotEmpty()) {
+                    val artistsArr = sObj.optJSONArray("artists")
+                    val candArtists = buildList {
+                        if (artistsArr != null) {
+                            for (j in 0 until artistsArr.length()) {
+                                val aName = artistsArr.optJSONObject(j)?.optString("name", "") ?: ""
+                                if (aName.isNotBlank()) add(aName)
+                            }
+                        }
                     }
+                    if (!artistsMatchStrictly(artistQuery, candArtists)) continue
+                }
+                val dur = sObj.optLong("duration", 0L)
+                if (targetMs > 1000L && dur > 0L && kotlin.math.abs(dur - targetMs) > 4_000L) continue
+                val id = sObj.optLong("id", 0L)
+                if (id > 0L) {
+                    matchedId = id
+                    break
                 }
             }
-            bestId.takeIf { it > 0L }
+            matchedId
         } catch (_: Throwable) {
             null
         } ?: return null
@@ -641,7 +776,13 @@ class LyricsManager(
                     .replace("\r\n", "\n")
                     .replace("\r", "\n")
                     .trim()
-                if (normalized.isEmpty() || normalized.contains("纯音乐，请欣赏")) null else normalized
+                if (normalized.isEmpty() || normalized.contains("纯音乐，请欣赏")) {
+                    null
+                } else if (!containsCjk(track.title) && !containsCjk(artistQuery) && cjkLetterRatio(normalized) > 0.25) {
+                    null
+                } else {
+                    normalized
+                }
             }
         } catch (_: Throwable) {
             null

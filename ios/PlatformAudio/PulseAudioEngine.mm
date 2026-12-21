@@ -47,12 +47,14 @@ struct DecoderCommand {
         None,
         Load,
         Seek,
+        ReconfigureSampleRate,
         Stop,
         Quit
     };
     Type type{Type::None};
     NSURL *url{nil};
     double seekSeconds{0.0};
+    double sampleRate{0.0};
     bool autoPlay{false};
 };
 } // namespace
@@ -97,6 +99,7 @@ struct DecoderCommand {
     DecoderCommand _pendingCmd;
     bool _hasPendingCmd;
     ExtAudioFileRef _extFile;
+    NSURL *_currentURL;
     int64_t _decoderFileFramePos;
 }
 
@@ -349,41 +352,83 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
 - (void)updateRemoteIOSampleRate:(double)sampleRate {
     if (sampleRate <= 8000.0) return;
-    _hardwareSampleRate.store(sampleRate);
-    _pipeline.setSampleRate(sampleRate);
 
-    if (!_remoteIO) return;
-
-    std::lock_guard<std::mutex> ioLock(_remoteIOMutex);
-    const BOOL wasStarted = _remoteIOStarted;
-    if (wasStarted) {
-        AudioOutputUnitStop(_remoteIO);
-        _remoteIOStarted = NO;
+    const double oldSr = _hardwareSampleRate.load(std::memory_order_relaxed);
+    const double base = _seekBaseSeconds.load(std::memory_order_relaxed);
+    const double consumed = _consumedFramesAccum.load(std::memory_order_relaxed);
+    const double dur = _durationSeconds.load(std::memory_order_relaxed);
+    double currentPos = base + (oldSr > 0.0 ? (consumed / oldSr) : 0.0);
+    if (dur > 0.0) {
+        currentPos = std::clamp(currentPos, 0.0, dur);
     }
-    AudioUnitUninitialize(_remoteIO);
 
-    AudioStreamBasicDescription streamFormat{};
-    streamFormat.mSampleRate = sampleRate;
-    streamFormat.mFormatID = kAudioFormatLinearPCM;
-    streamFormat.mFormatFlags = kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved;
-    streamFormat.mBytesPerPacket = sizeof(float);
-    streamFormat.mFramesPerPacket = 1;
-    streamFormat.mBytesPerFrame = sizeof(float);
-    streamFormat.mChannelsPerFrame = 2;
-    streamFormat.mBitsPerChannel = 32;
+    // Silence callback briefly while RemoteIO and ExtAudioFile switch to the new sample rate.
+    _audioReady.store(false, std::memory_order_release);
 
-    AudioUnitSetProperty(_remoteIO,
-                         kAudioUnitProperty_StreamFormat,
-                         kAudioUnitScope_Input,
-                         0,
-                         &streamFormat,
-                         sizeof(streamFormat));
-    AudioUnitInitialize(_remoteIO);
-
-    if (wasStarted) {
-        if (AudioOutputUnitStart(_remoteIO) == noErr) {
-            _remoteIOStarted = YES;
+    if (_remoteIO) {
+        std::lock_guard<std::mutex> ioLock(_remoteIOMutex);
+        const BOOL wasStarted = _remoteIOStarted;
+        if (wasStarted) {
+            AudioOutputUnitStop(_remoteIO);
+            _remoteIOStarted = NO;
         }
+        AudioUnitUninitialize(_remoteIO);
+
+        _hardwareSampleRate.store(sampleRate, std::memory_order_relaxed);
+        _pipeline.setSampleRate(sampleRate);
+
+        AudioStreamBasicDescription streamFormat{};
+        streamFormat.mSampleRate = sampleRate;
+        streamFormat.mFormatID = kAudioFormatLinearPCM;
+        streamFormat.mFormatFlags = kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved;
+        streamFormat.mBytesPerPacket = sizeof(float);
+        streamFormat.mFramesPerPacket = 1;
+        streamFormat.mBytesPerFrame = sizeof(float);
+        streamFormat.mChannelsPerFrame = 2;
+        streamFormat.mBitsPerChannel = 32;
+
+        AudioUnitSetProperty(_remoteIO,
+                             kAudioUnitProperty_StreamFormat,
+                             kAudioUnitScope_Input,
+                             0,
+                             &streamFormat,
+                             sizeof(streamFormat));
+        AudioUnitInitialize(_remoteIO);
+
+        if (wasStarted) {
+            if (AudioOutputUnitStart(_remoteIO) == noErr) {
+                _remoteIOStarted = YES;
+            }
+        }
+    } else {
+        _hardwareSampleRate.store(sampleRate, std::memory_order_relaxed);
+        _pipeline.setSampleRate(sampleRate);
+    }
+
+    bool shouldNotify = false;
+    {
+        std::lock_guard<std::mutex> lock(_cmdMutex);
+        if (_hasPendingCmd) {
+            if (_pendingCmd.type == DecoderCommand::Type::Seek ||
+                _pendingCmd.type == DecoderCommand::Type::ReconfigureSampleRate) {
+                // Preserve pending target seek position and apply the latest sample rate.
+                _pendingCmd.type = DecoderCommand::Type::ReconfigureSampleRate;
+                _pendingCmd.sampleRate = sampleRate;
+                shouldNotify = true;
+            }
+            // If Load/Stop/Quit is already pending, it will pick up the updated _hardwareSampleRate.
+        } else {
+            _consumedFramesAccum.store(0.0, std::memory_order_relaxed);
+            _seekBaseSeconds.store(currentPos, std::memory_order_relaxed);
+            _pendingCmd.type = DecoderCommand::Type::ReconfigureSampleRate;
+            _pendingCmd.seekSeconds = currentPos;
+            _pendingCmd.sampleRate = sampleRate;
+            _hasPendingCmd = true;
+            shouldNotify = true;
+        }
+    }
+    if (shouldNotify) {
+        _cmdCV.notify_one();
     }
 }
 
@@ -647,6 +692,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                         ExtAudioFileDispose(_extFile);
                         _extFile = nullptr;
                     }
+                    _currentURL = nil;
                     break;
                 } else if (cmd.type == DecoderCommand::Type::Stop) {
                     _audioReady.store(false, std::memory_order_release);
@@ -655,6 +701,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                         ExtAudioFileDispose(_extFile);
                         _extFile = nullptr;
                     }
+                    _currentURL = nil;
                     _pipeline.ringBuffer().clear();
                     _pipeline.resetDSPState();
                     _consumedFramesAccum.store(0.0);
@@ -716,6 +763,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                                                 sizeof(clientFmt),
                                                 &clientFmt);
                         _extFile = openedFile;
+                        _currentURL = cmd.url;
 
                         double initialPos = 0.0;
                         if (cmd.seekSeconds > 0.0) {
@@ -752,6 +800,59 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
                         [self refillRingBufferWithScratch:decodeScratch targetFrames:kHighWatermarkFrames];
                         _audioReady.store(true, std::memory_order_release);
+                    }
+                    continue;
+                } else if (cmd.type == DecoderCommand::Type::ReconfigureSampleRate) {
+                    if (_extFile) {
+                        _audioReady.store(false, std::memory_order_release);
+                        const double newHwSr = cmd.sampleRate > 8000.0
+                            ? cmd.sampleRate
+                            : _hardwareSampleRate.load(std::memory_order_relaxed);
+                        const double srcSr = _sourceSampleRate.load(std::memory_order_relaxed);
+                        const double duration = _durationSeconds.load(std::memory_order_relaxed);
+                        const double clampedSec = std::clamp(cmd.seekSeconds, 0.0, std::max(0.0, duration));
+
+                        AudioStreamBasicDescription clientFmt{};
+                        clientFmt.mSampleRate = newHwSr;
+                        clientFmt.mFormatID = kAudioFormatLinearPCM;
+                        clientFmt.mFormatFlags = kAudioFormatFlagsNativeFloatPacked;
+                        clientFmt.mBytesPerPacket = sizeof(float) * 2;
+                        clientFmt.mFramesPerPacket = 1;
+                        clientFmt.mBytesPerFrame = sizeof(float) * 2;
+                        clientFmt.mChannelsPerFrame = 2;
+                        clientFmt.mBitsPerChannel = 32;
+
+                        OSStatus setErr = ExtAudioFileSetProperty(_extFile,
+                                                                  kExtAudioFileProperty_ClientDataFormat,
+                                                                  sizeof(clientFmt),
+                                                                  &clientFmt);
+                        if (setErr != noErr && _currentURL) {
+                            ExtAudioFileDispose(_extFile);
+                            _extFile = nullptr;
+                            ExtAudioFileRef reopened = nullptr;
+                            if (ExtAudioFileOpenURL((__bridge CFURLRef)_currentURL, &reopened) == noErr && reopened) {
+                                ExtAudioFileSetProperty(reopened,
+                                                        kExtAudioFileProperty_ClientDataFormat,
+                                                        sizeof(clientFmt),
+                                                        &clientFmt);
+                                _extFile = reopened;
+                            }
+                        }
+
+                        if (_extFile) {
+                            const SInt64 targetFileFrame = static_cast<SInt64>(clampedSec * srcSr);
+                            ExtAudioFileSeek(_extFile, targetFileFrame);
+
+                            _pipeline.ringBuffer().clear();
+                            _pipeline.resetDSPState();
+                            _consumedFramesAccum.store(0.0, std::memory_order_relaxed);
+                            _seekBaseSeconds.store(clampedSec, std::memory_order_relaxed);
+                            _eofReached.store(false, std::memory_order_relaxed);
+                            _trackFinishedDispatched.store(false, std::memory_order_relaxed);
+
+                            [self refillRingBufferWithScratch:decodeScratch targetFrames:kHighWatermarkFrames];
+                            _audioReady.store(true, std::memory_order_release);
+                        }
                     }
                     continue;
                 }
@@ -806,6 +907,10 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 #pragma mark - Transport Controls
 
 - (void)ensureRemoteIOStarted {
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    NSError *err = nil;
+    [session setActive:YES error:&err];
+
     std::lock_guard<std::mutex> ioLock(_remoteIOMutex);
     if (_remoteIO && !_remoteIOStarted) {
         if (AudioOutputUnitStart(_remoteIO) == noErr) {

@@ -628,6 +628,11 @@ struct FullPlayerView: View {
                     } label: {
                         Label(strings.saveLyricsToLrc, systemImage: "square.and.arrow.down")
                     }
+                    Button(role: .destructive) {
+                        lyricsManager.deleteLyrics(for: t)
+                    } label: {
+                        Label(strings.deleteLyrics, systemImage: "trash")
+                    }
                 default:
                     EmptyView()
                 }

@@ -279,11 +279,18 @@ struct StaticBlurredBackdropView: View {
     }
 
     var body: some View {
+        let displayedBackdrop: UIImage? = {
+            guard effectiveBlurEnabled else { return nil }
+            if let img = backdropImage { return img }
+            guard let track = track else { return nil }
+            return ArtworkBackdropCache.shared.cachedBackdrop(for: track.artworkFileName ?? track.id)?.image
+        }()
+
         GeometryReader { geo in
             ZStack {
                 PulseTheme.playerBackground(oled: oledModeEnabled)
 
-                if effectiveBlurEnabled, let img = backdropImage {
+                if let img = displayedBackdrop {
                     Image(uiImage: img)
                         .resizable()
                         .aspectRatio(contentMode: .fill)

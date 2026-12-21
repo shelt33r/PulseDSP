@@ -1228,15 +1228,7 @@ final class LibraryManager: ObservableObject {
         let groups = buckets.compactMap { key, value -> AlbumGroup? in
             guard value.tracks.count >= 2 else { return nil }
             let sortedTracks = Self.sortedForAlbum(value.tracks)
-            let artistCounts = Dictionary(
-                grouping: sortedTracks.compactMap { Self.validArtistName(for: $0.artist) },
-                by: { $0.lowercased() }
-            )
-            let topArtists = artistCounts.values
-                .sorted { $0.count > $1.count }
-                .prefix(2)
-                .compactMap { $0.first }
-            let artistDisplay: String? = topArtists.isEmpty ? nil : topArtists.joined(separator: ", ")
+            let artistDisplay = Self.albumArtistDisplay(for: sortedTracks)
             let coverTrack = sortedTracks.first(where: { $0.artworkFileName != nil }) ?? sortedTracks.first
             return AlbumGroup(
                 id: key,
@@ -1251,6 +1243,46 @@ final class LibraryManager: ObservableObject {
         let byKey = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
         cachedAlbumGroups = (tracksRevision, groups, byKey)
         return groups
+    }
+
+    private nonisolated static func splitArtistTokens(from rawArtist: String) -> [String] {
+        guard let valid = validArtistName(for: rawArtist) else { return [] }
+        let normalized = valid.replacingOccurrences(
+            of: #"\s+(?:feat\.?|ft\.?|featuring)\s+"#,
+            with: ", ",
+            options: [.regularExpression, .caseInsensitive]
+        )
+        return normalized
+            .components(separatedBy: CharacterSet(charactersIn: ",;/"))
+            .compactMap { part -> String? in
+                let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+                return validArtistName(for: trimmed)
+            }
+    }
+
+    private nonisolated static func albumArtistDisplay(for tracks: [Track]) -> String? {
+        var counts: [String: (name: String, count: Int, order: Int)] = [:]
+        var nextOrder = 0
+        for track in tracks {
+            for artist in splitArtistTokens(from: track.artist) {
+                let key = artist.lowercased()
+                if var entry = counts[key] {
+                    entry.count += 1
+                    counts[key] = entry
+                } else {
+                    counts[key] = (name: artist, count: 1, order: nextOrder)
+                    nextOrder += 1
+                }
+            }
+        }
+        let top = counts.values
+            .sorted {
+                if $0.count != $1.count { return $0.count > $1.count }
+                return $0.order < $1.order
+            }
+            .prefix(2)
+            .map(\.name)
+        return top.isEmpty ? nil : top.joined(separator: ", ")
     }
 
     func albumGroup(forKey key: String) -> AlbumGroup? {

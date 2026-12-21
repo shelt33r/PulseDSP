@@ -260,6 +260,24 @@ final class LyricsManager: ObservableObject {
         return matches.count
     }
 
+    func deleteLyrics(for track: Track) {
+        let fm = FileManager.default
+        let candidates = [
+            track.lrcURL,
+            track.txtLyricsURL,
+            Self.cachedLyricsURL(for: track, ext: "lrc"),
+            Self.cachedLyricsURL(for: track, ext: "txt")
+        ]
+        for url in candidates where fm.fileExists(atPath: url.path) {
+            try? fm.removeItem(at: url)
+        }
+        resetOffset(for: track.id)
+        notFoundTrackIDs.insert(track.id)
+        if currentTrackID == track.id {
+            state = .notFound
+        }
+    }
+
     nonisolated static func parseLrcWithCoreDSP(_ content: String) -> [LyricLine] {
         let doc = content.withCString { cStr in
             pulse_lrc_parse(cStr)
@@ -572,7 +590,12 @@ final class LyricsManager: ObservableObject {
     private struct NetEaseSearchResponse: Decodable {
         struct Result: Decodable {
             struct Song: Decodable {
+                struct Artist: Decodable {
+                    let name: String?
+                }
                 let id: Int64
+                let name: String?
+                let artists: [Artist]?
                 let duration: Int64?
             }
             let songs: [Song]?
@@ -587,6 +610,87 @@ final class LyricsManager: ObservableObject {
         let lrc: LrcBlock?
     }
 
+    private nonisolated static func normalizeForLyricsMatch(_ raw: String) -> String {
+        let lower = cleanedSearchTitle(raw).lowercased()
+        let stripped = lower.unicodeScalars.map { scalar -> Character in
+            if CharacterSet.alphanumerics.contains(scalar) {
+                return Character(scalar)
+            }
+            return " "
+        }
+        return String(stripped)
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+    }
+
+    private nonisolated static func containsCJK(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            let v = scalar.value
+            return (0x4E00...0x9FFF).contains(v) || // CJK Unified Ideographs
+                   (0x3400...0x4DBF).contains(v) || // CJK Extension A
+                   (0x3040...0x30FF).contains(v) || // Hiragana & Katakana
+                   (0xAC00...0xD7AF).contains(v)    // Hangul
+        }
+    }
+
+    private nonisolated static func cjkLetterRatio(_ text: String) -> Double {
+        var cjk = 0
+        var letters = 0
+        for scalar in text.unicodeScalars {
+            let v = scalar.value
+            let isCJK = (0x4E00...0x9FFF).contains(v) ||
+                        (0x3400...0x4DBF).contains(v) ||
+                        (0x3040...0x30FF).contains(v) ||
+                        (0xAC00...0xD7AF).contains(v)
+            if isCJK {
+                cjk += 1
+                letters += 1
+            } else if CharacterSet.letters.contains(scalar) {
+                letters += 1
+            }
+        }
+        return letters > 0 ? Double(cjk) / Double(letters) : 0.0
+    }
+
+    private nonisolated static func titlesMatchStrictly(trackTitle: String, candidateTitle: String) -> Bool {
+        let a = normalizeForLyricsMatch(trackTitle)
+        let b = normalizeForLyricsMatch(candidateTitle)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if a == b { return true }
+        let shorter = a.count <= b.count ? a : b
+        let longer = a.count <= b.count ? b : a
+        if shorter.count >= 4 && longer.contains(shorter) {
+            return true
+        }
+        let tokensA = Set(a.split(separator: " "))
+        let tokensB = Set(b.split(separator: " "))
+        let overlap = tokensA.intersection(tokensB).count
+        let minCount = min(tokensA.count, tokensB.count)
+        return minCount >= 2 && Double(overlap) / Double(minCount) >= 0.85
+    }
+
+    private nonisolated static func artistsMatchStrictly(trackArtist: String, candidateArtists: [String]) -> Bool {
+        let trackTokens = trackArtist
+            .replacingOccurrences(of: #"\s+(?:feat\.?|ft\.?|featuring)\s+"#, with: ",", options: [.regularExpression, .caseInsensitive])
+            .components(separatedBy: CharacterSet(charactersIn: ",;/"))
+            .map { normalizeForLyricsMatch($0) }
+            .filter { !$0.isEmpty }
+        guard !trackTokens.isEmpty else { return true }
+        let candTokens = candidateArtists
+            .map { normalizeForLyricsMatch($0) }
+            .filter { !$0.isEmpty }
+        guard !candTokens.isEmpty else { return false }
+
+        for t in trackTokens {
+            for c in candTokens {
+                if t == c { return true }
+                if t.count >= 3 && c.contains(t) { return true }
+                if c.count >= 3 && t.contains(c) { return true }
+            }
+        }
+        return false
+    }
+
     private nonisolated static func fetchFromNetEase(track: Track) async -> String? {
         let artistQuery = isUnknownArtist(track.artist) ? "" : track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
         let titleQuery = cleanedSearchTitle(track.title)
@@ -597,7 +701,7 @@ final class LyricsManager: ObservableObject {
         searchComps?.queryItems = [
             URLQueryItem(name: "s", value: keyword),
             URLQueryItem(name: "type", value: "1"),
-            URLQueryItem(name: "limit", value: "5")
+            URLQueryItem(name: "limit", value: "8")
         ]
         guard let searchURL = searchComps?.url else { return nil }
 
@@ -614,16 +718,26 @@ final class LyricsManager: ObservableObject {
         }
 
         let targetMs = Int64((track.duration * 1000.0).rounded())
-        let chosen: NetEaseSearchResponse.Result.Song = {
-            if targetMs > 1000,
-               let match = songs.first(where: { song in
-                   guard let dur = song.duration, dur > 0 else { return false }
-                   return abs(dur - targetMs) <= 10_000
-               }) {
-                return match
+        guard let chosen = songs.first(where: { song in
+            guard let candTitle = song.name,
+                  titlesMatchStrictly(trackTitle: track.title, candidateTitle: candTitle) else {
+                return false
             }
-            return songs[0]
-        }()
+            if !artistQuery.isEmpty {
+                let candArtists = song.artists?.compactMap(\.name) ?? []
+                guard artistsMatchStrictly(trackArtist: artistQuery, candidateArtists: candArtists) else {
+                    return false
+                }
+            }
+            if targetMs > 1000, let dur = song.duration, dur > 0 {
+                guard abs(dur - targetMs) <= 4_000 else {
+                    return false
+                }
+            }
+            return true
+        }) else {
+            return nil
+        }
 
         var lyrComps = URLComponents(string: "https://music.163.com/api/song/lyric")
         lyrComps?.queryItems = [
@@ -652,6 +766,10 @@ final class LyricsManager: ObservableObject {
             .replacingOccurrences(of: "\r", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if normalized.isEmpty || normalized.contains("纯音乐，请欣赏") {
+            return nil
+        }
+        // Reject mostly-CJK lyrics when the track metadata itself has no CJK characters.
+        if !containsCJK(track.title) && !containsCJK(artistQuery) && cjkLetterRatio(normalized) > 0.25 {
             return nil
         }
         return normalized

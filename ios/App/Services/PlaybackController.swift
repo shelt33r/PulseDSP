@@ -147,7 +147,12 @@ final class PlaybackController: ObservableObject {
         engine.updateBufferDuration(forBackground: !isActive)
         refreshDiagnostics()
         updateTimerState()
-        if !isActive {
+        if isActive {
+            UIApplication.shared.beginReceivingRemoteControlEvents()
+            if currentTrack != nil {
+                publishNowPlayingInfo()
+            }
+        } else {
             persistStateNow()
         }
     }
@@ -465,6 +470,7 @@ final class PlaybackController: ObservableObject {
         seekRevision &+= 1
         onTrackChangedForLyrics?(track)
         applyCurrentReplayGain()
+        prewarmBackdrop(for: track)
 
         do {
             try engine.load(track.fileURL, initialPositionSeconds: initialPos, startPlaying: true)
@@ -577,6 +583,7 @@ final class PlaybackController: ObservableObject {
         isPlaying = false
         seekRevision &+= 1
         onTrackChangedForLyrics?(track)
+        prewarmBackdrop(for: track)
 
         _ = try? engine.load(track.fileURL, initialPositionSeconds: clampedPos, startPlaying: false)
         publishNowPlayingInfo(elapsedOverride: clampedPos)
@@ -668,6 +675,17 @@ final class PlaybackController: ObservableObject {
     func applyCurrentReplayGain() {
         let gainDb = replayGainManager.computeGainDb(for: currentTrack, settings: dspSettings)
         engine.setReplayGainDb(gainDb)
+    }
+
+    private func prewarmBackdrop(for track: Track) {
+        let blurEnabled = UserDefaults.standard.object(forKey: PulseSettingsKeys.playerBlurEnabled) as? Bool ?? true
+        guard blurEnabled, let library = library else { return }
+        let key = track.artworkFileName ?? track.id
+        if ArtworkBackdropCache.shared.cachedBackdrop(for: key) != nil { return }
+        Task { @MainActor in
+            guard let art = await library.loadArtworkAsync(for: track) else { return }
+            ArtworkBackdropCache.shared.backdrop(for: key, sourceImage: art) { _ in }
+        }
     }
 
     var compressorGainReductionDb: Float {

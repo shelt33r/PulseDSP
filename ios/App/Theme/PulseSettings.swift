@@ -341,6 +341,8 @@ struct PulseStrings: Sendable {
     var offsetSavedToLrc: String { isEnglish ? "Timing saved to .lrc" : "Тайминг сохранён в .lrc" }
     var saveLyricsToLrc: String { isEnglish ? "Save to .lrc" : "Сохранить в .lrc" }
     var lyricsSavedToFile: String { isEnglish ? "Lyrics saved" : "Текст сохранён" }
+    var deleteLyrics: String { isEnglish ? "Delete lyrics" : "Удалить текст" }
+    var lyricsDeleted: String { isEnglish ? "Lyrics deleted" : "Текст удалён" }
     var versionLabel: String { isEnglish ? "Version" : "Версия" }
 
     // LRC Editor

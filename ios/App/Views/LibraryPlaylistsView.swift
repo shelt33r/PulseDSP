@@ -54,26 +54,46 @@ struct LibraryPlaylistsView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .alert(strings.isEnglish ? "New Playlist" : "Новый плейлист", isPresented: $showCreateAlert) {
-            TextField(strings.isEnglish ? "Name" : "Название", text: $newPlaylistName)
-            Button(strings.done) {
-                playlistManager.createPlaylist(name: newPlaylistName)
-                newPlaylistName = ""
-            }
-            Button(strings.cancel, role: .cancel) { newPlaylistName = "" }
+        .sheet(isPresented: $showCreateAlert) {
+            PlaylistNamePromptSheet(
+                title: strings.isEnglish ? "New Playlist" : "Новый плейлист",
+                placeholder: strings.isEnglish ? "Name" : "Название",
+                cancelTitle: strings.cancel,
+                doneTitle: strings.done,
+                oledModeEnabled: oledModeEnabled,
+                text: $newPlaylistName,
+                onCancel: {
+                    newPlaylistName = ""
+                    showCreateAlert = false
+                },
+                onConfirm: {
+                    playlistManager.createPlaylist(name: newPlaylistName)
+                    newPlaylistName = ""
+                    showCreateAlert = false
+                }
+            )
         }
-        .alert(strings.isEnglish ? "Rename Playlist" : "Переименовать плейлист", isPresented: Binding(
+        .sheet(isPresented: Binding(
             get: { renameTarget != nil },
             set: { if !$0 { renameTarget = nil } }
         )) {
-            TextField(strings.isEnglish ? "Name" : "Название", text: $renameText)
-            Button(strings.done) {
-                if let target = renameTarget {
-                    playlistManager.renamePlaylist(id: target.id, newName: renameText)
+            PlaylistNamePromptSheet(
+                title: strings.isEnglish ? "Rename Playlist" : "Переименовать плейлист",
+                placeholder: strings.isEnglish ? "Name" : "Название",
+                cancelTitle: strings.cancel,
+                doneTitle: strings.done,
+                oledModeEnabled: oledModeEnabled,
+                text: $renameText,
+                onCancel: {
+                    renameTarget = nil
+                },
+                onConfirm: {
+                    if let target = renameTarget {
+                        playlistManager.renamePlaylist(id: target.id, newName: renameText)
+                    }
+                    renameTarget = nil
                 }
-                renameTarget = nil
-            }
-            Button(strings.cancel, role: .cancel) { renameTarget = nil }
+            )
         }
         .fileImporter(
             isPresented: $showM3uImporter,
@@ -459,5 +479,88 @@ struct PlaylistDetailView: View {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeName).m3u8")
         try? text.write(to: url, atomically: true, encoding: .utf8)
         DocumentPickerPresenter.shared.presentShareSheet(for: url)
+    }
+}
+
+private struct PlaylistNamePromptSheet: View {
+    let title: String
+    let placeholder: String
+    let cancelTitle: String
+    let doneTitle: String
+    let oledModeEnabled: Bool
+    @Binding var text: String
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    @FocusState private var isFieldFocused: Bool
+
+    private var canConfirm: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        ZStack {
+            PulseTheme.background(oled: oledModeEnabled)
+                .ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 16) {
+                Text(title)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity, alignment: .center)
+
+                TextField(placeholder, text: $text)
+                    .font(.system(size: 16))
+                    .foregroundColor(.white)
+                    .tint(PulseTheme.accent)
+                    .submitLabel(.done)
+                    .onSubmit {
+                        if canConfirm { onConfirm() }
+                    }
+                    .focused($isFieldFocused)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 46)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.white.opacity(0.16), lineWidth: 0.75)
+                    )
+
+                HStack(spacing: 12) {
+                    Button(action: onCancel) {
+                        Text(cancelTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(PulseTheme.secondaryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
+                    Button(action: onConfirm) {
+                        Text(doneTitle)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(canConfirm ? PulseTheme.accent : PulseTheme.accent.opacity(0.35))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .disabled(!canConfirm)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+            .padding(.bottom, 16)
+        }
+        .presentationDetents([.height(210)])
+        .presentationDragIndicator(.visible)
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                isFieldFocused = true
+            }
+        }
     }
 }

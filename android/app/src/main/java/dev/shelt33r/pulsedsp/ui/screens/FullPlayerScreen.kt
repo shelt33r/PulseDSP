@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatQuote
@@ -475,6 +476,15 @@ fun FullPlayerScreen(
                                             if (lyricsManager.saveCurrentLyricsToFile(activeTrack)) {
                                                 android.widget.Toast.makeText(ctx, s.lyricsSavedToFile, android.widget.Toast.LENGTH_SHORT).show()
                                             }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(s.deleteLyrics, color = Color(0xFFFF453A)) },
+                                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFFF453A)) },
+                                        onClick = {
+                                            lyricsMenuExpanded = false
+                                            lyricsManager.deleteLyrics(activeTrack)
+                                            android.widget.Toast.makeText(ctx, s.lyricsDeleted, android.widget.Toast.LENGTH_SHORT).show()
                                         }
                                     )
                                 }

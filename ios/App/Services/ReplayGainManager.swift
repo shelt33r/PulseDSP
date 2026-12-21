@@ -85,7 +85,7 @@ final class ReplayGainManager: ObservableObject {
         isScanning = true
 
         let existingSnapshot = records
-        scanTask = Task.detached(priority: .utility) { [weak self] in
+        scanTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             var working = existingSnapshot
 
@@ -96,58 +96,65 @@ final class ReplayGainManager: ObservableObject {
             }
 
             let total = pending.count
-            for (idx, track) in pending.enumerated() {
-                if Task.isCancelled { break }
-                let progress = ReplayGainScanProgress(
-                    processedCount: idx + 1,
-                    totalCount: total,
-                    currentFileName: track.fileName
-                )
+            guard total > 0 else {
                 await MainActor.run {
-                    self.scanProgress = progress
+                    self.isScanning = false
+                    self.scanProgress = nil
+                }
+                return
+            }
+
+            let concurrency = max(2, min(4, ProcessInfo.processInfo.activeProcessorCount - 1))
+            var nextIndex = 0
+            var completedCount = 0
+            var lastFlushedCount = 0
+
+            await withTaskGroup(of: ReplayGainRecord.self) { group in
+                let initialBatch = min(concurrency, total)
+                for _ in 0..<initialBatch {
+                    let track = pending[nextIndex]
+                    nextIndex += 1
+                    group.addTask(priority: .userInitiated) {
+                        await Self.scanSingleTrack(track)
+                    }
                 }
 
-                let url = track.fileURL
-                let albumKey = LibraryManager.normalizedAlbumKey(for: track.album)
-                let tags = await Self.readReplayGainTags(from: url)
+                for await record in group {
+                    if Task.isCancelled {
+                        group.cancelAll()
+                        break
+                    }
+                    working[record.trackId] = record
+                    completedCount += 1
 
-                let record: ReplayGainRecord
-                if tags.trackGainDb != nil || tags.albumGainDb != nil {
-                    record = ReplayGainRecord(
-                        trackId: track.id,
-                        fileSize: track.fileSize,
-                        modifiedTime: track.modifiedDate.timeIntervalSince1970,
-                        trackLufs: nil,
-                        trackPeak: tags.trackPeak,
-                        trackGainTagDb: tags.trackGainDb,
-                        albumGainTagDb: tags.albumGainDb,
-                        albumKey: albumKey
+                    let fileName = pending.first(where: { $0.id == record.trackId })?.fileName ?? ""
+                    let progress = ReplayGainScanProgress(
+                        processedCount: completedCount,
+                        totalCount: total,
+                        currentFileName: fileName
                     )
-                } else if let measured = await Self.measureLoudness(url: url) {
-                    record = ReplayGainRecord(
-                        trackId: track.id,
-                        fileSize: track.fileSize,
-                        modifiedTime: track.modifiedDate.timeIntervalSince1970,
-                        trackLufs: measured.lufs,
-                        trackPeak: measured.peak,
-                        albumKey: albumKey
-                    )
-                } else {
-                    record = ReplayGainRecord(
-                        trackId: track.id,
-                        fileSize: track.fileSize,
-                        modifiedTime: track.modifiedDate.timeIntervalSince1970,
-                        albumKey: albumKey
-                    )
-                }
 
-                working[track.id] = record
-                let snapshot = working
-                await MainActor.run {
-                    self.records = snapshot
-                }
-                if (idx + 1) % 12 == 0 || idx + 1 == total {
-                    Self.saveRecordsToDisk(snapshot)
+                    if completedCount - lastFlushedCount >= 12 || completedCount == total {
+                        lastFlushedCount = completedCount
+                        let snapshot = working
+                        Self.saveRecordsToDisk(snapshot)
+                        await MainActor.run {
+                            self.records = snapshot
+                            self.scanProgress = progress
+                        }
+                    } else {
+                        await MainActor.run {
+                            self.scanProgress = progress
+                        }
+                    }
+
+                    if nextIndex < total && !Task.isCancelled {
+                        let nextTrack = pending[nextIndex]
+                        nextIndex += 1
+                        group.addTask(priority: .userInitiated) {
+                            await Self.scanSingleTrack(nextTrack)
+                        }
+                    }
                 }
             }
 
@@ -184,6 +191,41 @@ final class ReplayGainManager: ObservableObject {
                 self.scanProgress = nil
             }
         }
+    }
+
+    nonisolated private static func scanSingleTrack(_ track: Track) async -> ReplayGainRecord {
+        let url = track.fileURL
+        let albumKey = LibraryManager.normalizedAlbumKey(for: track.album)
+        let tags = await readReplayGainTags(from: url)
+
+        if tags.trackGainDb != nil || tags.albumGainDb != nil {
+            return ReplayGainRecord(
+                trackId: track.id,
+                fileSize: track.fileSize,
+                modifiedTime: track.modifiedDate.timeIntervalSince1970,
+                trackLufs: nil,
+                trackPeak: tags.trackPeak,
+                trackGainTagDb: tags.trackGainDb,
+                albumGainTagDb: tags.albumGainDb,
+                albumKey: albumKey
+            )
+        }
+        if let measured = await measureLoudness(url: url) {
+            return ReplayGainRecord(
+                trackId: track.id,
+                fileSize: track.fileSize,
+                modifiedTime: track.modifiedDate.timeIntervalSince1970,
+                trackLufs: measured.lufs,
+                trackPeak: measured.peak,
+                albumKey: albumKey
+            )
+        }
+        return ReplayGainRecord(
+            trackId: track.id,
+            fileSize: track.fileSize,
+            modifiedTime: track.modifiedDate.timeIntervalSince1970,
+            albumKey: albumKey
+        )
     }
 
     func cancelScan() {
@@ -272,9 +314,31 @@ final class ReplayGainManager: ObservableObject {
         return out
     }
 
-    // MARK: - Offline Loudness Analysis (AVAssetReader -> CoreDSP LoudnessMeter)
+    // MARK: - Offline Loudness Analysis (dr_libs fast path -> AVAssetReader fallback)
+
+    nonisolated private static func fastFormatType(for url: URL) -> Int32 {
+        switch url.pathExtension.lowercased() {
+        case "mp3": return 1
+        case "flac": return 2
+        case "wav": return 3
+        default: return 0
+        }
+    }
 
     nonisolated private static func measureLoudness(url: URL) async -> (lufs: Float, peak: Float)? {
+        let fmt = fastFormatType(for: url)
+        if fmt != 0 {
+            var lufs: Float = -100.0
+            var peak: Float = 0.0
+            let ok = url.path.withCString { cPath in
+                pulse_fast_measure_loudness(cPath, fmt, &lufs, &peak)
+            }
+            if ok != 0 && lufs > -99.0 {
+                return (lufs, peak)
+            }
+            if Task.isCancelled { return nil }
+        }
+
         let asset = AVURLAsset(url: url)
         guard let audioTrack = (try? await asset.loadTracks(withMediaType: .audio))?.first,
               let reader = try? AVAssetReader(asset: asset) else {

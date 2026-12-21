@@ -20,7 +20,7 @@ final class ArtworkBackdropCache: @unchecked Sendable {
 
     private let cache = NSCache<NSString, BackdropResult>()
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
-    private let queue = DispatchQueue(label: "dev.shelt33r.PulseDSP.backdrop", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "dev.shelt33r.PulseDSP.backdrop", qos: .utility)
 
     private init() {
         cache.countLimit = 16

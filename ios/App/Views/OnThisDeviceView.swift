@@ -34,16 +34,19 @@ struct OnThisDeviceView: View {
     var body: some View {
         let bgColor = playlistOledModeEnabled ? Color.black : PulseTheme.background(oled: oledModeEnabled)
 
-        ZStack(alignment: .top) {
-            bgColor.ignoresSafeArea()
+        GeometryReader { outerGeo in
+            let topInset = outerGeo.safeAreaInsets.top
 
-            ScrollView {
-                VStack(spacing: 0) {
-                    // Hero header with blurred backdrop fading smoothly into solid background
-                    VStack(spacing: 16) {
-                        ArtworkImageView(track: artworkTrack ?? tracks.first, cornerRadius: 14, size: 190)
-                            .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
-                            .padding(.top, 56)
+            ZStack(alignment: .top) {
+                bgColor.ignoresSafeArea()
+
+                ScrollView {
+                    VStack(spacing: 0) {
+                        // Hero header with blurred backdrop fading smoothly into solid background
+                        VStack(spacing: 16) {
+                            ArtworkImageView(track: artworkTrack ?? tracks.first, cornerRadius: 14, size: 190)
+                                .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
+                                .padding(.top, topInset + 56)
 
                         VStack(spacing: 4) {
                             Text(title)
@@ -119,7 +122,7 @@ struct OnThisDeviceView: View {
                                     endPoint: .bottom
                                 )
                             }
-                            .clipped()
+                            .padding(.top, 0)
                             .ignoresSafeArea(edges: .top)
                         }
                     }
@@ -139,6 +142,7 @@ struct OnThisDeviceView: View {
                 }
                 .padding(.bottom, playback.currentTrack != nil ? 154 : 95)
             }
+            .ignoresSafeArea(edges: .top)
 
             // Custom Top Nav Bar matching Android TrackCollectionScreen
             HStack {
@@ -188,6 +192,7 @@ struct OnThisDeviceView: View {
             .padding(.horizontal, 16)
             .padding(.top, 10)
             .padding(.bottom, 10)
+            }
         }
         .toolbar(.hidden, for: .navigationBar)
     }

@@ -113,9 +113,14 @@ targets:
         excludes:
           - AUv3LifecycleGuard.h
           - AUv3LifecycleGuard.mm
+          - PulseFastLoudness.h
+          - PulseFastLoudness.cpp
       - path: PlatformAudio/AUv3LifecycleGuard.h
         buildPhase: none
       - path: PlatformAudio/AUv3LifecycleGuard.mm
+      - path: PlatformAudio/PulseFastLoudness.h
+        buildPhase: none
+      - path: PlatformAudio/PulseFastLoudness.cpp
       - path: ../CoreDSP/src
       - path: ../CoreDSP/include
         buildPhase: none
@@ -132,6 +137,7 @@ targets:
           - $(inherited)
           - $(SRCROOT)/../CoreDSP/include
           - $(SRCROOT)/PlatformAudio
+          - $(SRCROOT)/../android/app/src/main/cpp/third_party
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGNING_ALLOWED: "NO"
