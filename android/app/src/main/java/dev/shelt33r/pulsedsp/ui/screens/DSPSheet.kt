@@ -619,6 +619,42 @@ fun DSPSheet(
                 }
             }
 
+            // Section 3.8: Stereo Width (Mid/Side)
+            DspSection(
+                title = if (s.isEnglish) "Stereo Width (Mid/Side)" else "Стерео ширина (Mid/Side)",
+                footer = if (s.isEnglish) {
+                    "0.00x = mono, 1.00x = unchanged (bypass), >1.00x = wider."
+                } else {
+                    "0.00x — моно, 1.00x — без изменений (bypass), >1.00x — шире."
+                }
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    CompParamSlider(
+                        label = if (s.isEnglish) "Width" else "Ширина",
+                        valueText = String.format(Locale.US, "%.2fx", dsp.stereoWidth),
+                        value = dsp.stereoWidth,
+                        range = 0f..2f
+                    ) { raw ->
+                        val snapped = ((raw * 100f).roundToInt() / 100f).coerceIn(0f, 2f)
+                        playback.updateDspSettings { it.copy(stereoWidth = snapped) }
+                    }
+                    if (kotlin.math.abs(dsp.stereoWidth - 1.0f) > 0.005f) {
+                        Text(
+                            text = if (s.isEnglish) "Reset to 1.00x" else "Сбросить на 1.00x",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PulseTheme.Accent,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .clickable {
+                                    playback.updateDspSettings { it.copy(stereoWidth = 1.0f) }
+                                }
+                                .padding(top = 4.dp, bottom = 2.dp)
+                        )
+                    }
+                }
+            }
+
             // Section 4: Anti-Clip Limiter
             DspSection(
                 title = s.limiterSection,
@@ -671,8 +707,12 @@ fun DSPSheet(
                                 .padding(vertical = 9.dp, horizontal = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
+                            val optionTitle = when (option) {
+                                AudioBackendOption.AUTO_AAUDIO -> if (s.isEnglish) "Auto (AAudio)" else "Авто (AAudio)"
+                                AudioBackendOption.COMPAT_OPENSL_ES -> option.title
+                            }
                             Text(
-                                text = option.title,
+                                text = optionTitle,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,

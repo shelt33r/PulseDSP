@@ -21,6 +21,7 @@ private struct PersistedPlaybackState: Codable {
     let positionSeconds: TimeInterval
     let isShuffleEnabled: Bool
     let repeatModeRaw: Int
+    let longTrackPositions: [String: TimeInterval]?
 }
 
 @MainActor
@@ -52,12 +53,32 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var hardwareSampleRate: Double = 48000.0
     @Published private(set) var activeFormatLabel: String = "PCM"
     @Published private(set) var seekRevision: Int = 0
+    @Published private(set) var sleepTimerEndDate: Date? = nil
+    @Published private(set) var sleepTimerEndOfTrack: Bool = false
+
+    var isSleepTimerActive: Bool {
+        sleepTimerEndOfTrack || sleepTimerEndDate != nil
+    }
+
+    var sleepTimerRemainingSeconds: Int {
+        guard let end = sleepTimerEndDate else { return 0 }
+        return max(0, Int(ceil(end.timeIntervalSinceNow)))
+    }
 
     var onTrackChangedForLyrics: ((Track?) -> Void)?
 
+    static let longTrackPositionThresholdSec: TimeInterval = 600.0 // 10 minutes
+    private static let periodicSaveIntervalSec: TimeInterval = 15.0
+    private static let sleepFadeDurationSec: TimeInterval = 6.0
+
     private let engine = PulseAudioEngine()
+    let replayGainManager = ReplayGainManager()
     private weak var library: LibraryManager?
     private var uiTimer: Timer?
+    private var sleepDispatchTimer: DispatchSourceTimer?
+    private var sleepFadeTask: Task<Void, Never>?
+    private var lastPeriodicSaveAt: TimeInterval = 0
+    private var longTrackPositions: [String: TimeInterval] = [:]
     private var isForeground: Bool = true
     private var isHighFreqProgress: Bool = false
     private var originalQueueBeforeShuffle: [Track] = []
@@ -167,6 +188,8 @@ final class PlaybackController: ObservableObject {
 
     func playTrack(_ track: Track, in list: [Track], startShuffled: Bool = false) {
         hasUserPlaybackAction = true
+        // Cancel sleep timer when the playback queue is replaced.
+        cancelSleepTimer()
         if startShuffled {
             isShuffleEnabled = true
             originalQueueBeforeShuffle = list
@@ -230,6 +253,8 @@ final class PlaybackController: ObservableObject {
     }
 
     func pause() {
+        // Cancel sleep timer on manual pause.
+        cancelSleepTimer()
         engine.pause()
         isPlaying = false
         if engine.durationSeconds > 0 {
@@ -238,6 +263,74 @@ final class PlaybackController: ObservableObject {
         updateTimerState()
         publishNowPlayingInfo()
         persistStateNow()
+    }
+
+    // MARK: - Sleep Timer (single DispatchSourceTimer, zero polling)
+
+    func startSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        let clampedMinutes = max(1, min(minutes, 720))
+        let totalSec = TimeInterval(clampedMinutes * 60)
+        sleepTimerEndOfTrack = false
+        sleepTimerEndDate = Date().addingTimeInterval(totalSec)
+
+        let waitSec = max(0.0, totalSec - Self.sleepFadeDurationSec)
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + waitSec)
+        timer.setEventHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.beginSleepFadeAndPause()
+            }
+        }
+        sleepDispatchTimer = timer
+        timer.resume()
+    }
+
+    func setSleepTimerEndOfTrack() {
+        cancelSleepTimer()
+        sleepTimerEndOfTrack = true
+    }
+
+    func cancelSleepTimer() {
+        sleepDispatchTimer?.cancel()
+        sleepDispatchTimer = nil
+        sleepFadeTask?.cancel()
+        sleepFadeTask = nil
+        sleepTimerEndDate = nil
+        sleepTimerEndOfTrack = false
+        engine.setFadeMultiplier(1.0)
+    }
+
+    private func beginSleepFadeAndPause() {
+        sleepDispatchTimer?.cancel()
+        sleepDispatchTimer = nil
+        sleepFadeTask?.cancel()
+        sleepFadeTask = Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            let steps = 20
+            let stepNs = UInt64((Self.sleepFadeDurationSec / Double(steps)) * 1_000_000_000.0)
+            for i in 1...steps {
+                if Task.isCancelled {
+                    self.engine.setFadeMultiplier(1.0)
+                    return
+                }
+                let mul = Float(max(0.0, 1.0 - Double(i) / Double(steps)))
+                self.engine.setFadeMultiplier(mul)
+                try? await Task.sleep(nanoseconds: stepNs)
+            }
+            guard !Task.isCancelled else {
+                self.engine.setFadeMultiplier(1.0)
+                return
+            }
+            self.sleepTimerEndDate = nil
+            self.sleepTimerEndOfTrack = false
+            self.engine.pause()
+            self.isPlaying = false
+            self.engine.setFadeMultiplier(1.0)
+            self.updateTimerState()
+            self.publishNowPlayingInfo()
+            self.persistStateNow()
+        }
     }
 
     func nextTrack() {
@@ -289,11 +382,11 @@ final class PlaybackController: ObservableObject {
     }
 
     func seek(to seconds: TimeInterval) {
-        let clamped = max(0, min(seconds, duration))
+        let clamped = duration > 0 ? max(0, min(seconds, duration)) : max(0, seconds)
         engine.seek(toSeconds: clamped)
         currentTime = clamped
         seekRevision &+= 1
-        publishNowPlayingInfo()
+        publishNowPlayingInfo(elapsedOverride: clamped)
         persistStateNow()
     }
 
@@ -319,6 +412,20 @@ final class PlaybackController: ObservableObject {
     }
 
     private func handleTrackFinished() {
+        if let finished = currentTrack {
+            longTrackPositions.removeValue(forKey: finished.id)
+        }
+        if sleepTimerEndOfTrack {
+            sleepTimerEndOfTrack = false
+            cancelSleepTimer()
+            engine.pause()
+            isPlaying = false
+            currentTime = duration
+            updateTimerState()
+            publishNowPlayingInfo(elapsedOverride: duration)
+            persistStateNow()
+            return
+        }
         if repeatMode == .one {
             seek(to: 0)
             play()
@@ -339,20 +446,33 @@ final class PlaybackController: ObservableObject {
     private func loadAndPlayCurrent() {
         guard queue.indices.contains(currentIndex) else { return }
         let track = queue[currentIndex]
+        if let prev = currentTrack, prev.id != track.id, prev.duration >= Self.longTrackPositionThresholdSec {
+            let prevPos = engine.currentPositionSeconds
+            if prevPos > 1.0 && prevPos < prev.duration - 2.0 {
+                longTrackPositions[prev.id] = prevPos
+            } else if prevPos >= prev.duration - 2.0 {
+                longTrackPositions.removeValue(forKey: prev.id)
+            }
+        }
+        let savedLongPos: TimeInterval = (track.duration >= Self.longTrackPositionThresholdSec)
+            ? (longTrackPositions[track.id] ?? 0.0)
+            : 0.0
+        let initialPos = (savedLongPos > 1.0 && savedLongPos < track.duration - 2.0) ? savedLongPos : 0.0
         currentTrack = track
-        currentTime = 0
+        currentTime = initialPos
         duration = track.duration
         activeFormatLabel = track.formatLabel
         seekRevision &+= 1
         onTrackChangedForLyrics?(track)
+        applyCurrentReplayGain()
 
         do {
-            try engine.load(track.fileURL, initialPositionSeconds: 0.0, startPlaying: true)
+            try engine.load(track.fileURL, initialPositionSeconds: initialPos, startPlaying: true)
             isPlaying = true
             library?.recordPlay(for: track)
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 150_000_000)
-                guard let self = self else { return }
+                guard let self = self, self.currentTrack?.id == track.id else { return }
                 if self.engine.durationSeconds > 0 {
                     self.duration = self.engine.durationSeconds
                 }
@@ -361,7 +481,7 @@ final class PlaybackController: ObservableObject {
                 self.publishNowPlayingInfo()
             }
             updateTimerState()
-            publishNowPlayingInfo()
+            publishNowPlayingInfo(elapsedOverride: initialPos)
             persistStateNow()
         } catch {
             isPlaying = false
@@ -375,9 +495,16 @@ final class PlaybackController: ObservableObject {
     func persistStateNow() {
         guard !isRestoringState else { return }
         let livePos: TimeInterval
-        if currentTrack != nil {
+        if let cur = currentTrack {
             let enginePos = engine.currentPositionSeconds
             livePos = (isPlaying || engine.durationSeconds > 0) ? max(0, enginePos) : max(0, currentTime)
+            if cur.duration >= Self.longTrackPositionThresholdSec {
+                if livePos > 1.0 && livePos < cur.duration - 2.0 {
+                    longTrackPositions[cur.id] = livePos
+                } else if livePos >= cur.duration - 2.0 {
+                    longTrackPositions.removeValue(forKey: cur.id)
+                }
+            }
         } else {
             livePos = 0
         }
@@ -389,12 +516,14 @@ final class PlaybackController: ObservableObject {
             currentIndex: currentIndex,
             positionSeconds: livePos,
             isShuffleEnabled: isShuffleEnabled,
-            repeatModeRaw: repeatMode.rawValue
+            repeatModeRaw: repeatMode.rawValue,
+            longTrackPositions: longTrackPositions.isEmpty ? nil : longTrackPositions
         )
         let url = playbackStateURL
         if let data = try? JSONEncoder().encode(snapshot) {
             try? data.write(to: url, options: .atomic)
         }
+        lastPeriodicSaveAt = CACurrentMediaTime()
     }
 
     func restorePersistedQueue() {
@@ -416,15 +545,25 @@ final class PlaybackController: ObservableObject {
         let matchedTrackIndex = saved.currentTrackId.flatMap { tid in
             restoredQueue.firstIndex(where: { $0.id == tid })
         }
-        let resolvedIndex = matchedTrackIndex ?? max(0, min(saved.currentIndex, restoredQueue.count - 1))
-        let track = restoredQueue[resolvedIndex]
-        let restoredPos = (matchedTrackIndex != nil && saved.positionSeconds.isFinite)
+        var resolvedIndex = matchedTrackIndex ?? max(0, min(saved.currentIndex, restoredQueue.count - 1))
+        var track = restoredQueue[resolvedIndex]
+        var restoredPos = (matchedTrackIndex != nil && saved.positionSeconds.isFinite)
             ? max(0.0, saved.positionSeconds)
             : 0.0
+
+        // Silently fall back to queue start if the saved track file no longer exists.
+        if !FileManager.default.fileExists(atPath: track.fileURL.path) {
+            resolvedIndex = 0
+            track = restoredQueue[0]
+            restoredPos = 0.0
+        }
 
         isRestoringState = true
         defer { isRestoringState = false }
 
+        if let savedLong = saved.longTrackPositions {
+            longTrackPositions = savedLong
+        }
         isShuffleEnabled = saved.isShuffleEnabled
         repeatMode = RepeatMode(rawValue: saved.repeatModeRaw) ?? .off
         originalQueueBeforeShuffle = restoredOriginal.isEmpty ? restoredQueue : restoredOriginal
@@ -440,7 +579,7 @@ final class PlaybackController: ObservableObject {
         onTrackChangedForLyrics?(track)
 
         _ = try? engine.load(track.fileURL, initialPositionSeconds: clampedPos, startPlaying: false)
-        publishNowPlayingInfo()
+        publishNowPlayingInfo(elapsedOverride: clampedPos)
 
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 150_000_000)
@@ -492,6 +631,8 @@ final class PlaybackController: ObservableObject {
             engine.setCompressorBypass(true)
             engine.setEQBypass(true)
             engine.setPostEqOutputGainDb(0.0)
+            engine.setStereoWidth(1.0)
+            engine.setReplayGainDb(0.0)
             engine.setLimiterEnabled(false)
             refreshDiagnostics()
             publishNowPlayingInfo()
@@ -518,8 +659,15 @@ final class PlaybackController: ObservableObject {
             engine.setEQBand(idx, gainDb: gain)
         }
         engine.setLimiterEnabled(dspSettings.limiterEnabled)
+        engine.setStereoWidth(dspSettings.stereoWidth)
+        applyCurrentReplayGain()
         refreshDiagnostics()
         publishNowPlayingInfo()
+    }
+
+    func applyCurrentReplayGain() {
+        let gainDb = replayGainManager.computeGainDb(for: currentTrack, settings: dspSettings)
+        engine.setReplayGainDb(gainDb)
     }
 
     var compressorGainReductionDb: Float {
@@ -539,6 +687,9 @@ final class PlaybackController: ObservableObject {
                 self.currentTime = self.engine.currentPositionSeconds
                 if self.engine.durationSeconds > 0 {
                     self.duration = self.engine.durationSeconds
+                }
+                if CACurrentMediaTime() - self.lastPeriodicSaveAt >= Self.periodicSaveIntervalSec {
+                    self.persistStateNow()
                 }
             }
         }
@@ -598,7 +749,7 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    private func publishNowPlayingInfo() {
+    private func publishNowPlayingInfo(elapsedOverride: TimeInterval? = nil) {
         let center = MPNowPlayingInfoCenter.default()
         guard let track = currentTrack else {
             center.nowPlayingInfo = nil
@@ -607,14 +758,22 @@ final class PlaybackController: ObservableObject {
         }
 
         let trackId = track.id
+        let effectiveDuration = max(0.0, duration > 0 ? duration : track.duration)
+        let rawElapsed = elapsedOverride ?? engine.currentPositionSeconds
+        let safeElapsed: TimeInterval = {
+            guard rawElapsed.isFinite else { return 0.0 }
+            return effectiveDuration > 0 ? max(0.0, min(rawElapsed, effectiveDuration)) : max(0.0, rawElapsed)
+        }()
+        let effectiveRate = isPlaying ? Double(dspSettings.globalBypass ? 1.0 : dspSettings.speed) : 0.0
+
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
             MPMediaItemPropertyAlbumTitle: track.album,
-            MPMediaItemPropertyPlaybackDuration: duration > 0 ? duration : track.duration,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: engine.currentPositionSeconds,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(dspSettings.speed) : 0.0,
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(dspSettings.speed),
+            MPMediaItemPropertyPlaybackDuration: effectiveDuration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: safeElapsed,
+            MPNowPlayingInfoPropertyPlaybackRate: effectiveRate,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
         ]
 
@@ -631,6 +790,12 @@ final class PlaybackController: ObservableObject {
                       let self = self,
                       self.currentTrack?.id == trackId else { return }
                 var updated = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? info
+                let livePos = self.engine.currentPositionSeconds
+                if livePos.isFinite {
+                    let dur = max(0.0, self.duration > 0 ? self.duration : track.duration)
+                    updated[MPNowPlayingInfoPropertyElapsedPlaybackTime] = dur > 0 ? max(0.0, min(livePos, dur)) : max(0.0, livePos)
+                }
+                updated[MPNowPlayingInfoPropertyPlaybackRate] = self.isPlaying ? Double(self.dspSettings.globalBypass ? 1.0 : self.dspSettings.speed) : 0.0
                 updated[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: art.size) { _ in art }
                 MPNowPlayingInfoCenter.default().nowPlayingInfo = updated
             }

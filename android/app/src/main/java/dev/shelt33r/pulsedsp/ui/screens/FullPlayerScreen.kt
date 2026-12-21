@@ -1,4 +1,4 @@
-package dev.shelt33r.pulsedsp.ui.screens
+﻿package dev.shelt33r.pulsedsp.ui.screens
 
 import android.content.Context
 import android.content.Intent
@@ -29,6 +29,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -65,6 +66,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatQuote
@@ -183,7 +186,9 @@ fun FullPlayerScreen(
     onDismiss: () -> Unit,
     onOpenDSP: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
-    onImportLrc: () -> Unit
+    onImportLrc: () -> Unit,
+    onOpenAlbum: ((String) -> Unit)? = null,
+    onOpenArtist: ((String) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     val currentTrack by playback.currentTrack.collectAsState()
@@ -198,6 +203,17 @@ fun FullPlayerScreen(
     var accentColor by remember { mutableStateOf(PulseTheme.Accent) }
     var showOutputPicker by remember { mutableStateOf(false) }
     var lyricsMenuExpanded by remember { mutableStateOf(false) }
+    val sleepEndMs by playback.sleepTimerEndEpochMs.collectAsState()
+    val sleepEndOfTrack by playback.sleepTimerEndOfTrack.collectAsState()
+    var sleepTick by remember { mutableStateOf(0) }
+    LaunchedEffect(sleepEndMs) {
+        if (sleepEndMs != null) {
+            while (true) {
+                delay(60_000L)
+                sleepTick++
+            }
+        }
+    }
 
     val view = LocalView.current
     val shouldKeepScreenOn = keepScreenOnPlayer ||
@@ -373,7 +389,42 @@ fun FullPlayerScreen(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.widthIn(min = 48.dp).height(36.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    if (displayMode != PlayerDisplayMode.LYRICS && (sleepEndOfTrack || sleepEndMs != null)) {
+                        val badgeLabel = remember(sleepEndMs, sleepEndOfTrack, sleepTick, s.isEnglish) {
+                            if (sleepEndOfTrack) {
+                                if (s.isEnglish) "End" else "Конец"
+                            } else {
+                                val remSec = playback.sleepTimerRemainingSeconds()
+                                val m = maxOf(1, (remSec + 59) / 60)
+                                "$m${if (s.isEnglish) "m" else "м"}"
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable { playback.cancelSleepTimer() }
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = if (s.isEnglish) "Sleep Timer" else "Таймер сна",
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = badgeLabel,
+                                style = PulseTheme.TechMonoStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                        }
+                    }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = displayMode == PlayerDisplayMode.LYRICS,
                         enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) +
@@ -510,7 +561,9 @@ fun FullPlayerScreen(
                             onOpenDSP = onOpenDSP,
                             onNextTrack = { playback.nextTrack() },
                             onPreviousTrack = { playback.previousTrackForce() },
-                            onDismissPlayer = onDismiss
+                            onDismissPlayer = onDismiss,
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenArtist = onOpenArtist
                         )
                         PlayerDisplayMode.LYRICS -> LyricsModeContent(
                             playback = playback,
@@ -576,10 +629,18 @@ private fun ArtworkModeContent(
     onOpenDSP: () -> Unit,
     onNextTrack: () -> Unit,
     onPreviousTrack: () -> Unit,
-    onDismissPlayer: () -> Unit
+    onDismissPlayer: () -> Unit,
+    onOpenAlbum: ((String) -> Unit)? = null,
+    onOpenArtist: ((String) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     var moreMenuExpanded by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showAddToPlaylistDialog by remember { mutableStateOf(false) }
+    var customSleepText by remember { mutableStateOf("20") }
+    val playlists by library.playlistManager.playlists.collectAsState()
+    val sleepEndMs by playback.sleepTimerEndEpochMs.collectAsState()
+    val sleepEndOfTrack by playback.sleepTimerEndOfTrack.collectAsState()
 
     Column(
         modifier = Modifier
@@ -661,36 +722,47 @@ private fun ArtworkModeContent(
                                     scope.launch {
                                         artworkOffsetX.snapTo(clamped)
                                     }
+                                } else if (gestureDecided) {
+                                    change.consume()
+                                    onSwipeDownDrag(dragAmount.y)
                                 }
                             }
                         },
                         onDragCancel = {
                             if (!isArtworkTransitioning) {
-                                scope.launch {
-                                    artworkOffsetX.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium))
+                                if (gestureLockedHorizontal) {
+                                    scope.launch {
+                                        artworkOffsetX.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium))
+                                    }
+                                } else if (gestureDecided) {
+                                    onSwipeDownEnd()
                                 }
                             }
                         },
                         onDragEnd = {
-                            if (!isArtworkTransitioning && gestureLockedHorizontal) {
-                                val triggerRight = totalDragX >= thresholdPx && nextTrackItem != null
-                                val triggerLeft = totalDragX <= -thresholdPx && prevTrackItem != null
-                                if (triggerRight || triggerLeft) {
-                                    isArtworkTransitioning = true
-                                    val targetOffset = if (triggerRight) pageStridePx else -pageStridePx
-                                    scope.launch {
-                                        artworkOffsetX.animateTo(
-                                            targetOffset,
-                                            tween(160, easing = FastOutSlowInEasing)
-                                        )
-                                        if (triggerRight) onNextTrack() else onPreviousTrack()
-                                        artworkOffsetX.snapTo(0f)
-                                        isArtworkTransitioning = false
+                            if (!isArtworkTransitioning) {
+                                if (gestureLockedHorizontal) {
+                                    val triggerRight = totalDragX >= thresholdPx && nextTrackItem != null
+                                    val triggerLeft = totalDragX <= -thresholdPx && prevTrackItem != null
+                                    if (triggerRight || triggerLeft) {
+                                        isArtworkTransitioning = true
+                                        val targetOffset = if (triggerRight) pageStridePx else -pageStridePx
+                                        scope.launch {
+                                            artworkOffsetX.animateTo(
+                                                targetOffset,
+                                                tween(160, easing = FastOutSlowInEasing)
+                                            )
+                                            if (triggerRight) onNextTrack() else onPreviousTrack()
+                                            artworkOffsetX.snapTo(0f)
+                                            isArtworkTransitioning = false
+                                        }
+                                    } else {
+                                        scope.launch {
+                                            artworkOffsetX.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium))
+                                        }
                                     }
-                                } else {
-                                    scope.launch {
-                                        artworkOffsetX.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium))
-                                    }
+                                } else if (gestureDecided) {
+                                    onSwipeDownEnd()
                                 }
                             }
                         }
@@ -759,6 +831,18 @@ private fun ArtworkModeContent(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.Start
             ) {
+                val albumsVersion by library.albumsVersion.collectAsState()
+                val validAlbumKey = remember(track?.album, albumsVersion) {
+                    track?.album
+                        ?.let { LibraryManager.normalizedAlbumKey(it) }
+                        ?.takeIf { library.albumGroup(it) != null }
+                }
+                val validArtistName = remember(track?.artist) {
+                    track?.artist?.let { LibraryManager.validArtistName(it) }
+                }
+                val titleInteraction = remember { MutableInteractionSource() }
+                val artistInteraction = remember { MutableInteractionSource() }
+
                 Text(
                     text = track?.title ?: s.noTrack,
                     style = PulseTheme.PlayerTitleStyle,
@@ -768,6 +852,16 @@ private fun ArtworkModeContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset(x = (-1).dp)
+                        .then(
+                            if (validAlbumKey != null && onOpenAlbum != null) {
+                                Modifier.clickable(
+                                    interactionSource = titleInteraction,
+                                    indication = null
+                                ) { onOpenAlbum(validAlbumKey) }
+                            } else {
+                                Modifier
+                            }
+                        )
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
@@ -776,7 +870,18 @@ private fun ArtworkModeContent(
                     textAlign = TextAlign.Start,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (validArtistName != null && onOpenArtist != null) {
+                                Modifier.clickable(
+                                    interactionSource = artistInteraction,
+                                    indication = null
+                                ) { onOpenArtist(validArtistName) }
+                            } else {
+                                Modifier
+                            }
+                        )
                 )
             }
 
@@ -846,6 +951,212 @@ private fun ArtworkModeContent(
                                 moreMenuExpanded = false
                                 onOpenDSP()
                             }
+                        )
+                        val sleepLabel = remember(sleepEndMs, sleepEndOfTrack, s.isEnglish) {
+                            val base = if (s.isEnglish) "Sleep Timer" else "Таймер сна"
+                            when {
+                                sleepEndOfTrack -> "$base (${if (s.isEnglish) "End" else "Конец"})"
+                                sleepEndMs != null -> {
+                                    val remSec = playback.sleepTimerRemainingSeconds()
+                                    val m = maxOf(1, (remSec + 59) / 60)
+                                    "$base ($m ${if (s.isEnglish) "m" else "м"})"
+                                }
+                                else -> base
+                            }
+                        }
+                        DropdownMenuItem(
+                            text = { Text(sleepLabel, color = Color.White) },
+                            leadingIcon = { Icon(Icons.Rounded.Bedtime, null, tint = Color.White) },
+                            onClick = {
+                                moreMenuExpanded = false
+                                showSleepTimerDialog = true
+                            }
+                        )
+                        if (playlists.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text(if (s.isEnglish) "Add to Playlist" else "Добавить в плейлист", color = Color.White) },
+                                leadingIcon = { Icon(Icons.Rounded.Add, null, tint = Color.White) },
+                                onClick = {
+                                    moreMenuExpanded = false
+                                    showAddToPlaylistDialog = true
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddToPlaylistDialog && track != null) {
+        Dialog(onDismissRequest = { showAddToPlaylistDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(PulseTheme.ElevatedSurface)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (s.isEnglish) "Add to Playlist" else "Добавить в плейлист",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                playlists.forEach { pl ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickable {
+                                library.playlistManager.addTrack(pl.id, track)
+                                showAddToPlaylistDialog = false
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = pl.name,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSleepTimerDialog) {
+        val isActive = sleepEndOfTrack || sleepEndMs != null
+        Dialog(onDismissRequest = { showSleepTimerDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(PulseTheme.ElevatedSurface)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (s.isEnglish) "Sleep Timer" else "Таймер сна",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                val presets = listOf(5, 10, 15, 30, 45, 60)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    presets.take(3).forEach { mins ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.1f))
+                                .clickable {
+                                    playback.startSleepTimer(mins)
+                                    showSleepTimerDialog = false
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("$mins ${if (s.isEnglish) "m" else "м"}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    presets.drop(3).forEach { mins ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.1f))
+                                .clickable {
+                                    playback.startSleepTimer(mins)
+                                    showSleepTimerDialog = false
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("$mins ${if (s.isEnglish) "m" else "м"}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.1f))
+                        .clickable {
+                            playback.setSleepTimerEndOfTrack()
+                            showSleepTimerDialog = false
+                        }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (s.isEnglish) "End of track" else "До конца трека",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = customSleepText,
+                        onValueChange = { txt -> customSleepText = txt.filter { it.isDigit() }.take(3) },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PulseTheme.Accent)
+                            .clickable {
+                                customSleepText.toIntOrNull()?.takeIf { it > 0 }?.let { mins ->
+                                    playback.startSleepTimer(mins)
+                                    showSleepTimerDialog = false
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(if (s.isEnglish) "Set" else "Задать", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (isActive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFFF2D55).copy(alpha = 0.22f))
+                            .clickable {
+                                playback.cancelSleepTimer()
+                                showSleepTimerDialog = false
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (s.isEnglish) "Turn off" else "Выключить",
+                            color = Color(0xFFFF2D55),
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }

@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 struct SettingsSheetView: View {
     @Environment(\.dismiss) private var dismiss
@@ -28,6 +28,7 @@ struct SettingsSheetView: View {
     @State private var libraryExpanded: Bool = false
     @State private var onlineLyricsExpanded: Bool = false
     @State private var engineExpanded: Bool = false
+    @State private var replayGainExpanded: Bool = false
     @State private var aboutExpanded: Bool = false
     @State private var backupExpanded: Bool = false
     @State private var backupBannerMessage: String? = nil
@@ -439,6 +440,15 @@ struct SettingsSheetView: View {
                             }
                         }
 
+                        // 4.5 ReplayGain 2.0 (только в Настройках, нормализация до компрессора)
+                        ReplayGainSettingsSection(
+                            replayGain: playback.replayGainManager,
+                            tracks: library.tracks,
+                            strings: strings,
+                            oledModeEnabled: oledModeEnabled,
+                            isExpanded: $replayGainExpanded
+                        )
+
                         // 5. Аудиодвижок
                         ExpandableSettingsSection(
                             icon: "slider.horizontal.3",
@@ -790,6 +800,103 @@ private struct SettingsActionRow: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+        }
+    }
+}
+
+private struct ReplayGainSettingsSection: View {
+    @EnvironmentObject private var playback: PlaybackController
+    @ObservedObject var replayGain: ReplayGainManager
+    let tracks: [Track]
+    let strings: PulseStrings
+    let oledModeEnabled: Bool
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        ExpandableSettingsSection(
+            icon: "waveform.path.ecg",
+            title: "ReplayGain 2.0",
+            summary: {
+                if replayGain.isScanning, let p = replayGain.scanProgress {
+                    return "\(p.processedCount)/\(p.totalCount)"
+                }
+                return playback.dspSettings.replayGainMode.localizedTitle(isEnglish: strings.isEnglish)
+            }(),
+            oledModeEnabled: oledModeEnabled,
+            isExpanded: $isExpanded
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("", selection: $playback.dspSettings.replayGainMode) {
+                    ForEach(ReplayGainMode.allCases) { mode in
+                        Text(mode.localizedTitle(isEnglish: strings.isEnglish)).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                VStack(spacing: 6) {
+                    HStack {
+                        Text(strings.isEnglish ? "Preamp" : "Предусиление")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.white)
+                        Spacer()
+                        Text(String(format: "%+.1f dB", playback.dspSettings.replayGainPreampDb))
+                            .font(.system(size: 14, weight: .bold).monospacedDigit())
+                            .foregroundColor(PulseTheme.accent)
+                    }
+                    Slider(
+                        value: Binding(
+                            get: { Double(playback.dspSettings.replayGainPreampDb) },
+                            set: { val in
+                                let snapped = (val * 2.0).rounded() / 2.0
+                                playback.dspSettings.replayGainPreampDb = Float(min(12.0, max(-12.0, snapped)))
+                            }
+                        ),
+                        in: -12.0...12.0
+                    )
+                    .tint(PulseTheme.accent)
+                }
+
+                Text(strings.isEnglish
+                     ? "Normalized to -18 LUFS before the compressor. Analyzed: \(replayGain.records.count)/\(tracks.count). Never modifies audio files."
+                     : "Нормализация к -18 LUFS до компрессора. Проанализировано: \(replayGain.records.count)/\(tracks.count). Файлы не изменяются.")
+                    .font(.system(size: 12))
+                    .foregroundColor(PulseTheme.secondaryText)
+
+                if replayGain.isScanning {
+                    if let p = replayGain.scanProgress {
+                        Text("\(p.processedCount)/\(p.totalCount) · \(p.currentFileName)")
+                            .font(.system(size: 12).monospacedDigit())
+                            .foregroundColor(.white.opacity(0.8))
+                            .lineLimit(1)
+                    }
+                    Button {
+                        replayGain.cancelScan()
+                    } label: {
+                        Text(strings.isEnglish ? "Cancel scan" : "Отменить сканирование")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color.white.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                } else {
+                    Button {
+                        replayGain.startScan(tracks: tracks)
+                    } label: {
+                        Text(strings.isEnglish ? "Scan loudness" : "Сканировать громкость")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(PulseTheme.accent)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .disabled(tracks.isEmpty)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
     }
 }

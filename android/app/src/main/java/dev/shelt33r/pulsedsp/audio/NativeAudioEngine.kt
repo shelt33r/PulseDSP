@@ -114,6 +114,11 @@ class NativeAudioEngine(
         if (handle != 0L) nativeSetPowerSavingMode(handle, enabled)
     }
 
+    fun setDeepBufferInBackground(enabled: Boolean) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetDeepBufferInBackground(handle, enabled)
+    }
+
     fun setAudioBackend(useOpenSLES: Boolean) {
         val handle = nativeHandle
         if (handle != 0L) nativeSetAudioBackend(handle, useOpenSLES)
@@ -190,6 +195,33 @@ class NativeAudioEngine(
         if (handle != 0L) nativeSetLimiterEnabled(handle, enabled)
     }
 
+    fun setStereoWidth(width: Float) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetStereoWidth(handle, width)
+    }
+
+    fun setReplayGainDb(gainDb: Float) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetReplayGainDb(handle, gainDb)
+    }
+
+    fun setFadeMultiplier(multiplier: Float) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetFadeMultiplier(handle, multiplier)
+    }
+
+    fun loudnessCreate(sampleRate: Double): Long = nativeLoudnessCreate(sampleRate)
+    fun loudnessDestroy(handle: Long) { if (handle != 0L) nativeLoudnessDestroy(handle) }
+    fun loudnessProcess(handle: Long, pcmInterleaved: FloatArray, frames: Int) {
+        if (handle != 0L && frames > 0) nativeLoudnessProcess(handle, pcmInterleaved, frames)
+    }
+    fun loudnessGetIntegratedLufs(handle: Long): Float =
+        if (handle != 0L) nativeLoudnessGetIntegratedLufs(handle) else -100f
+    fun loudnessGetSamplePeak(handle: Long): Float =
+        if (handle != 0L) nativeLoudnessGetSamplePeak(handle) else 0f
+    fun loudnessComputeGainDb(lufs: Float, samplePeak: Float, targetLufs: Float = -18f, preampDb: Float = 0f): Float =
+        nativeLoudnessComputeGainDb(lufs, samplePeak, targetLufs, preampDb)
+
     fun parseLrc(content: String): Array<NativeLrcLine> = nativeParseLrc(content)
 
     // Called from C++ decoder thread via JNI
@@ -233,6 +265,7 @@ class NativeAudioEngine(
 
     private external fun nativeSetBackgroundMode(handle: Long, isBackground: Boolean)
     private external fun nativeSetPowerSavingMode(handle: Long, enabled: Boolean)
+    private external fun nativeSetDeepBufferInBackground(handle: Long, enabled: Boolean)
     private external fun nativeSetAudioBackend(handle: Long, useOpenSLES: Boolean)
     private external fun nativeOnAudioOutputRouteChanged(handle: Long)
 
@@ -255,6 +288,15 @@ class NativeAudioEngine(
     private external fun nativeSetEqBypass(handle: Long, bypass: Boolean)
     private external fun nativeSetEqBand(handle: Long, bandIndex: Int, gainDb: Float)
     private external fun nativeSetLimiterEnabled(handle: Long, enabled: Boolean)
+    private external fun nativeSetStereoWidth(handle: Long, width: Float)
+    private external fun nativeSetReplayGainDb(handle: Long, gainDb: Float)
+    private external fun nativeSetFadeMultiplier(handle: Long, multiplier: Float)
+    private external fun nativeLoudnessCreate(sampleRate: Double): Long
+    private external fun nativeLoudnessDestroy(handle: Long)
+    private external fun nativeLoudnessProcess(handle: Long, pcmInterleaved: FloatArray, frames: Int)
+    private external fun nativeLoudnessGetIntegratedLufs(handle: Long): Float
+    private external fun nativeLoudnessGetSamplePeak(handle: Long): Float
+    private external fun nativeLoudnessComputeGainDb(lufs: Float, samplePeak: Float, targetLufs: Float, preampDb: Float): Float
 
     private external fun nativeParseLrc(content: String): Array<NativeLrcLine>
 }

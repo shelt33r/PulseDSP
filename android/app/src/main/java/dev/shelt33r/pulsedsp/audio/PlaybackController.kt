@@ -5,14 +5,18 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import dev.shelt33r.pulsedsp.library.LibraryManager
+import dev.shelt33r.pulsedsp.library.PulseDatabase
+import dev.shelt33r.pulsedsp.library.ReplayGainManager
 import dev.shelt33r.pulsedsp.library.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -54,6 +58,16 @@ class PlaybackController(
     private val sessionManager: AudioEffectSessionManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var periodicSaveJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var isAppInBackground: Boolean = false
+    private val longTrackPositions = LinkedHashMap<String, Double>()
+
+    private val _sleepTimerEndEpochMs = MutableStateFlow<Long?>(null)
+    val sleepTimerEndEpochMs: StateFlow<Long?> = _sleepTimerEndEpochMs.asStateFlow()
+
+    private val _sleepTimerEndOfTrack = MutableStateFlow(false)
+    val sleepTimerEndOfTrack: StateFlow<Boolean> = _sleepTimerEndOfTrack.asStateFlow()
 
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val wakeLock: PowerManager.WakeLock? = powerManager?.newWakeLock(
@@ -67,6 +81,12 @@ class PlaybackController(
     private val engine = NativeAudioEngine(
         sessionId = sessionManager.audioSessionId,
         useOpenSLES = _dspSettings.value.audioBackend == AudioBackendOption.COMPAT_OPENSL_ES
+    )
+
+    val replayGainManager = ReplayGainManager(
+        context = context,
+        dao = PulseDatabase.getInstance(context).replayGainDao(),
+        engine = engine
     )
 
     private val focusAndNoisy = AudioFocusAndNoisyManager(
@@ -131,6 +151,7 @@ class PlaybackController(
         engine.onSeekCompleted = { posSec -> handleNativeSeekCompleted(posSec) }
         engine.onError = { _ ->
             _isPlaying.value = false
+            stopPeriodicSaveJob()
             releaseWakeLock()
             updateAnchor(playing = false)
             notifyMediaSession()
@@ -197,20 +218,48 @@ class PlaybackController(
     }
 
     fun setAppInBackground(isBackground: Boolean) {
+        isAppInBackground = isBackground
         engine.setBackgroundMode(isBackground)
         refreshDiagnostics()
         if (isBackground) {
+            stopPeriodicSaveJob()
             if (_currentTrack.value != null && (_isPlaying.value || engine.durationSeconds > 0.0)) {
                 _currentTimeSec.value = engine.currentPositionSeconds.coerceAtLeast(0.0)
             }
             persistStateSync()
         } else {
             updateAnchor()
+            if (_isPlaying.value) {
+                startPeriodicSaveJob()
+            }
         }
+    }
+
+    private fun startPeriodicSaveJob() {
+        periodicSaveJob?.cancel()
+        if (isAppInBackground || !_isPlaying.value) return
+        periodicSaveJob = scope.launch {
+            while (isActive && _isPlaying.value && !isAppInBackground) {
+                delay(15_000L)
+                if (_isPlaying.value && !isAppInBackground) {
+                    persistStateAsync()
+                }
+            }
+        }
+    }
+
+    private fun stopPeriodicSaveJob() {
+        periodicSaveJob?.cancel()
+        periodicSaveJob = null
     }
 
     fun setPowerSavingMode(enabled: Boolean) {
         engine.setPowerSavingMode(enabled)
+        refreshDiagnostics()
+    }
+
+    fun setDeepBufferInBackground(enabled: Boolean) {
+        engine.setDeepBufferInBackground(enabled)
         refreshDiagnostics()
     }
 
@@ -367,13 +416,17 @@ class PlaybackController(
         acquireWakeLock()
         engine.play()
         _isPlaying.value = true
+        startPeriodicSaveJob()
         updateAnchor(playing = true)
         notifyMediaSession()
     }
 
     fun pause() {
+        // Cancel sleep timer on manual pause.
+        cancelSleepTimer()
         engine.pause()
         _isPlaying.value = false
+        stopPeriodicSaveJob()
         if (engine.durationSeconds > 0.0) {
             _currentTimeSec.value = engine.currentPositionSeconds.coerceAtLeast(0.0)
         }
@@ -384,8 +437,58 @@ class PlaybackController(
         persistStateAsync()
     }
 
+    fun startSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        val clampedMin = minutes.coerceIn(1, 720)
+        val totalMs = clampedMin * 60_000L
+        _sleepTimerEndOfTrack.value = false
+        _sleepTimerEndEpochMs.value = System.currentTimeMillis() + totalMs
+        val fadeMs = 6_000L
+        val waitMs = (totalMs - fadeMs).coerceAtLeast(0L)
+        sleepTimerJob = scope.launch {
+            if (waitMs > 0L) delay(waitMs)
+            val steps = 20
+            val stepMs = fadeMs / steps
+            for (i in 1..steps) {
+                val mul = (1f - i.toFloat() / steps.toFloat()).coerceIn(0f, 1f)
+                engine.setFadeMultiplier(mul)
+                delay(stepMs)
+            }
+            _sleepTimerEndEpochMs.value = null
+            _sleepTimerEndOfTrack.value = false
+            engine.pause()
+            _isPlaying.value = false
+            stopPeriodicSaveJob()
+            engine.setFadeMultiplier(1.0f)
+            releaseWakeLock()
+            updateAnchor(playing = false)
+            focusAndNoisy.unregisterNoisyReceiver()
+            notifyMediaSession()
+            persistStateAsync()
+        }
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        cancelSleepTimer()
+        _sleepTimerEndOfTrack.value = true
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _sleepTimerEndEpochMs.value = null
+        _sleepTimerEndOfTrack.value = false
+        engine.setFadeMultiplier(1.0f)
+    }
+
+    fun sleepTimerRemainingSeconds(): Int {
+        val endMs = _sleepTimerEndEpochMs.value ?: return 0
+        return ((endMs - System.currentTimeMillis()).coerceAtLeast(0L) + 999L).toInt() / 1000
+    }
+
     fun stop() {
         hasUserPlaybackAction = true
+        cancelSleepTimer()
         engine.stop()
         _isPlaying.value = false
         _currentTimeSec.value = 0.0
@@ -579,6 +682,15 @@ class PlaybackController(
         if (prev.limiterEnabled != next.limiterEnabled) {
             engine.setLimiterEnabled(next.limiterEnabled)
         }
+        if (prev.stereoWidth != next.stereoWidth) {
+            engine.setStereoWidth(next.stereoWidth)
+        }
+        if (prev.replayGainMode != next.replayGainMode ||
+            prev.replayGainPreampDb != next.replayGainPreampDb ||
+            prev.globalBypass != next.globalBypass
+        ) {
+            applyCurrentReplayGain(next)
+        }
         refreshDiagnostics()
     }
 
@@ -601,6 +713,8 @@ class PlaybackController(
             engine.setCompressorBypass(true)
             engine.setEqBypass(true)
             engine.setPostEqOutputDb(0.0f)
+            engine.setStereoWidth(1.0f)
+            engine.setReplayGainDb(0.0f)
             engine.setLimiterEnabled(false)
             return
         }
@@ -623,9 +737,32 @@ class PlaybackController(
             engine.setEqBand(idx, gain)
         }
         engine.setLimiterEnabled(s.limiterEnabled)
+        engine.setStereoWidth(s.stereoWidth)
+        applyCurrentReplayGain(s)
+    }
+
+    fun applyCurrentReplayGain(s: DSPSettings = _dspSettings.value) {
+        val gainDb = replayGainManager.computeGainDbForTrack(_currentTrack.value, s)
+        engine.setReplayGainDb(gainDb)
     }
 
     private fun handleTrackFinished() {
+        _currentTrack.value?.let { finished ->
+            longTrackPositions.remove(finished.id)
+        }
+        if (_sleepTimerEndOfTrack.value) {
+            _sleepTimerEndOfTrack.value = false
+            cancelSleepTimer()
+            engine.pause()
+            _isPlaying.value = false
+            stopPeriodicSaveJob()
+            releaseWakeLock()
+            updateAnchor(playing = false)
+            focusAndNoisy.unregisterNoisyReceiver()
+            notifyMediaSession()
+            persistStateAsync()
+            return
+        }
         val q = _queue.value
         if (q.isEmpty()) return
         if (_repeatMode.value == RepeatMode.ONE) {
@@ -642,6 +779,7 @@ class PlaybackController(
             loadAndPlayCurrent()
         } else {
             _isPlaying.value = false
+            stopPeriodicSaveJob()
             releaseWakeLock()
             updateAnchor(playing = false)
             focusAndNoisy.unregisterNoisyReceiver()
@@ -670,6 +808,7 @@ class PlaybackController(
 
         if (pfd == null) {
             _isPlaying.value = false
+            stopPeriodicSaveJob()
             releaseWakeLock()
             updateAnchor(positionMs = 0L, playing = false)
             notifyMediaSession()
@@ -682,10 +821,12 @@ class PlaybackController(
         focusAndNoisy.registerNoisyReceiver()
 
         val fd = pfd.detachFd()
+        applyCurrentReplayGain()
         val ok = engine.loadFd(fd, 0L, -1L, autoPlay = true)
         if (ok) {
             acquireWakeLock()
             _isPlaying.value = true
+            startPeriodicSaveJob()
             updateAnchor(positionMs = 0L, playing = true)
             library.recordPlay(track)
             notifyMediaSession()
@@ -705,6 +846,7 @@ class PlaybackController(
             }
         } else {
             _isPlaying.value = false
+            stopPeriodicSaveJob()
             releaseWakeLock()
             updateAnchor(positionMs = 0L, playing = false)
             notifyMediaSession()
@@ -721,6 +863,13 @@ class PlaybackController(
             0.0
         }
         val root = JSONObject().apply {
+            if (curTrack != null && curTrack.durationSec >= LONG_TRACK_THRESHOLD_SEC) {
+                if (livePos > 1.0 && livePos < curTrack.durationSec - 2.0) {
+                    longTrackPositions[curTrack.id] = livePos
+                } else if (livePos >= curTrack.durationSec - 2.0) {
+                    longTrackPositions.remove(curTrack.id)
+                }
+            }
             put("queueTrackIds", JSONArray(_queue.value.map { it.id }))
             put("originalQueueTrackIds", JSONArray(originalQueueBeforeShuffle.map { it.id }))
             put("currentTrackId", curTrack?.id ?: JSONObject.NULL)
@@ -728,6 +877,11 @@ class PlaybackController(
             put("positionSeconds", livePos)
             put("isShuffleEnabled", _isShuffleEnabled.value)
             put("repeatModeRaw", _repeatMode.value.rawValue)
+            if (longTrackPositions.isNotEmpty()) {
+                val longObj = JSONObject()
+                longTrackPositions.forEach { (id, pos) -> longObj.put(id, pos) }
+                put("longTrackPositions", longObj)
+            }
         }
         return root.toString()
     }
@@ -783,6 +937,16 @@ class PlaybackController(
                 val posSec = obj.optDouble("positionSeconds", 0.0).let { if (it.isFinite() && it >= 0.0) it else 0.0 }
                 val shuffle = obj.optBoolean("isShuffleEnabled", false)
                 val repeatRaw = obj.optInt("repeatModeRaw", 0)
+                obj.optJSONObject("longTrackPositions")?.let { longObj ->
+                    val keys = longObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = longObj.optDouble(k, 0.0)
+                        if (v.isFinite() && v > 1.0) {
+                            longTrackPositions[k] = v
+                        }
+                    }
+                }
                 Triple(Pair(qIds, origIds), Triple(curId, curIdx, posSec), Pair(shuffle, repeatRaw))
             } catch (_: Throwable) {
                 null
@@ -858,6 +1022,16 @@ class PlaybackController(
                     notifyMediaSession()
                 }
             } else {
+                // Silently reset to start of queue if saved track file is unavailable
+                if (resolvedIndex != 0 && restoredQueue.isNotEmpty()) {
+                    val first = restoredQueue[0]
+                    _currentIndex.value = 0
+                    _currentTrack.value = first
+                    _durationSec.value = first.durationSec
+                    _currentTimeSec.value = 0.0
+                    updateAnchor(positionMs = 0L, playing = false)
+                    onTrackChangedForLyrics?.invoke(first)
+                }
                 notifyMediaSession()
             }
         }
@@ -868,6 +1042,8 @@ class PlaybackController(
     }
 
     fun release() {
+        cancelSleepTimer()
+        stopPeriodicSaveJob()
         onMediaSessionStateChanged = null
         releaseWakeLock()
         focusAndNoisy.unregisterNoisyReceiver()
@@ -875,5 +1051,9 @@ class PlaybackController(
         focusAndNoisy.abandonFocus()
         sessionManager.closeSession()
         engine.destroy()
+    }
+
+    companion object {
+        const val LONG_TRACK_THRESHOLD_SEC = 600.0
     }
 }

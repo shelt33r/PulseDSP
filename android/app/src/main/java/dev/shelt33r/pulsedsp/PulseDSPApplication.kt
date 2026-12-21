@@ -31,6 +31,7 @@ class PulseDSPApplication : Application() {
         audioEffectSessionManager = AudioEffectSessionManager(this)
         playbackController = PlaybackController(this, libraryManager, audioEffectSessionManager)
         playbackController.setPowerSavingMode(uiPreferences.powerSavingMode.value)
+        playbackController.setDeepBufferInBackground(uiPreferences.deepBufferBackground.value)
         lyricsManager = LyricsManager(this, playbackController, uiPreferences)
 
         // Pre-load local .lrc / embedded lyrics immediately when track starts playing

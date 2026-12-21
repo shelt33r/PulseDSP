@@ -18,6 +18,14 @@ struct FolderGroup: Identifiable, Hashable, Sendable {
     let isImportedBucket: Bool
 }
 
+struct AlbumGroup: Identifiable, Hashable, Sendable {
+    let id: String              // Normalized lowercase album key
+    let title: String           // Preserved readable original album title
+    let artistDisplay: String?  // Single shared artist name, nil if multiple artists (show Various Artists) or none
+    let tracks: [Track]         // Sorted by discNumber -> trackNumber (0 last) -> title -> fileName (natural)
+    let coverTrack: Track?      // First track with artworkFileName, else first track
+}
+
 struct LibraryScanProgress: Equatable, Sendable {
     let processedCount: Int
     let totalCount: Int
@@ -70,6 +78,8 @@ final class LibraryManager: ObservableObject {
     private var hasGeneratedSessionMixes: Bool = false
     private var cachedTotalPlayCount: Int = 0
     private var cachedFolderGroups: (revision: Int, isEnglish: Bool, groups: [FolderGroup])? = nil
+    private var cachedAlbumGroups: (revision: Int, groups: [AlbumGroup], byKey: [String: AlbumGroup])? = nil
+    let playlistManager = PlaylistManager()
 
     /// App's own `Documents/` directory (shown in iOS Files app as "На iPhone → PulseDSP").
     nonisolated static var documentsURL: URL {
@@ -831,10 +841,15 @@ final class LibraryManager: ObservableObject {
     }
 
     func openInFilesApp() {
-        ensureDirectories()
-        let path = Self.documentsURL.path
-        if let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-           let sharedURL = URL(string: "shareddocuments://\(encoded)") {
+        Self.ensureDocumentsFolderVisible()
+        let fileURLString = Self.documentsURL.standardizedFileURL.absoluteString
+        let sharedString: String
+        if fileURLString.hasPrefix("file://") {
+            sharedString = "shareddocuments://" + fileURLString.dropFirst("file://".count)
+        } else {
+            sharedString = "shareddocuments://\(Self.documentsURL.path)"
+        }
+        if let sharedURL = URL(string: sharedString) {
             UIApplication.shared.open(sharedURL)
         }
     }
@@ -971,6 +986,7 @@ final class LibraryManager: ObservableObject {
 
     private func rebuildDerivedCollections() {
         cachedFolderGroups = nil
+        cachedAlbumGroups = nil
         cachedRecentlyAddedTracks = Array(tracks.sorted { $0.dateAdded > $1.dateAdded }.prefix(12))
         rebuildFavoriteCollection()
         rebuildPlayDerivedCollections()
@@ -1161,7 +1177,113 @@ final class LibraryManager: ObservableObject {
         cachedTotalPlayCount
     }
 
+    // MARK: - Albums & Artists
+
+    nonisolated static func validAlbumName(for raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        if lower == "неизвестный альбом" || lower == "unknown album" || lower == "<unknown>" {
+            return nil
+        }
+        return trimmed
+    }
+
+    nonisolated static func validArtistName(for raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        if lower == "неизвестный исполнитель" || lower == "unknown artist" || lower == "<unknown>" {
+            return nil
+        }
+        return trimmed
+    }
+
+    nonisolated static func normalizedAlbumKey(for raw: String) -> String? {
+        validAlbumName(for: raw)?.lowercased()
+    }
+
+    nonisolated static func normalizedArtistKey(for raw: String) -> String? {
+        validArtistName(for: raw)?.lowercased()
+    }
+
+    /// Groups tracks with a valid (signed) album name case-insensitively by album title.
+    /// Excludes tracks without an album name and single-track albums (singles, count < 2).
+    func albumGroups() -> [AlbumGroup] {
+        if let cached = cachedAlbumGroups, cached.revision == tracksRevision {
+            return cached.groups
+        }
+
+        var buckets: [String: (title: String, tracks: [Track])] = [:]
+        for track in tracks {
+            guard let albumTitle = Self.validAlbumName(for: track.album) else { continue }
+            let key = albumTitle.lowercased()
+            if buckets[key] == nil {
+                buckets[key] = (title: albumTitle, tracks: [track])
+            } else {
+                buckets[key]?.tracks.append(track)
+            }
+        }
+
+        let groups = buckets.compactMap { key, value -> AlbumGroup? in
+            guard value.tracks.count >= 2 else { return nil }
+            let sortedTracks = Self.sortedForAlbum(value.tracks)
+            let artistCounts = Dictionary(
+                grouping: sortedTracks.compactMap { Self.validArtistName(for: $0.artist) },
+                by: { $0.lowercased() }
+            )
+            let topArtists = artistCounts.values
+                .sorted { $0.count > $1.count }
+                .prefix(2)
+                .compactMap { $0.first }
+            let artistDisplay: String? = topArtists.isEmpty ? nil : topArtists.joined(separator: ", ")
+            let coverTrack = sortedTracks.first(where: { $0.artworkFileName != nil }) ?? sortedTracks.first
+            return AlbumGroup(
+                id: key,
+                title: value.title,
+                artistDisplay: artistDisplay,
+                tracks: sortedTracks,
+                coverTrack: coverTrack
+            )
+        }
+        .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+
+        let byKey = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
+        cachedAlbumGroups = (tracksRevision, groups, byKey)
+        return groups
+    }
+
+    func albumGroup(forKey key: String) -> AlbumGroup? {
+        let normalized = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return nil }
+        _ = albumGroups()
+        return cachedAlbumGroups?.byKey[normalized]
+    }
+
+    func tracks(forArtist rawArtist: String) -> [Track] {
+        guard let targetKey = Self.normalizedArtistKey(for: rawArtist) else { return [] }
+        return tracks.filter { Self.normalizedArtistKey(for: $0.artist) == targetKey }
+    }
+
     // MARK: - Sorting
+
+    nonisolated static func sortedForAlbum(_ list: [Track]) -> [Track] {
+        list.sorted { lhs, rhs in
+            if lhs.discNumber != rhs.discNumber {
+                return lhs.discNumber < rhs.discNumber
+            }
+            if lhs.trackNumber != rhs.trackNumber {
+                if lhs.trackNumber == 0 { return false }
+                if rhs.trackNumber == 0 { return true }
+                return lhs.trackNumber < rhs.trackNumber
+            }
+            let titleCmp = lhs.title.localizedStandardCompare(rhs.title)
+            if titleCmp != .orderedSame {
+                return titleCmp == .orderedAscending
+            }
+            return lhs.fileName.localizedStandardCompare(rhs.fileName) == .orderedAscending
+        }
+    }
 
     nonisolated static func sorted(_ list: [Track], by order: TrackSortOrder) -> [Track] {
         switch order {

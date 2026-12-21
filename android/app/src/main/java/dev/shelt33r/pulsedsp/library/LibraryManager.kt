@@ -78,6 +78,7 @@ class LibraryManager(private val context: Context) {
     private val db = PulseDatabase.getInstance(context)
     private val trackDao = db.trackDao()
     private val folderDao = db.folderDao()
+    val playlistManager = PlaylistManager(db.playlistDao())
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val artworkDir = File(context.cacheDir, "pulsedsp/artwork").apply { mkdirs() }
@@ -120,6 +121,7 @@ class LibraryManager(private val context: Context) {
             _folders.value = folderDao.getAll()
             val cached = trackDao.getAll().map { it.toDomain() }
             _tracks.value = sorted(cached, _sortOrder.value)
+            _albumsVersion.value++
             checkForChangesSilently()
         }
     }
@@ -280,6 +282,7 @@ class LibraryManager(private val context: Context) {
         if (candidates.isEmpty()) {
             trackDao.deleteAll()
             _tracks.value = emptyList()
+            _albumsVersion.value++
             if (showProgress && userTriggered) {
                 _scanProgress.value = ScanProgress(false, 0, 0, "", "Готово: 0 треков")
                 delay(1000L)
@@ -315,7 +318,7 @@ class LibraryManager(private val context: Context) {
                     fileName = c.fileName,
                     title = c.msTitle?.takeIf { it.isNotBlank() } ?: c.fileName.substringBeforeLast('.', c.fileName),
                     artist = c.msArtist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: UNKNOWN_ARTIST,
-                    album = c.msAlbum?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: UNKNOWN_ALBUM,
+                    album = UNKNOWN_ALBUM,
                     discNumber = c.msDiscNumber,
                     trackNumber = c.msTrackNumber,
                     durationSec = c.msDurationSec,
@@ -342,6 +345,7 @@ class LibraryManager(private val context: Context) {
             trackDao.deleteByIds(chunk)
         }
         _tracks.value = sorted(initialEntities.map { it.toDomain() }, _sortOrder.value)
+        _albumsVersion.value++
 
         // Stage 2: Background ID3 metadata & artwork extraction for new/changed files
         val parseTotal = toParse.size
@@ -372,6 +376,7 @@ class LibraryManager(private val context: Context) {
                     trackDao.upsertAll(pendingBatch.toList())
                     pendingBatch.clear()
                     _tracks.value = sorted(resultMap.values.map { it.toDomain() }, _sortOrder.value)
+                    _albumsVersion.value++
                 }
             }
         }
@@ -864,7 +869,9 @@ class LibraryManager(private val context: Context) {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         var title = candidate.msTitle?.takeIf { it.isNotBlank() } ?: fileName.substringBeforeLast('.', fileName)
         var artist = candidate.msArtist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: UNKNOWN_ARTIST
-        var album = candidate.msAlbum?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: UNKNOWN_ALBUM
+        // Do not blindly inherit MediaStore's album field: Android falls back to the parent folder name
+        // (e.g. "Telegram", "Download", "Music") when the audio file has no embedded album tag.
+        var album = UNKNOWN_ALBUM
         var discNumber = candidate.msDiscNumber.coerceAtLeast(1)
         var trackNumber = candidate.msTrackNumber.coerceAtLeast(0)
         var durationSec = candidate.msDurationSec
@@ -1147,6 +1154,7 @@ class LibraryManager(private val context: Context) {
                         mergedById[t.id] = t
                     }
                     _tracks.value = sorted(mergedById.values.toList(), _sortOrder.value)
+                    _albumsVersion.value++
                 }
             }
 
@@ -1559,6 +1567,93 @@ class LibraryManager(private val context: Context) {
     fun tracksForFolder(treeUri: String?, list: List<Track> = _tracks.value): List<Track> =
         list.filter { it.parentTreeUri == treeUri }
 
+    data class AlbumGroup(
+        val id: String,              // Normalized lowercase album key
+        val title: String,           // Preserved readable original album title
+        val artistDisplay: String?,  // Single shared artist name, null if multiple artists or none
+        val tracks: List<Track>,     // Sorted by discNumber -> trackNumber (0 last) -> title -> fileName
+        val coverTrack: Track?       // First track with artworkFileName, else first track
+    )
+
+    private val _albumsVersion = MutableStateFlow(0)
+    val albumsVersion: StateFlow<Int> = _albumsVersion.asStateFlow()
+
+    @Volatile
+    private var cachedAlbumsVersion: Int = -1
+    @Volatile
+    private var cachedAlbumsResult: List<AlbumGroup> = emptyList()
+    @Volatile
+    private var cachedAlbumsByKey: Map<String, AlbumGroup> = emptyMap()
+
+    /**
+     * Groups tracks with a valid (signed) album name case-insensitively by album title.
+     * Excludes tracks without an album name and single-track albums (singles, size < 2).
+     * Cached by [_albumsVersion] so favorite toggles, play counts, sort changes, and playback ticks
+     * never trigger a rebuild.
+     */
+    fun albumGroups(list: List<Track> = _tracks.value): List<AlbumGroup> {
+        val currentVersion = _albumsVersion.value
+        if (currentVersion == cachedAlbumsVersion) return cachedAlbumsResult
+        if (list.isEmpty()) {
+            cachedAlbumsVersion = currentVersion
+            cachedAlbumsResult = emptyList()
+            cachedAlbumsByKey = emptyMap()
+            return emptyList()
+        }
+
+        val buckets = LinkedHashMap<String, Pair<String, MutableList<Track>>>()
+        for (track in list) {
+            val albumTitle = validAlbumName(track.album) ?: continue
+            val key = albumTitle.lowercase(Locale.ROOT)
+            val existing = buckets[key]
+            if (existing == null) {
+                buckets[key] = albumTitle to mutableListOf(track)
+            } else {
+                existing.second.add(track)
+            }
+        }
+
+        val result = buckets.entries
+            .mapNotNull { (key, pair) ->
+                if (pair.second.size < 2) return@mapNotNull null
+                val sortedTracks = sortedForAlbum(pair.second)
+                val artistCounts = sortedTracks
+                    .mapNotNull { validArtistName(it.artist) }
+                    .groupBy { it.lowercase(Locale.ROOT) }
+                val topArtists = artistCounts.values
+                    .sortedByDescending { it.size }
+                    .take(2)
+                    .mapNotNull { it.firstOrNull() }
+                val artistDisplay = topArtists.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                val coverTrack = sortedTracks.firstOrNull { it.artworkFileName != null } ?: sortedTracks.firstOrNull()
+                AlbumGroup(
+                    id = key,
+                    title = pair.first,
+                    artistDisplay = artistDisplay,
+                    tracks = sortedTracks,
+                    coverTrack = coverTrack
+                )
+            }
+            .sortedWith { lhs, rhs -> NaturalStringComparator.compare(lhs.title, rhs.title) }
+
+        cachedAlbumsVersion = currentVersion
+        cachedAlbumsResult = result
+        cachedAlbumsByKey = result.associateBy { it.id }
+        return result
+    }
+
+    fun albumGroup(key: String, list: List<Track> = _tracks.value): AlbumGroup? {
+        val normalized = key.trim().lowercase(Locale.ROOT)
+        if (normalized.isEmpty()) return null
+        albumGroups(list)
+        return cachedAlbumsByKey[normalized]
+    }
+
+    fun tracksForArtist(rawArtist: String, list: List<Track> = _tracks.value): List<Track> {
+        val targetKey = normalizedArtistKey(rawArtist) ?: return emptyList()
+        return list.filter { normalizedArtistKey(it.artist) == targetKey }
+    }
+
     fun recentlyAddedTracks(list: List<Track> = _tracks.value): List<Track> =
         list.sortedByDescending { it.dateAddedMs }.take(12)
 
@@ -1702,6 +1797,64 @@ class LibraryManager(private val context: Context) {
         const val UNKNOWN_ARTIST = "Неизвестный исполнитель"
         const val UNKNOWN_ALBUM = "Неизвестный альбом"
         val SUPPORTED_EXTENSIONS = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "aiff", "aif", "alac")
+
+        private val IGNORED_ALBUM_NAMES = setOf(
+            "неизвестный альбом",
+            "unknown album",
+            "<unknown>",
+            "telegram",
+            "telegram audio",
+            "telegram files",
+            "whatsapp audio",
+            "whatsapp",
+            "download",
+            "downloads",
+            "music",
+            "recordings",
+            "voice recorder",
+            "pulsedsp"
+        )
+
+        fun validAlbumName(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val lower = trimmed.lowercase(Locale.ROOT)
+            if (lower in IGNORED_ALBUM_NAMES) {
+                return null
+            }
+            return trimmed
+        }
+
+        fun validArtistName(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val lower = trimmed.lowercase(Locale.ROOT)
+            if (lower == "неизвестный исполнитель" || lower == "unknown artist" || lower == "<unknown>") {
+                return null
+            }
+            return trimmed
+        }
+
+        fun normalizedAlbumKey(raw: String): String? =
+            validAlbumName(raw)?.lowercase(Locale.ROOT)
+
+        fun normalizedArtistKey(raw: String): String? =
+            validArtistName(raw)?.lowercase(Locale.ROOT)
+
+        fun sortedForAlbum(list: List<Track>): List<Track> =
+            list.sortedWith { lhs, rhs ->
+                if (lhs.discNumber != rhs.discNumber) {
+                    return@sortedWith lhs.discNumber.compareTo(rhs.discNumber)
+                }
+                if (lhs.trackNumber != rhs.trackNumber) {
+                    if (lhs.trackNumber == 0) return@sortedWith 1
+                    if (rhs.trackNumber == 0) return@sortedWith -1
+                    return@sortedWith lhs.trackNumber.compareTo(rhs.trackNumber)
+                }
+                val titleCmp = NaturalStringComparator.compare(lhs.title, rhs.title)
+                if (titleCmp != 0) return@sortedWith titleCmp
+                NaturalStringComparator.compare(lhs.fileName, rhs.fileName)
+            }
 
         fun sorted(list: List<Track>, order: TrackSortOrder): List<Track> {
             return when (order) {

@@ -94,11 +94,21 @@ targets:
           - Info.plist
           - PulseDSP.entitlements
           - IncomingImportHandler.swift
+          - Services/M3uCodec.swift
+          - Services/PlaylistManager.swift
+          - Services/ReplayGainManager.swift
           - Theme/PulseSettings.swift
           - Views/LibraryFoldersView.swift
+          - Views/LibraryAlbumsView.swift
+          - Views/LibraryPlaylistsView.swift
       - path: App/IncomingImportHandler.swift
+      - path: App/Services/M3uCodec.swift
+      - path: App/Services/PlaylistManager.swift
+      - path: App/Services/ReplayGainManager.swift
       - path: App/Theme/PulseSettings.swift
       - path: App/Views/LibraryFoldersView.swift
+      - path: App/Views/LibraryAlbumsView.swift
+      - path: App/Views/LibraryPlaylistsView.swift
       - path: PlatformAudio
         excludes:
           - AUv3LifecycleGuard.h

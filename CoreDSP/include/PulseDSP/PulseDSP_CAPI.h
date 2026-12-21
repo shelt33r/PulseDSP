@@ -33,6 +33,7 @@ size_t pulse_dsp_ring_write(PulseDSPHandle handle, const float* interleaved_ster
 void pulse_dsp_ring_clear(PulseDSPHandle handle);
 
 void pulse_dsp_set_speed(PulseDSPHandle handle, float speed);
+void pulse_dsp_set_replay_gain_db(PulseDSPHandle handle, float gain_db);
 void pulse_dsp_set_compressor_bypass(PulseDSPHandle handle, int32_t bypass);
 void pulse_dsp_set_compressor_preset(PulseDSPHandle handle, int32_t preset);
 void pulse_dsp_set_compressor_params(PulseDSPHandle handle,
@@ -49,6 +50,7 @@ void pulse_dsp_set_post_eq_output_db(PulseDSPHandle handle, float gain_db);
 void pulse_dsp_set_eq_bypass(PulseDSPHandle handle, int32_t bypass);
 void pulse_dsp_set_eq_band(PulseDSPHandle handle, size_t band_index, float gain_db);
 void pulse_dsp_set_limiter_enabled(PulseDSPHandle handle, int32_t enabled);
+void pulse_dsp_set_stereo_width(PulseDSPHandle handle, float width);
 
 size_t pulse_dsp_process_full(PulseDSPHandle handle,
                               float* interleaved_out,
@@ -58,6 +60,17 @@ size_t pulse_dsp_process_full(PulseDSPHandle handle,
 // --- LRC Parser C API ---
 PulseLrcDocumentC pulse_lrc_parse(const char* utf8_content);
 void pulse_lrc_free(PulseLrcDocumentC doc);
+
+// --- Loudness Meter C API (ITU-R BS.1770-4 / EBU R128) ---
+typedef struct PulseLoudnessMeterContext* PulseLoudnessMeterHandle;
+
+PulseLoudnessMeterHandle pulse_loudness_create(double sample_rate);
+void pulse_loudness_destroy(PulseLoudnessMeterHandle handle);
+void pulse_loudness_reset(PulseLoudnessMeterHandle handle);
+void pulse_loudness_process(PulseLoudnessMeterHandle handle, const float* interleaved_stereo, size_t frames);
+float pulse_loudness_get_integrated_lufs(PulseLoudnessMeterHandle handle);
+float pulse_loudness_get_sample_peak(PulseLoudnessMeterHandle handle);
+float pulse_loudness_compute_gain_db(float lufs, float sample_peak, float target_lufs, float preamp_db);
 
 #ifdef __cplusplus
 }

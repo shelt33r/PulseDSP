@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -74,6 +76,8 @@ fun LibraryScreen(
     bottomContentPadding: Dp,
     onOpenOnDevice: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenPlaylists: () -> Unit,
+    onOpenAlbums: () -> Unit,
     onOpenFolders: () -> Unit,
     onOpenFolderPicker: () -> Unit,
     onOpenImportFile: () -> Unit,
@@ -88,9 +92,10 @@ fun LibraryScreen(
     val folders by library.folders.collectAsState()
     val scanProgress by library.scanProgress.collectAsState()
     val sortOrder by library.sortOrder.collectAsState()
-    val currentTrack by playback.currentTrack.collectAsState()
-    val isPlaying by playback.isPlaying.collectAsState()
     val favorites = remember(tracks) { library.favoriteTracks(tracks) }
+    val albumsVersion by library.albumsVersion.collectAsState()
+    val albums = remember(albumsVersion) { library.albumGroups(tracks) }
+    val playlists by library.playlistManager.playlists.collectAsState()
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -218,20 +223,30 @@ fun LibraryScreen(
                         modifier = Modifier.padding(start = 52.dp)
                     )
                     LibraryCategoryRow(
-                        icon = Icons.Rounded.Folder,
-                        title = s.folders,
-                        countText = folders.size.toString(),
-                        onClick = onOpenFolders
+                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        title = if (s.isEnglish) "Playlists" else "Плейлисты",
+                        countText = playlists.size.toString(),
+                        onClick = onOpenPlaylists
                     )
                     HorizontalDivider(
                         color = PulseTheme.DividerColor,
                         modifier = Modifier.padding(start = 52.dp)
                     )
                     LibraryCategoryRow(
-                        icon = Icons.Rounded.CreateNewFolder,
-                        title = s.pickFolder,
-                        countText = null,
-                        onClick = onOpenFolderPicker
+                        icon = Icons.Rounded.Album,
+                        title = s.albums,
+                        countText = albums.size.toString(),
+                        onClick = onOpenAlbums
+                    )
+                    HorizontalDivider(
+                        color = PulseTheme.DividerColor,
+                        modifier = Modifier.padding(start = 52.dp)
+                    )
+                    LibraryCategoryRow(
+                        icon = Icons.Rounded.Folder,
+                        title = s.folders,
+                        countText = folders.size.toString(),
+                        onClick = onOpenFolders
                     )
                 }
             }
@@ -310,17 +325,13 @@ fun LibraryScreen(
                 key = { it.id },
                 contentType = { "track" }
             ) { track ->
-                TrackRow(
+                LibraryTrackRowItem(
                     library = library,
+                    playback = playback,
                     track = track,
-                    isActive = currentTrack?.id == track.id,
-                    isPlaying = isPlaying,
-                    onTap = { playback.playTrack(track, displayedTracks) },
-                    onToggleFavorite = { library.toggleFavorite(track) },
+                    displayedTracks = displayedTracks,
                     onEditLyrics = { onOpenLrcEditor(track) },
-                    onOpenDSP = onOpenDSP,
-                    onPlayNext = { playback.playNext(track) },
-                    onAddToQueue = { playback.addToQueue(track) }
+                    onOpenDSP = onOpenDSP
                 )
                 HorizontalDivider(
                     color = PulseTheme.DividerColor,
@@ -330,6 +341,35 @@ fun LibraryScreen(
         }
         }
     }
+}
+
+@Composable
+private fun LibraryTrackRowItem(
+    library: LibraryManager,
+    playback: PlaybackController,
+    track: Track,
+    displayedTracks: List<Track>,
+    onEditLyrics: () -> Unit,
+    onOpenDSP: () -> Unit
+) {
+    // Scope playback state collection to each row so Play/Pause and track switches
+    // do not recompose the entire LibraryScreen (header, search, categories, sort bar).
+    val currentTrack by playback.currentTrack.collectAsState()
+    val isActive = currentTrack?.id == track.id
+    val isPlaying by playback.isPlaying.collectAsState()
+
+    TrackRow(
+        library = library,
+        track = track,
+        isActive = isActive,
+        isPlaying = isActive && isPlaying,
+        onTap = { playback.playTrack(track, displayedTracks) },
+        onToggleFavorite = { library.toggleFavorite(track) },
+        onEditLyrics = onEditLyrics,
+        onOpenDSP = onOpenDSP,
+        onPlayNext = { playback.playNext(track) },
+        onAddToQueue = { playback.addToQueue(track) }
+    )
 }
 
 @Composable

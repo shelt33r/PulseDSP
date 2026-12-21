@@ -31,6 +31,10 @@ public:
     void setSpeed(float speed) noexcept;
     float speed() const noexcept { return speed_.load(std::memory_order_relaxed); }
 
+    /// ReplayGain adjustment in dB applied BEFORE the compressor so every track hits the threshold consistently.
+    void setReplayGainDb(float gainDb) noexcept;
+    float replayGainDb() const noexcept { return replayGainDb_.load(std::memory_order_relaxed); }
+
     void setCompressorBypass(bool bypass) noexcept;
     bool compressorBypass() const noexcept { return compressorBypass_.load(std::memory_order_relaxed); }
 
@@ -64,6 +68,10 @@ public:
     void setLimiterEnabled(bool enabled) noexcept;
     bool limiterEnabled() const noexcept { return limiterEnabled_.load(std::memory_order_relaxed); }
 
+    /// Mid/Side stereo width coefficient: 0.0 = mono, 1.0 = unchanged (zero-CPU bypass), >1.0 = wider (clamped 0.0..2.0).
+    void setStereoWidth(float width) noexcept;
+    float stereoWidth() const noexcept { return stereoWidth_.load(std::memory_order_relaxed); }
+
     // --- Real-time audio thread staged processing ---
 
     /// Stage 1: Pull from RingBuffer through VarispeedResampler with click-free fade-in.
@@ -93,6 +101,8 @@ private:
 
     std::atomic<double> sampleRate_{48000.0};
     std::atomic<float> speed_{1.0f};
+    std::atomic<float> replayGainDb_{0.0f};
+    std::atomic<float> replayGainLin_{1.0f};
 
     std::atomic<bool> compressorBypass_{false};
     std::atomic<int> compressorPreset_{static_cast<int>(CompressorPreset::RoughRiderPunch)};
@@ -116,10 +126,13 @@ private:
     std::atomic<bool> eqDirty_{false};
 
     std::atomic<bool> limiterEnabled_{false};
+    std::atomic<float> stereoWidth_{1.0f};
 
-    // Real-time smoothed output gain & anti-click fade-in counter.
+    // Real-time smoothed output gain, stereo width & anti-click fade-in counter.
+    float smoothedReplayGainLin_{1.0f};
     float smoothedOutputGainLin_{1.0f};
     float smoothedPostEqGainLin_{1.0f};
+    float smoothedStereoWidth_{1.0f};
     size_t fadeInSamplesRemaining_{0};
 };
 

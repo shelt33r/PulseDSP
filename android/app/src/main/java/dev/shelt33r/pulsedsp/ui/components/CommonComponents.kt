@@ -1,4 +1,4 @@
-package dev.shelt33r.pulsedsp.ui.components
+﻿package dev.shelt33r.pulsedsp.ui.components
 
 import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
@@ -44,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,10 @@ import dev.shelt33r.pulsedsp.ui.theme.ArtworkBackdropCache
 import dev.shelt33r.pulsedsp.ui.theme.BackdropResult
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+
+private val ArtworkPlaceholderBrush = Brush.linearGradient(
+    listOf(Color(0xFF2E2E32), Color(0xFF1A1A1E))
+)
 
 @Composable
 fun ArtworkImage(
@@ -108,11 +113,7 @@ fun ArtworkImage(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF2E2E32), Color(0xFF1A1A1E))
-                )
-            ),
+            .background(ArtworkPlaceholderBrush),
         contentAlignment = Alignment.Center
     ) {
         if (imageBitmap != null) {
@@ -203,6 +204,7 @@ fun TrackRow(
     onAddToQueue: (() -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var playlistPickerOpen by remember { mutableStateOf(false) }
     val s = LocalStrings.current
 
     Row(
@@ -276,14 +278,6 @@ fun TrackRow(
                     onDismissRequest = { menuExpanded = false },
                     containerColor = PulseTheme.ElevatedSurface
                 ) {
-                DropdownMenuItem(
-                    text = { Text(s.play, color = Color.White, fontWeight = FontWeight.Medium) },
-                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = Color.White) },
-                    onClick = {
-                        menuExpanded = false
-                        onTap()
-                    }
-                )
                 if (onPlayNext != null) {
                     DropdownMenuItem(
                         text = { Text(s.playNext, color = Color.White, fontWeight = FontWeight.Medium) },
@@ -325,6 +319,20 @@ fun TrackRow(
                     }
                 )
                 DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (s.isEnglish) "Add to Playlist" else "Добавить в плейлист",
+                            color = Color.White,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.Add, null, tint = Color.White) },
+                    onClick = {
+                        menuExpanded = false
+                        playlistPickerOpen = true
+                    }
+                )
+                DropdownMenuItem(
                     text = { Text(s.lrcEditor, color = Color.White, fontWeight = FontWeight.Medium) },
                     leadingIcon = { Icon(Icons.Rounded.Lyrics, null, tint = Color.White) },
                     onClick = {
@@ -332,14 +340,36 @@ fun TrackRow(
                         onEditLyrics()
                     }
                 )
-                DropdownMenuItem(
-                    text = { Text(s.dspSettings, color = Color.White, fontWeight = FontWeight.Medium) },
-                    leadingIcon = { Icon(Icons.Rounded.Tune, null, tint = Color.White) },
-                        onClick = {
-                            menuExpanded = false
-                            onOpenDSP()
+                }
+            }
+            if (playlistPickerOpen) {
+                val playlists by library.playlistManager.playlists.collectAsState()
+                DropdownMenu(
+                    expanded = true,
+                    onDismissRequest = { playlistPickerOpen = false },
+                    containerColor = PulseTheme.ElevatedSurface
+                ) {
+                    if (playlists.isEmpty()) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (s.isEnglish) "No playlists yet" else "Плейлистов пока нет",
+                                    color = PulseTheme.SecondaryText
+                                )
+                            },
+                            onClick = { playlistPickerOpen = false }
+                        )
+                    } else {
+                        playlists.forEach { pl ->
+                            DropdownMenuItem(
+                                text = { Text(pl.name, color = Color.White, fontWeight = FontWeight.Medium) },
+                                onClick = {
+                                    library.playlistManager.addTrack(pl.id, track)
+                                    playlistPickerOpen = false
+                                }
+                            )
                         }
-                    )
+                    }
                 }
             }
         }

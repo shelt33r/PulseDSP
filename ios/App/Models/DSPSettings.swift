@@ -14,6 +14,22 @@ enum CompressorModeOption: Int, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum ReplayGainMode: Int, Codable, CaseIterable, Identifiable, Sendable {
+    case off = 0
+    case track = 1
+    case album = 2
+
+    var id: Int { rawValue }
+
+    func localizedTitle(isEnglish: Bool) -> String {
+        switch self {
+        case .off:   return isEnglish ? "Off" : "Выкл"
+        case .track: return isEnglish ? "Track" : "Трек"
+        case .album: return isEnglish ? "Album" : "Альбом"
+        }
+    }
+}
+
 struct CompressorPresetParams: Sendable, Equatable {
     let thresholdDb: Float
     let ratio: Float
@@ -66,6 +82,9 @@ struct DSPSettings: Codable, Equatable, Sendable {
     var eqBypass: Bool = false
     var eqBands: [Float] = Array(repeating: 0.0, count: 10)
     var limiterEnabled: Bool = false
+    var stereoWidth: Float = 1.00
+    var replayGainMode: ReplayGainMode = .off
+    var replayGainPreampDb: Float = 0.0
     var globalBypass: Bool = false
 
     static let eqFrequencies: [String] = [
@@ -98,6 +117,11 @@ struct DSPSettings: Codable, Equatable, Sendable {
         let decodedBands = try c.decodeIfPresent([Float].self, forKey: .eqBands) ?? Array(repeating: 0.0, count: 10)
         eqBands = decodedBands.count == 10 ? decodedBands : Array(repeating: 0.0, count: 10)
         limiterEnabled = try c.decodeIfPresent(Bool.self, forKey: .limiterEnabled) ?? false
+        let rawWidth = try c.decodeIfPresent(Float.self, forKey: .stereoWidth) ?? 1.00
+        stereoWidth = rawWidth.isFinite ? min(2.0, max(0.0, rawWidth)) : 1.00
+        replayGainMode = try c.decodeIfPresent(ReplayGainMode.self, forKey: .replayGainMode) ?? .off
+        let rawPreamp = try c.decodeIfPresent(Float.self, forKey: .replayGainPreampDb) ?? 0.0
+        replayGainPreampDb = rawPreamp.isFinite ? min(12.0, max(-12.0, rawPreamp)) : 0.0
         globalBypass = try c.decodeIfPresent(Bool.self, forKey: .globalBypass) ?? false
     }
 

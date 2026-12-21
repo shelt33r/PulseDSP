@@ -13,8 +13,13 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    static var systemDefault: AppLanguage {
+        let preferred = Locale.preferredLanguages.first?.lowercased() ?? ""
+        return preferred.hasPrefix("ru") ? .ru : .en
+    }
+
     static func from(code: String) -> AppLanguage {
-        AppLanguage(rawValue: code) ?? .ru
+        AppLanguage(rawValue: code) ?? systemDefault
     }
 }
 
@@ -191,6 +196,14 @@ struct PulseStrings: Sendable {
     }
     var onThisDevice: String { isEnglish ? "On This Device" : "На этом устройстве" }
     var favorites: String { isEnglish ? "Favorites" : "Избранное" }
+    var albums: String { isEnglish ? "Albums" : "Альбомы" }
+    var noAlbumsTitle: String { isEnglish ? "No albums yet" : "Альбомы не найдены" }
+    var noAlbumsDesc: String {
+        isEnglish
+            ? "Albums appear automatically from tracks that share an album tag (2 or more tracks)."
+            : "Альбомы формируются автоматически из треков с одинаковым названием альбома (от 2 треков)."
+    }
+    var variousArtists: String { isEnglish ? "Various Artists" : "Разные исполнители" }
     var folders: String { isEnglish ? "Folders" : "Папки" }
     var internalFolderName: String { isEnglish ? "Imported (PulseDSP)" : "Импортированные (PulseDSP)" }
     var noFoldersTitle: String { isEnglish ? "No folders added" : "Папки не добавлены" }

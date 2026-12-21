@@ -449,12 +449,6 @@ struct TrackRowView: View {
 
             Menu {
                 Button {
-                    onTap()
-                } label: {
-                    Label(strings.play, systemImage: "play.fill")
-                }
-
-                Button {
                     playback.playNext(track)
                 } label: {
                     Label(strings.playNext, systemImage: "text.insert")
@@ -475,19 +469,26 @@ struct TrackRowView: View {
                     )
                 }
 
+                if !library.playlistManager.playlists.isEmpty {
+                    Menu {
+                        ForEach(library.playlistManager.playlists) { pl in
+                            Button(pl.name) {
+                                library.playlistManager.addTrack(track, toPlaylistId: pl.id)
+                            }
+                        }
+                    } label: {
+                        Label(
+                            strings.isEnglish ? "Add to Playlist" : "Добавить в плейлист",
+                            systemImage: "music.note.list"
+                        )
+                    }
+                }
+
                 if let onEditLyrics = onEditLyrics {
                     Button {
                         onEditLyrics()
                     } label: {
                         Label(strings.lrcEditor, systemImage: "quote.bubble")
-                    }
-                }
-
-                if let onOpenDSP = onOpenDSP {
-                    Button {
-                        onOpenDSP()
-                    } label: {
-                        Label(strings.dspSettings, systemImage: "slider.horizontal.3")
                     }
                 }
             } label: {

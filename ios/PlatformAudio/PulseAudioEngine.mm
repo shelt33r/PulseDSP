@@ -83,6 +83,7 @@ struct DecoderCommand {
     std::atomic<double> _durationSeconds;
     std::atomic<bool> _eofReached;
     std::atomic<bool> _trackFinishedDispatched;
+    std::atomic<float> _fadeMultiplier{1.0f};
 
     // AUv3 RoughRider3 lifecycle & real-time state
     AUv3LifecycleGuard *_auv3Guard;
@@ -537,6 +538,13 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
     _pipeline.processPostCompressor(_rtInterleaved.data(), frames);
 
+    const float fadeMul = _fadeMultiplier.load(std::memory_order_relaxed);
+    if (fadeMul != 1.0f) {
+        for (UInt32 i = 0; i < frames * 2; ++i) {
+            _rtInterleaved[i] *= fadeMul;
+        }
+    }
+
     // De-interleave final DSP output to RemoteIO non-interleaved buffers
     for (UInt32 i = 0; i < frames; ++i) {
         outL[i] = _rtInterleaved[i * 2];
@@ -661,7 +669,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                     _pipeline.ringBuffer().clear();
                     _pipeline.resetDSPState();
                     _consumedFramesAccum.store(0.0);
-                    _seekBaseSeconds.store(0.0);
+                    _seekBaseSeconds.store(std::max(0.0, cmd.seekSeconds));
                     _eofReached.store(false);
                     _trackFinishedDispatched.store(false);
                     _decoderFileFramePos = 0;
@@ -939,6 +947,14 @@ initialPositionSeconds:(double)initialPositionSeconds
     _pipeline.setSpeed(speed);
 }
 
+- (void)setReplayGainDb:(float)gainDb {
+    _pipeline.setReplayGainDb(gainDb);
+}
+
+- (void)setFadeMultiplier:(float)multiplier {
+    _fadeMultiplier.store(std::clamp(multiplier, 0.0f, 1.0f), std::memory_order_relaxed);
+}
+
 - (void)setCompressorMode:(PulseCompressorMode)mode {
     _requestedCompMode.store((int)mode, std::memory_order_relaxed);
     if (mode == PulseCompressorModeAUv3 && (!_rtState || !_rtState->auReady.load(std::memory_order_relaxed))) {
@@ -994,6 +1010,10 @@ initialPositionSeconds:(double)initialPositionSeconds
 
 - (void)setLimiterEnabled:(BOOL)enabled {
     _pipeline.setLimiterEnabled(enabled);
+}
+
+- (void)setStereoWidth:(float)width {
+    _pipeline.setStereoWidth(width);
 }
 
 #pragma mark - AUv3 RoughRider3 Hosting (Out-of-Process via AUv3LifecycleGuard)

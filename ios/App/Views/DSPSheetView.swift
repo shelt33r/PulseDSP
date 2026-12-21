@@ -508,6 +508,60 @@ struct DSPSheetView: View {
                             )
                         }
 
+                        // Section 3.8: Стерео ширина (Mid/Side)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(isEnglish ? "Stereo Width (Mid/Side)" : "Стерео ширина (Mid/Side)")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(PulseTheme.secondaryText)
+                                Spacer()
+                                if abs(playback.dspSettings.stereoWidth - 1.0) > 0.005 {
+                                    Button(isEnglish ? "Reset" : "Сброс") {
+                                        playback.dspSettings.stereoWidth = 1.0
+                                    }
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(PulseTheme.accent)
+                                }
+                            }
+                            .padding(.horizontal, 4)
+
+                            VStack(spacing: 8) {
+                                HStack {
+                                    Text(isEnglish ? "Width" : "Ширина")
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundColor(.white)
+                                    Spacer()
+                                    Text(String(format: "%.2fx", playback.dspSettings.stereoWidth))
+                                        .font(.system(size: 14, weight: .bold).monospacedDigit())
+                                        .foregroundColor(PulseTheme.accent)
+                                }
+
+                                Slider(
+                                    value: Binding(
+                                        get: { Double(playback.dspSettings.stereoWidth) },
+                                        set: { val in
+                                            let snapped = (val * 100.0).rounded() / 100.0
+                                            playback.dspSettings.stereoWidth = Float(min(2.0, max(0.0, snapped)))
+                                        }
+                                    ),
+                                    in: 0.0...2.0
+                                )
+                                .tint(PulseTheme.accent)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .pulseCardStyle(
+                                oled: oledModeEnabled,
+                                cornerRadius: 16,
+                                surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
+                            )
+
+                            Text(isEnglish ? "0.00x = mono, 1.00x = unchanged (bypass), >1.00x = wider." : "0.00x — моно, 1.00x — без изменений (bypass), >1.00x — шире.")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(PulseTheme.tertiaryText)
+                                .padding(.horizontal, 6)
+                        }
+
                         // Section 4: Защита от клиппинга
                         VStack(alignment: .leading, spacing: 8) {
                             Text(isEnglish ? "Clipping Protection" : "Защита от клиппинга")

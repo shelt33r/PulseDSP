@@ -327,25 +327,28 @@ class LyricsManager(
         }
     }
 
+    private fun serializeLrcLines(lines: List<LyricLine>): String =
+        lines.joinToString("\n") { line ->
+            val prefix = if ((line.timeMs ?: -1L) >= 0L) line.formattedTimestamp else ""
+            val words = line.words
+            if (!words.isNullOrEmpty()) {
+                val body = words.joinToString("") { w ->
+                    val mins = w.timeMs / 60_000L
+                    val secs = (w.timeMs % 60_000L) / 1_000L
+                    val centis = (w.timeMs % 1_000L) / 10L
+                    String.format(java.util.Locale.US, "<%02d:%02d.%02d>%s", mins, secs, centis, w.text)
+                }
+                "$prefix$body"
+            } else {
+                "$prefix${line.text}"
+            }
+        }
+
     fun saveCurrentLyricsToFile(track: Track): Boolean {
         return when (val s = _state.value) {
             is LyricsState.Synced -> {
                 if (s.lines.isEmpty()) return false
-                val serialized = s.lines.joinToString("\n") { line ->
-                    val prefix = if ((line.timeMs ?: -1L) >= 0L) line.formattedTimestamp else ""
-                    val words = line.words
-                    if (!words.isNullOrEmpty()) {
-                        val body = words.joinToString("") { w ->
-                            val mins = w.timeMs / 60_000L
-                            val secs = (w.timeMs % 60_000L) / 1_000L
-                            val centis = (w.timeMs % 1_000L) / 10L
-                            String.format(java.util.Locale.US, "<%02d:%02d.%02d>%s", mins, secs, centis, w.text)
-                        }
-                        "$prefix$body"
-                    } else {
-                        "$prefix${line.text}"
-                    }
-                }
+                val serialized = serializeLrcLines(s.lines)
                 saveSiblingOrCache(track, "lrc", serialized)
                 true
             }
@@ -359,14 +362,7 @@ class LyricsManager(
     }
 
     fun saveLrc(lines: List<LyricLine>, track: Track) {
-        val serialized = lines.joinToString("\n") { line ->
-            val ms = line.timeMs
-            if (ms != null && ms >= 0L) {
-                "${line.formattedTimestamp}${line.text}"
-            } else {
-                line.text
-            }
-        }
+        val serialized = serializeLrcLines(lines)
 
         notFoundTrackIds.remove(track.id)
         scope.launch {

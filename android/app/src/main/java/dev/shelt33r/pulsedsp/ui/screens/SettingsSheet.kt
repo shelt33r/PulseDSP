@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.platform.LocalContext
 import dev.shelt33r.pulsedsp.audio.AudioBackendOption
+import dev.shelt33r.pulsedsp.audio.ReplayGainMode
 import dev.shelt33r.pulsedsp.audio.BuiltInCompressorPreset
 import dev.shelt33r.pulsedsp.audio.DSPSettings
 import org.json.JSONArray
@@ -124,12 +125,17 @@ fun SettingsSheet(
     val folders by library.folders.collectAsState()
     val tracks by library.tracks.collectAsState()
     val diag by playback.diagnostics.collectAsState()
+    val dsp by playback.dspSettings.collectAsState()
+    val rgIsScanning by playback.replayGainManager.isScanning.collectAsState()
+    val rgProgress by playback.replayGainManager.scanProgress.collectAsState()
+    val rgScannedCount by playback.replayGainManager.scannedCount.collectAsState()
 
     val selectedFont by uiPreferences.fontOption.collectAsState()
     val language by uiPreferences.language.collectAsState()
     val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
     val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
     val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
+    val deepBufferBackground by uiPreferences.deepBufferBackground.collectAsState()
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
     val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
     val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
@@ -150,6 +156,7 @@ fun SettingsSheet(
     var libraryExpanded by rememberSaveable { mutableStateOf(false) }
     var onlineLyricsExpanded by rememberSaveable { mutableStateOf(false) }
     var engineExpanded by rememberSaveable { mutableStateOf(false) }
+    var replayGainExpanded by rememberSaveable { mutableStateOf(false) }
     var backupExpanded by rememberSaveable { mutableStateOf(false) }
     var aboutExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -810,6 +817,20 @@ fun SettingsSheet(
                 )
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
                 KeepScreenOnRow(
+                    title = if (s.isEnglish) "Deep Buffer in background (beta)" else "Deep Buffer в фоне (эксперимент)",
+                    subtitle = if (s.isEnglish) {
+                        "Uses Oboe PowerSaving mode with Power Saving on. Reopens stream on switch; off by default."
+                    } else {
+                        "Oboe PowerSaving вместе с режимом энергосбережения. Переоткрывает поток; выключено по умолчанию."
+                    },
+                    checked = deepBufferBackground,
+                    onCheckedChange = {
+                        uiPreferences.setDeepBufferBackground(it)
+                        playback.setDeepBufferInBackground(it)
+                    }
+                )
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+                KeepScreenOnRow(
                     title = s.keepScreenOnPlayer,
                     subtitle = s.keepScreenOnPlayerSub,
                     checked = keepScreenOnPlayer,
@@ -926,6 +947,161 @@ fun SettingsSheet(
                         }
                     }
                 )
+            }
+
+            // 4.5 ReplayGain 2.0 (Settings-only, pre-compressor loudness normalization)
+            val rgModeLabel = when (dsp.replayGainMode) {
+                ReplayGainMode.OFF -> if (s.isEnglish) "Off" else "Выкл"
+                ReplayGainMode.TRACK -> if (s.isEnglish) "Track" else "Трек"
+                ReplayGainMode.ALBUM -> if (s.isEnglish) "Album" else "Альбом"
+            }
+            ExpandableSettingsSection(
+                icon = Icons.Rounded.Tune,
+                title = "ReplayGain 2.0",
+                summary = if (rgIsScanning && rgProgress != null) {
+                    "${rgProgress!!.processedCount}/${rgProgress!!.totalCount}"
+                } else {
+                    rgModeLabel
+                },
+                expanded = replayGainExpanded,
+                onToggle = { replayGainExpanded = !replayGainExpanded }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Mode selector: Off / Track / Album
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ReplayGainMode.entries.forEach { mode ->
+                            val selected = dsp.replayGainMode == mode
+                            val label = when (mode) {
+                                ReplayGainMode.OFF -> if (s.isEnglish) "Off" else "Выкл"
+                                ReplayGainMode.TRACK -> if (s.isEnglish) "Track" else "Трек"
+                                ReplayGainMode.ALBUM -> if (s.isEnglish) "Album" else "Альбом"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) PulseTheme.Accent else Color.Transparent)
+                                    .clickable {
+                                        playback.updateDspSettings { it.copy(replayGainMode = mode) }
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+
+                    // Preamp slider (-12..+12 dB)
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (s.isEnglish) "Preamp" else "Предусиление",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%+.1f dB", dsp.replayGainPreampDb),
+                                style = PulseTheme.TechMonoStyle,
+                                color = PulseTheme.Accent
+                            )
+                        }
+                        Slider(
+                            value = dsp.replayGainPreampDb,
+                            onValueChange = { raw ->
+                                val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(-12f, 12f)
+                                playback.updateDspSettings { it.copy(replayGainPreampDb = snapped) }
+                            },
+                            valueRange = -12f..12f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = PulseTheme.Accent,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                            )
+                        )
+                    }
+
+                    Text(
+                        text = if (s.isEnglish) {
+                            "Normalized to -18 LUFS before the compressor. Analyzed: $rgScannedCount/${tracks.size}. Never modifies audio files."
+                        } else {
+                            "Нормализация к -18 LUFS до компрессора. Проанализировано: $rgScannedCount/${tracks.size}. Файлы не изменяются."
+                        },
+                        fontSize = 12.sp,
+                        color = PulseTheme.SecondaryText
+                    )
+
+                    if (rgIsScanning) {
+                        val p = rgProgress
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (p != null) {
+                                Text(
+                                    text = "${p.processedCount}/${p.totalCount} · ${p.currentFileName}",
+                                    fontSize = 12.sp,
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    maxLines = 1
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .clickable { playback.replayGainManager.cancelScan() }
+                                    .padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = if (s.isEnglish) "Cancel scan" else "Отменить сканирование",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(PulseTheme.Accent)
+                                .clickable(enabled = tracks.isNotEmpty()) {
+                                    playback.replayGainManager.startScan(tracks)
+                                }
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = if (s.isEnglish) "Scan loudness" else "Сканировать громкость",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
             }
 
             // 5. Engine Diagnostics

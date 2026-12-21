@@ -57,6 +57,24 @@ final class DocumentPickerPresenter: NSObject, UIDocumentPickerDelegate {
         host.present(picker, animated: true)
     }
 
+    /// Presents folder picker directly via UIKit (avoids SwiftUI .sheet dismantleUIViewController race).
+    func presentFolderPicker(onPick: @escaping (URL) -> Void) {
+        guard let host = Self.topMostViewController() else { return }
+        onPickURLs = { urls in
+            if let first = urls.first {
+                onPick(first)
+            }
+        }
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.folder],
+            asCopy: false
+        )
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        picker.modalPresentationStyle = .formSheet
+        host.present(picker, animated: true)
+    }
+
     func presentShareSheet(for url: URL) {
         guard let host = Self.topMostViewController() else { return }
         let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)

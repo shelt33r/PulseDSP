@@ -1,4 +1,5 @@
 #include "OboeAudioEngine.h"
+#include "PulseDSP/LoudnessMeter.hpp"
 #include "PulseDSP/LrcParser.hpp"
 #include <jni.h>
 #include <memory>
@@ -279,6 +280,13 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetPowerSavingMode(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetDeepBufferInBackground(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean enabled) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setDeepBufferInBackground(enabled == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetAudioBackend(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean useOpenSLES) {
     auto* wrapper = fromHandle(handle);
@@ -379,6 +387,75 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetLimiterEnabled(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean enabled) {
     auto* wrapper = fromHandle(handle);
     if (wrapper && wrapper->engine) wrapper->engine->setLimiterEnabled(enabled == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetStereoWidth(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat width) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setStereoWidth(width);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetReplayGainDb(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat gainDb) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setReplayGainDb(gainDb);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetFadeMultiplier(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat multiplier) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setFadeMultiplier(multiplier);
+}
+
+// --- Background LoudnessMeter (EBU R128 / ITU-R BS.1770-4) JNI ---
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessCreate(
+    JNIEnv* /*env*/, jobject /*thiz*/, jdouble sampleRate) {
+    auto* meter = new pulsedsp::LoudnessMeter(sampleRate);
+    return reinterpret_cast<jlong>(meter);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessDestroy(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* meter = reinterpret_cast<pulsedsp::LoudnessMeter*>(handle);
+    delete meter;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessProcess(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jfloatArray pcmInterleaved, jint frames) {
+    auto* meter = reinterpret_cast<pulsedsp::LoudnessMeter*>(handle);
+    if (!meter || !pcmInterleaved || frames <= 0) return;
+    jfloat* ptr = env->GetFloatArrayElements(pcmInterleaved, nullptr);
+    if (ptr) {
+        meter->process(ptr, static_cast<size_t>(frames));
+        env->ReleaseFloatArrayElements(pcmInterleaved, ptr, JNI_ABORT);
+    }
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessGetIntegratedLufs(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* meter = reinterpret_cast<pulsedsp::LoudnessMeter*>(handle);
+    return meter ? meter->integratedLufs() : pulsedsp::LoudnessMeter::kMinValidLufs;
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessGetSamplePeak(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* meter = reinterpret_cast<pulsedsp::LoudnessMeter*>(handle);
+    return meter ? meter->samplePeak() : 0.0f;
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessComputeGainDb(
+    JNIEnv* /*env*/, jobject /*thiz*/, jfloat lufs, jfloat samplePeak, jfloat targetLufs, jfloat preampDb) {
+    return pulsedsp::LoudnessMeter::computeGainDb(lufs, samplePeak, targetLufs, preampDb);
 }
 
 extern "C" JNIEXPORT jobjectArray JNICALL

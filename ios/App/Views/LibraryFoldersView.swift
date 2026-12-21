@@ -7,7 +7,6 @@ struct LibraryFoldersView: View {
 
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
-    @State private var showFolderPicker: Bool = false
 
     let onOpenFolderPicker: () -> Void
     let onSelectFolder: (FolderGroup) -> Void
@@ -39,11 +38,6 @@ struct LibraryFoldersView: View {
             topBar
         }
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $showFolderPicker) {
-            FolderDocumentPicker(isPresented: $showFolderPicker) { folderURL in
-                library.addBookmarkedFolder(folderURL)
-            }
-        }
     }
 
     @ViewBuilder
@@ -63,7 +57,9 @@ struct LibraryFoldersView: View {
                 .multilineTextAlignment(.center)
 
             Button {
-                showFolderPicker = true
+                DocumentPickerPresenter.shared.presentFolderPicker { folderURL in
+                    library.addBookmarkedFolder(folderURL)
+                }
             } label: {
                 Text(strings.addFolderAction)
                     .font(.system(size: 14.5, weight: .bold))
@@ -153,7 +149,9 @@ struct LibraryFoldersView: View {
             Spacer()
 
             Button {
-                showFolderPicker = true
+                DocumentPickerPresenter.shared.presentFolderPicker { folderURL in
+                    library.addBookmarkedFolder(folderURL)
+                }
             } label: {
                 Circle()
                     .fill(Color.white.opacity(0.12))

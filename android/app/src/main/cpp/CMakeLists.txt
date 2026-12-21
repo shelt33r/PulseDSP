@@ -15,6 +15,7 @@ set(COREDSP_SOURCES
     "${COREDSP_DIR}/src/BiquadEQ.cpp"
     "${COREDSP_DIR}/src/Compressor.cpp"
     "${COREDSP_DIR}/src/DSPPipeline.cpp"
+    "${COREDSP_DIR}/src/LoudnessMeter.cpp"
     "${COREDSP_DIR}/src/LrcParser.cpp"
     "${COREDSP_DIR}/src/PeakLimiter.cpp"
     "${COREDSP_DIR}/src/PulseDSP_CAPI.cpp"

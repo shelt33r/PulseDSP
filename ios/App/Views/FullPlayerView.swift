@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 struct FullPlayerView: View {
     var onDismiss: (() -> Void)? = nil
+    var onOpenAlbum: ((String) -> Void)? = nil
+    var onOpenArtist: ((String) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -21,6 +23,9 @@ struct FullPlayerView: View {
     @State private var isDSPSheetPresented = false
     @State private var isLrcEditorPresented = false
     @State private var isLrcImporterPresented = false
+    @State private var isSleepTimerDialogPresented = false
+    @State private var isCustomSleepAlertPresented = false
+    @State private var customSleepMinutesText = "20"
     @State private var playerDragOffset: CGFloat = 0
     @State private var lyricsDragOffset: CGFloat = 0
     @State private var artworkOffsetX: CGFloat = 0
@@ -76,6 +81,33 @@ struct FullPlayerView: View {
                     if isLyricsVisible {
                         lyricsMenuButton
                             .frame(width: 48, height: 36)
+                    } else if playback.isSleepTimerActive {
+                        TimelineView(.periodic(from: .now, by: 60)) { _ in
+                            Button {
+                                isSleepTimerDialogPresented = true
+                            } label: {
+                                let label: String = {
+                                    if playback.sleepTimerEndOfTrack {
+                                        return strings.isEnglish ? "End" : "Конец"
+                                    }
+                                    let m = max(1, (playback.sleepTimerRemainingSeconds + 59) / 60)
+                                    return "\(m)\(strings.isEnglish ? "m" : "м")"
+                                }()
+                                HStack(spacing: 4) {
+                                    Image(systemName: "moon.zzz.fill")
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text(label)
+                                        .font(.system(size: 12, weight: .bold).monospacedDigit())
+                                }
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Color.white.opacity(0.14))
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .frame(minWidth: 48, height: 36, alignment: .trailing)
                     } else {
                         Color.clear.frame(width: 48, height: 36)
                     }
@@ -162,6 +194,43 @@ struct FullPlayerView: View {
         .sheet(isPresented: $isDSPSheetPresented) {
             DSPSheetView()
                 .environmentObject(playback)
+        }
+        .confirmationDialog(
+            strings.isEnglish ? "Sleep Timer" : "Таймер сна",
+            isPresented: $isSleepTimerDialogPresented,
+            titleVisibility: .visible
+        ) {
+            ForEach([5, 10, 15, 30, 45, 60], id: \.self) { mins in
+                Button("\(mins) \(strings.isEnglish ? "min" : "мин")") {
+                    playback.startSleepTimer(minutes: mins)
+                }
+            }
+            Button(strings.isEnglish ? "End of track" : "До конца трека") {
+                playback.setSleepTimerEndOfTrack()
+            }
+            Button(strings.isEnglish ? "Custom…" : "Свой…") {
+                customSleepMinutesText = "20"
+                isCustomSleepAlertPresented = true
+            }
+            if playback.isSleepTimerActive {
+                Button(strings.isEnglish ? "Turn off" : "Выключить", role: .destructive) {
+                    playback.cancelSleepTimer()
+                }
+            }
+            Button(strings.cancel, role: .cancel) {}
+        }
+        .alert(
+            strings.isEnglish ? "Custom Sleep Timer" : "Свой таймер сна",
+            isPresented: $isCustomSleepAlertPresented
+        ) {
+            TextField(strings.isEnglish ? "Minutes" : "Минуты", text: $customSleepMinutesText)
+                .keyboardType(.numberPad)
+            Button(strings.done) {
+                if let mins = Int(customSleepMinutesText.trimmingCharacters(in: .whitespaces)), mins > 0 {
+                    playback.startSleepTimer(minutes: mins)
+                }
+            }
+            Button(strings.cancel, role: .cancel) {}
         }
         .sheet(isPresented: $isLrcEditorPresented) {
             if let t = track {
@@ -413,16 +482,44 @@ struct FullPlayerView: View {
             // Title, Artist + Heart & ••• buttons (matching Android FullPlayerScreen.kt)
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(track?.title ?? strings.noTrack)
-                        .font(PulseTheme.playerTitleFont)
-                        .foregroundColor(.white)
-                        .lineLimit(2)
-                        .offset(x: -1)
+                    if let t = track,
+                       let albumKey = LibraryManager.normalizedAlbumKey(for: t.album),
+                       library.albumGroup(forKey: albumKey) != nil,
+                       let openAlbum = onOpenAlbum {
+                        Text(t.title)
+                            .font(PulseTheme.playerTitleFont)
+                            .foregroundColor(.white)
+                            .lineLimit(2)
+                            .offset(x: -1)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                openAlbum(albumKey)
+                            }
+                    } else {
+                        Text(track?.title ?? strings.noTrack)
+                            .font(PulseTheme.playerTitleFont)
+                            .foregroundColor(.white)
+                            .lineLimit(2)
+                            .offset(x: -1)
+                    }
 
-                    Text(track?.artist ?? "")
-                        .font(PulseTheme.playerSubtitleFont)
-                        .foregroundColor(PulseTheme.secondaryText)
-                        .lineLimit(1)
+                    if let t = track,
+                       let artistName = LibraryManager.validArtistName(for: t.artist),
+                       let openArtist = onOpenArtist {
+                        Text(artistName)
+                            .font(PulseTheme.playerSubtitleFont)
+                            .foregroundColor(PulseTheme.secondaryText)
+                            .lineLimit(1)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                openArtist(artistName)
+                            }
+                    } else {
+                        Text(track?.artist ?? "")
+                            .font(PulseTheme.playerSubtitleFont)
+                            .foregroundColor(PulseTheme.secondaryText)
+                            .lineLimit(1)
+                    }
                 }
 
                 Spacer(minLength: 8)
@@ -457,6 +554,34 @@ struct FullPlayerView: View {
                             isDSPSheetPresented = true
                         } label: {
                             Label(strings.dspAndEffects, systemImage: "slider.horizontal.3")
+                        }
+                        if !library.playlistManager.playlists.isEmpty {
+                            Menu {
+                                ForEach(library.playlistManager.playlists) { pl in
+                                    Button(pl.name) {
+                                        library.playlistManager.addTrack(t, toPlaylistId: pl.id)
+                                    }
+                                }
+                            } label: {
+                                Label(strings.isEnglish ? "Add to Playlist" : "Добавить в плейлист", systemImage: "music.note.list")
+                            }
+                        }
+                        Button {
+                            isSleepTimerDialogPresented = true
+                        } label: {
+                            let timerLabel: String = {
+                                let base = strings.isEnglish ? "Sleep Timer" : "Таймер сна"
+                                if playback.sleepTimerEndOfTrack {
+                                    return "\(base) (\(strings.isEnglish ? "End" : "Конец"))"
+                                }
+                                let rem = playback.sleepTimerRemainingSeconds
+                                if rem > 0 {
+                                    let m = max(1, (rem + 59) / 60)
+                                    return "\(base) (\(m) \(strings.isEnglish ? "m" : "м"))"
+                                }
+                                return base
+                            }()
+                            Label(timerLabel, systemImage: "moon.zzz")
                         }
                     } label: {
                         Circle()

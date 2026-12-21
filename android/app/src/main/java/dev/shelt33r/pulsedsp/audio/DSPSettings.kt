@@ -14,6 +14,17 @@ enum class AudioBackendOption(val rawValue: Int, val title: String, val subtitle
     }
 }
 
+enum class ReplayGainMode(val rawValue: Int) {
+    OFF(0),
+    TRACK(1),
+    ALBUM(2);
+
+    companion object {
+        fun fromRaw(raw: Int): ReplayGainMode =
+            entries.firstOrNull { it.rawValue == raw } ?: OFF
+    }
+}
+
 data class CompressorPresetParams(
     val thresholdDb: Float,
     val ratio: Float,
@@ -57,6 +68,9 @@ data class DSPSettings(
     val eqBypass: Boolean = false,
     val eqBands: List<Float> = List(10) { 0.0f },
     val limiterEnabled: Boolean = false,
+    val stereoWidth: Float = 1.00f,
+    val replayGainMode: ReplayGainMode = ReplayGainMode.OFF,
+    val replayGainPreampDb: Float = 0.0f,
     val globalBypass: Boolean = false,
     val audioBackend: AudioBackendOption = AudioBackendOption.AUTO_AAUDIO
 ) {
@@ -102,6 +116,9 @@ data class DSPSettings(
                     eqBypass = obj.optBoolean("eqBypass", false),
                     eqBands = bands,
                     limiterEnabled = obj.optBoolean("limiterEnabled", false),
+                    stereoWidth = obj.optDouble("stereoWidth", 1.0).toFloat().let { if (it.isFinite()) it.coerceIn(0f, 2f) else 1.0f },
+                    replayGainMode = ReplayGainMode.fromRaw(obj.optInt("replayGainMode", 0)),
+                    replayGainPreampDb = obj.optDouble("replayGainPreampDb", 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(-12f, 12f) else 0f },
                     globalBypass = obj.optBoolean("globalBypass", false),
                     audioBackend = AudioBackendOption.fromRaw(obj.optInt("audioBackend", 0))
                 )
@@ -128,6 +145,9 @@ data class DSPSettings(
             put("eqBypass", eqBypass)
             put("eqBands", JSONArray().apply { eqBands.forEach { put(it.toDouble()) } })
             put("limiterEnabled", limiterEnabled)
+            put("stereoWidth", stereoWidth.toDouble())
+            put("replayGainMode", replayGainMode.rawValue)
+            put("replayGainPreampDb", replayGainPreampDb.toDouble())
             put("globalBypass", globalBypass)
             put("audioBackend", audioBackend.rawValue)
         }

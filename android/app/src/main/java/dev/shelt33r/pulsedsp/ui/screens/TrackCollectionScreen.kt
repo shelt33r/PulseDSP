@@ -71,13 +71,12 @@ fun TrackCollectionScreen(
     onBack: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
     onOpenDSP: () -> Unit,
-    oledMode: Boolean = false
+    oledMode: Boolean = false,
+    artworkTrack: Track? = null
 ) {
     val s = LocalStrings.current
     val lang = LocalAppLanguage.current
     val sortOrder by library.sortOrder.collectAsState()
-    val currentTrack by playback.currentTrack.collectAsState()
-    val isPlaying by playback.isPlaying.collectAsState()
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val totalSec = remember(tracks) { tracks.sumOf { it.durationSec }.toInt() }
@@ -105,7 +104,7 @@ fun TrackCollectionScreen(
                             modifier = Modifier
                                 .matchParentSize()
                         ) {
-                            StaticBlurredBackdrop(library = library, track = tracks.firstOrNull())
+                            StaticBlurredBackdrop(library = library, track = artworkTrack ?: tracks.firstOrNull())
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -132,7 +131,7 @@ fun TrackCollectionScreen(
                     ) {
                         ArtworkImage(
                             library = library,
-                            track = tracks.firstOrNull(),
+                            track = artworkTrack ?: tracks.firstOrNull(),
                             cornerRadius = 14.dp,
                             thumbnail = false,
                             modifier = Modifier
@@ -202,17 +201,13 @@ fun TrackCollectionScreen(
                 contentType = { "track" }
             ) { track ->
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    TrackRow(
+                    CollectionTrackRowItem(
                         library = library,
+                        playback = playback,
                         track = track,
-                        isActive = currentTrack?.id == track.id,
-                        isPlaying = isPlaying,
-                        onTap = { playback.playTrack(track, tracks) },
-                        onToggleFavorite = { library.toggleFavorite(track) },
+                        allTracks = tracks,
                         onEditLyrics = { onOpenLrcEditor(track) },
-                        onOpenDSP = onOpenDSP,
-                        onPlayNext = { playback.playNext(track) },
-                        onAddToQueue = { playback.addToQueue(track) }
+                        onOpenDSP = onOpenDSP
                     )
                     HorizontalDivider(
                         color = PulseTheme.DividerColor,
@@ -286,4 +281,31 @@ fun TrackCollectionScreen(
             }
         }
     }
+}
+
+@Composable
+private fun CollectionTrackRowItem(
+    library: LibraryManager,
+    playback: PlaybackController,
+    track: Track,
+    allTracks: List<Track>,
+    onEditLyrics: () -> Unit,
+    onOpenDSP: () -> Unit
+) {
+    val currentTrack by playback.currentTrack.collectAsState()
+    val isActive = currentTrack?.id == track.id
+    val isPlaying by playback.isPlaying.collectAsState()
+
+    TrackRow(
+        library = library,
+        track = track,
+        isActive = isActive,
+        isPlaying = isActive && isPlaying,
+        onTap = { playback.playTrack(track, allTracks) },
+        onToggleFavorite = { library.toggleFavorite(track) },
+        onEditLyrics = onEditLyrics,
+        onOpenDSP = onOpenDSP,
+        onPlayNext = { playback.playNext(track) },
+        onAddToQueue = { playback.addToQueue(track) }
+    )
 }

@@ -12,6 +12,7 @@ struct OnThisDeviceView: View {
     let title: String
     let tracks: [Track]
     let showSortPicker: Bool
+    var artworkTrack: Track? = nil
     let onOpenLrcEditor: (Track) -> Void
     let onOpenDSP: () -> Void
 
@@ -40,7 +41,7 @@ struct OnThisDeviceView: View {
                 VStack(spacing: 0) {
                     // Hero header with blurred backdrop fading smoothly into solid background
                     VStack(spacing: 16) {
-                        ArtworkImageView(track: tracks.first, cornerRadius: 14, size: 190)
+                        ArtworkImageView(track: artworkTrack ?? tracks.first, cornerRadius: 14, size: 190)
                             .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
                             .padding(.top, 56)
 
@@ -106,7 +107,7 @@ struct OnThisDeviceView: View {
                     .background {
                         if !playlistOledModeEnabled {
                             ZStack {
-                                StaticBlurredBackdropView(track: tracks.first)
+                                StaticBlurredBackdropView(track: artworkTrack ?? tracks.first)
                                 LinearGradient(
                                     stops: [
                                         .init(color: .clear, location: 0.0),

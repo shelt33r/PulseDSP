@@ -13,8 +13,13 @@ enum class AppLanguage(
     EN("en", "English");
 
     companion object {
+        fun systemDefault(): AppLanguage {
+            val sys = java.util.Locale.getDefault().language.lowercase(java.util.Locale.ROOT)
+            return if (sys.startsWith("ru")) RU else EN
+        }
+
         fun fromCode(code: String?): AppLanguage =
-            entries.firstOrNull { it.code == code } ?: RU
+            entries.firstOrNull { it.code == code } ?: systemDefault()
     }
 }
 
@@ -126,6 +131,11 @@ class UiPreferencesManager(context: Context) {
     )
     val powerSavingMode: StateFlow<Boolean> = _powerSavingMode.asStateFlow()
 
+    private val _deepBufferBackground = MutableStateFlow(
+        prefs.getBoolean(KEY_DEEP_BUFFER_BACKGROUND, false)
+    )
+    val deepBufferBackground: StateFlow<Boolean> = _deepBufferBackground.asStateFlow()
+
     private val _customHomeTitle = MutableStateFlow(
         prefs.getString(KEY_CUSTOM_HOME_TITLE, "") ?: ""
     )
@@ -211,6 +221,12 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putBoolean(KEY_POWER_SAVING_MODE, enabled).apply()
     }
 
+    fun setDeepBufferBackground(enabled: Boolean) {
+        if (_deepBufferBackground.value == enabled) return
+        _deepBufferBackground.value = enabled
+        prefs.edit().putBoolean(KEY_DEEP_BUFFER_BACKGROUND, enabled).apply()
+    }
+
     fun setCustomHomeTitle(title: String) {
         val cleaned = title.take(32)
         if (_customHomeTitle.value == cleaned) return
@@ -288,6 +304,7 @@ class UiPreferencesManager(context: Context) {
         const val KEY_KEEP_SCREEN_ON_PLAYER = "keep_screen_on_player"
         const val KEY_KEEP_SCREEN_ON_LYRICS = "keep_screen_on_lyrics"
         const val KEY_POWER_SAVING_MODE = "power_saving_mode_enabled"
+        const val KEY_DEEP_BUFFER_BACKGROUND = "deep_buffer_background_enabled"
         const val KEY_CUSTOM_HOME_TITLE = "custom_home_title"
         const val KEY_LYRICS_ONLINE_LRCLIB = "lyrics_online_lrclib_enabled"
         const val KEY_LYRICS_ONLINE_NETEASE = "lyrics_online_netease_enabled"

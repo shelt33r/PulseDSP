@@ -3,6 +3,11 @@ import SwiftUI
 enum LibraryRoute: Hashable {
     case onThisDevice
     case favorites
+    case playlists
+    case playlistDetail(String)
+    case albums
+    case albumDetail(String)
+    case artistDetail(String)
     case folders
     case folderDetail(FolderGroup)
 }
@@ -95,6 +100,7 @@ struct LibraryView: View {
 
                             if trimmedQuery.isEmpty {
                                 let folders = library.folderGroups(strings: strings)
+                                let albums = library.albumGroups()
                                 VStack(spacing: 0) {
                                     NavigationLink(value: LibraryRoute.onThisDevice) {
                                         LibraryCategoryRow(
@@ -116,21 +122,31 @@ struct LibraryView: View {
 
                                     Divider().background(PulseTheme.dividerColor).padding(.leading, 52)
 
-                                    NavigationLink(value: LibraryRoute.folders) {
+                                    NavigationLink(value: LibraryRoute.playlists) {
                                         LibraryCategoryRow(
-                                            icon: "folder.fill",
-                                            title: strings.folders,
-                                            countText: "\(folders.count)"
+                                            icon: "music.note.list",
+                                            title: strings.isEnglish ? "Playlists" : "Плейлисты",
+                                            countText: "\(library.playlistManager.playlists.count)"
                                         )
                                     }
 
                                     Divider().background(PulseTheme.dividerColor).padding(.leading, 52)
 
-                                    Button(action: onOpenFolderPicker) {
+                                    NavigationLink(value: LibraryRoute.albums) {
                                         LibraryCategoryRow(
-                                            icon: "folder",
-                                            title: strings.openFolderInFiles,
-                                            countText: nil
+                                            icon: "opticaldisc",
+                                            title: strings.albums,
+                                            countText: "\(albums.count)"
+                                        )
+                                    }
+
+                                    Divider().background(PulseTheme.dividerColor).padding(.leading, 52)
+
+                                    NavigationLink(value: LibraryRoute.folders) {
+                                        LibraryCategoryRow(
+                                            icon: "folder.fill",
+                                            title: strings.folders,
+                                            countText: "\(folders.count)"
                                         )
                                     }
                                 }
@@ -201,6 +217,48 @@ struct LibraryView: View {
                         title: strings.favorites,
                         tracks: library.favoriteTracks,
                         showSortPicker: false,
+                        onOpenLrcEditor: onOpenLrcEditor,
+                        onOpenDSP: onOpenDSP
+                    )
+                case .playlists:
+                    LibraryPlaylistsView(
+                        playlistManager: library.playlistManager,
+                        onSelectPlaylist: { pid in
+                            navigationPath.append(.playlistDetail(pid))
+                        }
+                    )
+                case .playlistDetail(let playlistId):
+                    PlaylistDetailView(
+                        playlistManager: library.playlistManager,
+                        playlistId: playlistId,
+                        onOpenLrcEditor: onOpenLrcEditor,
+                        onOpenDSP: onOpenDSP
+                    )
+                case .albums:
+                    LibraryAlbumsView(
+                        onSelectAlbum: { album in
+                            navigationPath.append(.albumDetail(album.id))
+                        }
+                    )
+                case .albumDetail(let albumKey):
+                    let album = library.albumGroup(forKey: albumKey)
+                    OnThisDeviceView(
+                        title: album?.title ?? albumKey,
+                        tracks: album?.tracks ?? [],
+                        showSortPicker: false,
+                        artworkTrack: album?.coverTrack,
+                        onOpenLrcEditor: onOpenLrcEditor,
+                        onOpenDSP: onOpenDSP
+                    )
+                case .artistDetail(let artistName):
+                    let artistTracks = library.tracks(forArtist: artistName)
+                    let displayArtist = artistTracks.compactMap { LibraryManager.validArtistName(for: $0.artist) }.first ?? artistName
+                    let coverTrack = artistTracks.first(where: { $0.artworkFileName != nil }) ?? artistTracks.first
+                    OnThisDeviceView(
+                        title: displayArtist,
+                        tracks: artistTracks,
+                        showSortPicker: true,
+                        artworkTrack: coverTrack,
                         onOpenLrcEditor: onOpenLrcEditor,
                         onOpenDSP: onOpenDSP
                     )

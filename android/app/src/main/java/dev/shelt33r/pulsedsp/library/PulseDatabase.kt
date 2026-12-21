@@ -92,6 +92,40 @@ data class MusicFolderEntity(
     val addedAtMs: Long
 )
 
+@Entity(tableName = "replay_gain")
+data class ReplayGainEntity(
+    @PrimaryKey val trackId: String,
+    val fileSize: Long,
+    val modifiedMs: Long,
+    val trackLufs: Float? = null,
+    val trackPeak: Float? = null,
+    val trackGainTagDb: Float? = null,
+    val albumGainTagDb: Float? = null,
+    val albumKey: String? = null,
+    val albumLufs: Float? = null,
+    val albumPeak: Float? = null
+)
+
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)
+
+@Entity(
+    tableName = "playlist_items",
+    primaryKeys = ["playlistId", "position"]
+)
+data class PlaylistItemEntity(
+    val playlistId: String,
+    val position: Int,
+    val trackId: String,
+    val fallbackTitle: String? = null,
+    val fallbackPath: String? = null
+)
+
 @Dao
 interface TrackDao {
     @Query("SELECT * FROM tracks")
@@ -128,14 +162,64 @@ interface MusicFolderDao {
     suspend fun delete(treeUri: String)
 }
 
+@Dao
+interface ReplayGainDao {
+    @Query("SELECT * FROM replay_gain")
+    suspend fun getAll(): List<ReplayGainEntity>
+
+    @Query("SELECT * FROM replay_gain WHERE trackId = :trackId LIMIT 1")
+    suspend fun getByTrackId(trackId: String): ReplayGainEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: ReplayGainEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<ReplayGainEntity>)
+
+    @Query("DELETE FROM replay_gain WHERE trackId NOT IN (:activeIds)")
+    suspend fun deleteNotIn(activeIds: List<String>)
+}
+
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY updatedAtMs DESC")
+    suspend fun getAllPlaylists(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlist_items ORDER BY playlistId ASC, position ASC")
+    suspend fun getAllItems(): List<PlaylistItemEntity>
+
+    @Query("SELECT * FROM playlist_items WHERE playlistId = :playlistId ORDER BY position ASC")
+    suspend fun getItemsForPlaylist(playlistId: String): List<PlaylistItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlaylist(playlist: PlaylistEntity)
+
+    @Query("DELETE FROM playlists WHERE id = :playlistId")
+    suspend fun deletePlaylist(playlistId: String)
+
+    @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId")
+    suspend fun deleteItemsForPlaylist(playlistId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertItems(items: List<PlaylistItemEntity>)
+}
+
 @Database(
-    entities = [TrackEntity::class, MusicFolderEntity::class],
-    version = 3,
+    entities = [
+        TrackEntity::class,
+        MusicFolderEntity::class,
+        ReplayGainEntity::class,
+        PlaylistEntity::class,
+        PlaylistItemEntity::class
+    ],
+    version = 5,
     exportSchema = false
 )
 abstract class PulseDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun folderDao(): MusicFolderDao
+    abstract fun replayGainDao(): ReplayGainDao
+    abstract fun playlistDao(): PlaylistDao
 
     companion object {
         @Volatile
@@ -147,6 +231,54 @@ abstract class PulseDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS replay_gain (
+                        trackId TEXT NOT NULL PRIMARY KEY,
+                        fileSize INTEGER NOT NULL,
+                        modifiedMs INTEGER NOT NULL,
+                        trackLufs REAL,
+                        trackPeak REAL,
+                        trackGainTagDb REAL,
+                        albumGainTagDb REAL,
+                        albumKey TEXT,
+                        albumLufs REAL,
+                        albumPeak REAL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playlists (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        createdAtMs INTEGER NOT NULL,
+                        updatedAtMs INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playlist_items (
+                        playlistId TEXT NOT NULL,
+                        position INTEGER NOT NULL,
+                        trackId TEXT NOT NULL,
+                        fallbackTitle TEXT,
+                        fallbackPath TEXT,
+                        PRIMARY KEY (playlistId, position)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): PulseDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -154,8 +286,7 @@ abstract class PulseDatabase : RoomDatabase() {
                     PulseDatabase::class.java,
                     "pulsedsp_library.db"
                 )
-                    .addMigrations(MIGRATION_2_3)
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

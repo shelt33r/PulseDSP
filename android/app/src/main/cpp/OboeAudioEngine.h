@@ -43,6 +43,7 @@ public:
     // Power & Audio Backend
     void setBackgroundMode(bool isBackground);
     void setPowerSavingMode(bool enabled);
+    void setDeepBufferInBackground(bool enabled);
     void setAudioBackend(bool useOpenSLES);
     void onAudioOutputRouteChanged();
     void setExternalEffectSessionState(bool active, double extraLatencyMs = 0.0);
@@ -50,6 +51,8 @@ public:
 
     // DSP Controls (thread-safe, lock-free)
     void setSpeed(float speed);
+    void setReplayGainDb(float gainDb);
+    void setFadeMultiplier(float multiplier);
     void setCompressorBypass(bool bypass);
     void setCompressorPreset(int presetIndex);
     void setCompressorParams(float thresholdDb, float ratio, float attackMs, float releaseMs, float mix);
@@ -61,6 +64,7 @@ public:
     void setEQBypass(bool bypass);
     void setEQBandGain(size_t bandIndex, float gainDb);
     void setLimiterEnabled(bool enabled);
+    void setStereoWidth(float width);
 
     // State & Diagnostics
     bool isPlaying() const;
@@ -115,6 +119,8 @@ private:
     std::atomic<bool> useOpenSLES_{false};
     std::atomic<bool> isBackground_{false};
     std::atomic<bool> powerSavingMode_{false};
+    std::atomic<bool> deepBufferInBackground_{false};
+    std::atomic<bool> streamOpenedDeepBuffer_{false};
 
     std::atomic<bool> isPlaying_{false};
     std::atomic<bool> audioReady_{false};
@@ -134,6 +140,7 @@ private:
     std::atomic<int> activeAudioApi_{0};
     std::atomic<bool> eofReached_{false};
     std::atomic<bool> trackFinishedDispatched_{false};
+    std::atomic<float> fadeMultiplier_{1.0f};
 
     std::thread decoderThread_;
     std::mutex cmdMutex_;

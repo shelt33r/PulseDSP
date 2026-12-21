@@ -237,7 +237,19 @@ struct RootView: View {
     @ViewBuilder
     private var playerOverlay: some View {
         if isPlayerPresented {
-            FullPlayerView(onDismiss: dismissPlayer)
+            FullPlayerView(
+                onDismiss: dismissPlayer,
+                onOpenAlbum: { albumKey in
+                    dismissPlayer()
+                    selectedTab = .library
+                    libraryNavigationPath = [.albumDetail(albumKey)]
+                },
+                onOpenArtist: { artistName in
+                    dismissPlayer()
+                    selectedTab = .library
+                    libraryNavigationPath = [.artistDetail(artistName)]
+                }
+            )
                 .environmentObject(library)
                 .environmentObject(playback)
                 .environmentObject(lyricsManager)
@@ -314,7 +326,9 @@ struct RootView: View {
     }
 
     private func presentFolderImport() {
-        library.openInFilesApp()
+        DocumentPickerPresenter.shared.presentFolderPicker { folderURL in
+            library.addBookmarkedFolder(folderURL)
+        }
     }
 }
 

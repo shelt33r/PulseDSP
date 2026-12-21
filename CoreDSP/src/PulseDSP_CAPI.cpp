@@ -1,5 +1,6 @@
 #include "PulseDSP/PulseDSP_CAPI.h"
 #include "PulseDSP/DSPPipeline.hpp"
+#include "PulseDSP/LoudnessMeter.hpp"
 #include "PulseDSP/LrcParser.hpp"
 #include <cstdlib>
 #include <cstring>
@@ -53,6 +54,12 @@ void pulse_dsp_ring_clear(PulseDSPHandle handle) {
 void pulse_dsp_set_speed(PulseDSPHandle handle, float speed) {
     if (handle) {
         handle->pipeline.setSpeed(speed);
+    }
+}
+
+void pulse_dsp_set_replay_gain_db(PulseDSPHandle handle, float gain_db) {
+    if (handle) {
+        handle->pipeline.setReplayGainDb(gain_db);
     }
 }
 
@@ -125,6 +132,12 @@ void pulse_dsp_set_limiter_enabled(PulseDSPHandle handle, int32_t enabled) {
     }
 }
 
+void pulse_dsp_set_stereo_width(PulseDSPHandle handle, float width) {
+    if (handle) {
+        handle->pipeline.setStereoWidth(width);
+    }
+}
+
 size_t pulse_dsp_process_full(PulseDSPHandle handle,
                               float* interleaved_out,
                               size_t frames,
@@ -169,6 +182,43 @@ void pulse_lrc_free(PulseLrcDocumentC doc) {
         }
         std::free(doc.lines);
     }
+}
+
+struct PulseLoudnessMeterContext {
+    pulsedsp::LoudnessMeter meter;
+    explicit PulseLoudnessMeterContext(double sr) : meter(sr) {}
+};
+
+PulseLoudnessMeterHandle pulse_loudness_create(double sample_rate) {
+    return new PulseLoudnessMeterContext(sample_rate);
+}
+
+void pulse_loudness_destroy(PulseLoudnessMeterHandle handle) {
+    delete handle;
+}
+
+void pulse_loudness_reset(PulseLoudnessMeterHandle handle) {
+    if (handle) {
+        handle->meter.reset();
+    }
+}
+
+void pulse_loudness_process(PulseLoudnessMeterHandle handle, const float* interleaved_stereo, size_t frames) {
+    if (handle) {
+        handle->meter.process(interleaved_stereo, frames);
+    }
+}
+
+float pulse_loudness_get_integrated_lufs(PulseLoudnessMeterHandle handle) {
+    return handle ? handle->meter.integratedLufs() : pulsedsp::LoudnessMeter::kMinValidLufs;
+}
+
+float pulse_loudness_get_sample_peak(PulseLoudnessMeterHandle handle) {
+    return handle ? handle->meter.samplePeak() : 0.0f;
+}
+
+float pulse_loudness_compute_gain_db(float lufs, float sample_peak, float target_lufs, float preamp_db) {
+    return pulsedsp::LoudnessMeter::computeGainDb(lufs, sample_peak, target_lufs, preamp_db);
 }
 
 } // extern "C"

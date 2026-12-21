@@ -34,6 +34,9 @@ struct PulseDSPApp: App {
     @StateObject private var lyricsManager: LyricsManager
 
     init() {
+        UserDefaults.standard.register(defaults: [
+            PulseSettingsKeys.language: AppLanguage.systemDefault.rawValue
+        ])
         let lib = LibraryManager()
         let pb = PlaybackController(library: lib)
         pb.setPowerSavingMode(UserDefaults.standard.bool(forKey: PulseSettingsKeys.powerSavingModeEnabled))

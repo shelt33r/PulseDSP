@@ -89,6 +89,9 @@ enum class LibraryCollection {
     NONE,
     ON_DEVICE,
     FAVORITES,
+    PLAYLISTS,
+    ALBUMS,
+    ARTIST,
     FOLDERS
 }
 
@@ -114,6 +117,9 @@ fun RootScreen(
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     var activeCollection by remember { mutableStateOf(LibraryCollection.NONE) }
     var selectedFolder by remember { mutableStateOf<FolderSelection?>(null) }
+    var selectedAlbumKey by remember { mutableStateOf<String?>(null) }
+    var selectedArtistName by remember { mutableStateOf<String?>(null) }
+    var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var activeHomePlaylist by remember { mutableStateOf<HomePlaylistTarget?>(null) }
     var isHomeSearchOpen by remember { mutableStateOf(false) }
     var isPlayerOpen by remember { mutableStateOf(false) }
@@ -177,14 +183,22 @@ fun RootScreen(
     }
 
     val canHandleBack = isPlayerOpen ||
-        (selectedTab == AppTab.LIBRARY && (selectedFolder != null || activeCollection != LibraryCollection.NONE)) ||
+        (selectedTab == AppTab.LIBRARY && (selectedFolder != null || selectedPlaylistId != null || selectedAlbumKey != null || selectedArtistName != null || activeCollection != LibraryCollection.NONE)) ||
         (selectedTab == AppTab.HOME && (activeHomePlaylist != null || isHomeSearchOpen))
 
     BackHandler(enabled = canHandleBack) {
         when {
             isPlayerOpen -> isPlayerOpen = false
             selectedTab == AppTab.LIBRARY && selectedFolder != null -> selectedFolder = null
+            selectedTab == AppTab.LIBRARY && activeCollection == LibraryCollection.ALBUMS && selectedAlbumKey != null -> selectedAlbumKey = null
+            selectedTab == AppTab.LIBRARY && activeCollection == LibraryCollection.PLAYLISTS && selectedPlaylistId != null -> selectedPlaylistId = null
+            selectedTab == AppTab.LIBRARY && activeCollection == LibraryCollection.ARTIST -> {
+                selectedArtistName = null
+                activeCollection = LibraryCollection.NONE
+            }
             selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE -> {
+                selectedAlbumKey = null
+                selectedArtistName = null
                 activeCollection = LibraryCollection.NONE
             }
             selectedTab == AppTab.HOME && isHomeSearchOpen -> isHomeSearchOpen = false
@@ -233,6 +247,94 @@ fun RootScreen(
                             onOpenFolderPicker = { folderPickerLauncher.launch(null) }
                         )
                     }
+                }
+                LibraryCollection.PLAYLISTS -> {
+                    val pid = selectedPlaylistId
+                    if (pid != null) {
+                        PlaylistDetailScreen(
+                            playlistId = pid,
+                            library = library,
+                            playback = playback,
+                            playlistManager = library.playlistManager,
+                            bottomContentPadding = bottomContentPadding,
+                            onBack = { selectedPlaylistId = null },
+                            onOpenLrcEditor = { lrcEditorTrack = it },
+                            onOpenDSP = { isDspOpen = true }
+                        )
+                    } else {
+                        LibraryPlaylistsScreen(
+                            library = library,
+                            playlistManager = library.playlistManager,
+                            bottomContentPadding = bottomContentPadding,
+                            onBack = { activeCollection = LibraryCollection.NONE },
+                            onOpenPlaylist = { id -> selectedPlaylistId = id }
+                        )
+                    }
+                }
+                LibraryCollection.ALBUMS -> {
+                    val albumKey = selectedAlbumKey
+                    if (albumKey != null) {
+                        val albumsVersion by library.albumsVersion.collectAsState()
+                        val album = remember(albumKey, albumsVersion) {
+                            library.albumGroup(albumKey, tracks)
+                        }
+                        val syncedAlbumTracks = remember(tracks, album) {
+                            val list = album?.tracks ?: emptyList()
+                            if (list.isEmpty()) emptyList()
+                            else {
+                                val byId = tracks.associateBy { it.id }
+                                list.map { byId[it.id] ?: it }
+                            }
+                        }
+                        TrackCollectionScreen(
+                            title = album?.title ?: albumKey,
+                            tracks = syncedAlbumTracks,
+                            showSortPicker = false,
+                            library = library,
+                            playback = playback,
+                            bottomContentPadding = bottomContentPadding,
+                            onBack = { selectedAlbumKey = null },
+                            onOpenLrcEditor = { lrcEditorTrack = it },
+                            onOpenDSP = { isDspOpen = true },
+                            oledMode = playlistOledMode,
+                            artworkTrack = album?.coverTrack
+                        )
+                    } else {
+                        LibraryAlbumsScreen(
+                            library = library,
+                            bottomContentPadding = bottomContentPadding,
+                            onBack = { activeCollection = LibraryCollection.NONE },
+                            onOpenAlbum = { key -> selectedAlbumKey = key }
+                        )
+                    }
+                }
+                LibraryCollection.ARTIST -> {
+                    val artistName = selectedArtistName ?: ""
+                    val artistTracks = remember(tracks, artistName) {
+                        library.tracksForArtist(artistName, tracks)
+                    }
+                    val displayArtist = remember(artistTracks, artistName) {
+                        artistTracks.firstNotNullOfOrNull { LibraryManager.validArtistName(it.artist) } ?: artistName
+                    }
+                    val coverTrack = remember(artistTracks) {
+                        artistTracks.firstOrNull { it.artworkFileName != null } ?: artistTracks.firstOrNull()
+                    }
+                    TrackCollectionScreen(
+                        title = displayArtist,
+                        tracks = artistTracks,
+                        showSortPicker = true,
+                        library = library,
+                        playback = playback,
+                        bottomContentPadding = bottomContentPadding,
+                        onBack = {
+                            selectedArtistName = null
+                            activeCollection = LibraryCollection.NONE
+                        },
+                        onOpenLrcEditor = { lrcEditorTrack = it },
+                        onOpenDSP = { isDspOpen = true },
+                        oledMode = playlistOledMode,
+                        artworkTrack = coverTrack
+                    )
                 }
                 LibraryCollection.ON_DEVICE, LibraryCollection.FAVORITES -> {
                     val collectionTitle = if (activeCollection == LibraryCollection.ON_DEVICE) s.onThisDevice else s.favorites
@@ -310,10 +412,28 @@ fun RootScreen(
                     },
                     onOpenFavorites = {
                         selectedFolder = null
+                        selectedAlbumKey = null
+                        selectedArtistName = null
+                        selectedPlaylistId = null
                         activeCollection = LibraryCollection.FAVORITES
+                    },
+                    onOpenPlaylists = {
+                        selectedFolder = null
+                        selectedAlbumKey = null
+                        selectedArtistName = null
+                        selectedPlaylistId = null
+                        activeCollection = LibraryCollection.PLAYLISTS
+                    },
+                    onOpenAlbums = {
+                        selectedFolder = null
+                        selectedAlbumKey = null
+                        selectedArtistName = null
+                        activeCollection = LibraryCollection.ALBUMS
                     },
                     onOpenFolders = {
                         selectedFolder = null
+                        selectedAlbumKey = null
+                        selectedArtistName = null
                         activeCollection = LibraryCollection.FOLDERS
                     },
                     onOpenFolderPicker = { folderPickerLauncher.launch(null) },
@@ -416,11 +536,15 @@ fun RootScreen(
                     }
                     if (tab == AppTab.LIBRARY) {
                         selectedFolder = null
+                        selectedAlbumKey = null
+                        selectedArtistName = null
                         if (selectedTab == AppTab.LIBRARY) {
                             activeCollection = LibraryCollection.NONE
                         }
                     } else {
                         selectedFolder = null
+                        selectedAlbumKey = null
+                        selectedArtistName = null
                         activeCollection = LibraryCollection.NONE
                     }
                     selectedTab = tab
@@ -452,7 +576,23 @@ fun RootScreen(
                 onDismiss = { isPlayerOpen = false },
                 onOpenDSP = { isDspOpen = true },
                 onOpenLrcEditor = { lrcEditorTrack = it },
-                onImportLrc = { lrcImportLauncher.launch(arrayOf("text/plain", "*/*")) }
+                onImportLrc = { lrcImportLauncher.launch(arrayOf("text/plain", "*/*")) },
+                onOpenAlbum = { albumKey ->
+                    isPlayerOpen = false
+                    selectedTab = AppTab.LIBRARY
+                    selectedFolder = null
+                    selectedArtistName = null
+                    selectedAlbumKey = albumKey
+                    activeCollection = LibraryCollection.ALBUMS
+                },
+                onOpenArtist = { artistName ->
+                    isPlayerOpen = false
+                    selectedTab = AppTab.LIBRARY
+                    selectedFolder = null
+                    selectedAlbumKey = null
+                    selectedArtistName = artistName
+                    activeCollection = LibraryCollection.ARTIST
+                }
             )
         }
     }

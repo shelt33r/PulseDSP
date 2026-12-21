@@ -53,6 +53,8 @@ initialPositionSeconds:(double)initialPositionSeconds
 
 // DSP Controls
 - (void)setSpeed:(float)speed;
+- (void)setReplayGainDb:(float)gainDb;
+- (void)setFadeMultiplier:(float)multiplier;
 - (void)setCompressorMode:(PulseCompressorMode)mode;
 - (void)setCompressorPreset:(NSInteger)presetIndex;
 - (void)setCompressorThresholdDb:(float)thresholdDb
@@ -69,6 +71,7 @@ initialPositionSeconds:(double)initialPositionSeconds
 - (void)setEQBypass:(BOOL)bypass;
 - (void)setEQBand:(NSInteger)bandIndex gainDb:(float)gainDb;
 - (void)setLimiterEnabled:(BOOL)enabled;
+- (void)setStereoWidth:(float)width;
 
 - (void)refreshAUv3AvailabilityWithCompletion:(nullable void (^)(PulseAUv3Status status))completion;
 - (void)saveAUv3StateSnapshot;
