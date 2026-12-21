@@ -27,32 +27,35 @@ Strictly offline-first by default (no cloud dependencies, analytics, or third-pa
 
 ### Audio Pipeline & DSP (`CoreDSP`, `Float32` PCM)
 ```text
-RingBuffer -> Varispeed Resampler -> Compressor -> 10-Band Biquad EQ -> Peak Limiter (-0.5 dB) -> Output
+RingBuffer -> Varispeed Resampler -> ReplayGain (pre-compressor) -> Compressor -> 10-Band Biquad EQ -> Stereo Width (Mid/Side) -> Peak Limiter (-0.5 dB) -> Output
 ```
 
 - **Varispeed (speed + pitch):** Hermite cubic interpolation in the `0.50x – 2.00x` range (`0.01x` step) with **Zero-CPU Bypass** at `1.00x`.
-- **Compressor:** Built-in C++17 compressor (RoughRider3-style punch, `~110 Hz` sidechain HPF, presets, manual `Threshold`, `Ratio`, `Attack`, `Release`, `Mix` controls, **Bypass**, and **Output Level** `-18.0 dB` .. `+12.0 dB`).
-  - **iOS:** Uses **Audio Damage RoughRider3 (AUv3)** by default (`LoadOutOfProcess` with a landscape plugin window); the built-in C++ compressor is available as a **Fallback** mode.
+- **ReplayGain 2.0 (Settings-only):** built-in pure C++17 `LoudnessMeter` (ITU-R BS.1770-4 / EBU R128), reads existing `REPLAYGAIN_*` / `R128_*` tags without decoding, fast parallel Android scanning via `dr_mp3` / `dr_flac` / `dr_wav` (no Binder IPC) and `AVAssetReader` on iOS, **Off / Track / Album** modes, `-12..+12 dB` preamp, normalized **before the compressor** for consistent threshold drive. Never modifies audio files.
+- **Compressor:** Built-in C++17 compressor (RoughRider3-style punch, sidechain HPF, presets, manual `Threshold`, `Ratio`, `Attack`, `Release`, `Mix`, zero-idle-cost **GR Meter**, **Bypass**, global **A/B Bypass**, and **Output Level** `-18.0 dB` .. `+12.0 dB`).
+  - **iOS:** Uses **Audio Damage RoughRider3 (AUv3)** by default (`LoadOutOfProcess`, full state persistence, landscape plugin window); the built-in C++ compressor is available as a **Fallback** mode.
   - **Android:** `AudioSessionId` binding + `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` and an `AAudio` / `OpenSL ES` backend switch for compatibility with root DSP modules (JamesDSP, ViPER4Android, Dolby Atmos).
 - **10-Band Biquad EQ (`32 Hz – 16 kHz`):** Includes **Bypass** and **Zero-CPU Bypass** when flat.
+- **Stereo Width (Mid/Side):** `0.00x – 2.00x` width factor (mono → Zero-CPU Bypass at `1.00x` → wider soundstage) placed before the limiter.
 - **Peak Limiter (`-0.5 dB`):** Toggleable anti-clipping limiter.
-- **Power Efficiency:** Adaptive audio buffer (`~23 ms` with screen active / `~150 ms` `PowerSaving` in background), UI timers stopped in background, and static blurred artwork generated once per track change.
+- **Power Efficiency:** Adaptive audio buffer (`~23 ms` with screen active / `~150 ms` `PowerSaving` in background), UI timers stopped in background, `CoreDSP` fast paths & denormal flushing, and static blurred artwork generated once per track change.
 
-### Library & Sorting
-- Local folder scanning (`Documents` + `securityScopedBookmark` recursive folders on iOS; SAF folders and `Music/PulseDSP` on Android) with incremental metadata caching and cover art up to `600x600 px`.
-- Built-in search across track title, artist, and album.
-- Sorting **by track number** (`discNumber -> trackNumber -> natural filename sort`), as well as by date added, title, artist, and file size.
+### Library, Albums & Playlists
+- Local folder scanning (`Documents` + direct UIKit folder picker / `securityScopedBookmark` on iOS; SAF folders and `Music/PulseDSP` on Android) with incremental metadata caching and cover art up to `600x600 px`.
+- **Albums:** automatic grouping of tagged albums with 2+ tracks (excludes singles and Android `MediaStore` folder fallbacks like `Telegram`/`Download`), 1–2 primary artists, virtualized list with fixed top bar.
+- **Persistent Playlists & M3U / M3U8:** dedicated *Playlists* section (Room `MIGRATION_4_5` on Android / JSON on iOS), create/rename/delete, add tracks from Full Player, track row menu, or searchable multi-select, edit order/remove mode (`↑ / ↓ / ×`), `.m3u/.m3u8` import/export (UTF-8 / BOM, `#EXTM3U`, `#EXTINF`).
+- **Full-Player Navigation:** tap the track title to open its album (if 2+ tracks), tap the artist to view all tracks by that artist.
+- Built-in search across title, artist, and album; sorting **by track number** (`discNumber -> trackNumber -> natural filename sort`), date added, title, artist, and file size.
 
 ### 120 FPS Synced Lyrics & `.lrc` Editor
-- Source priority: local `[TrackName].lrc` / `.txt` and embedded tags -> optional online search (disabled by default in **Settings**): **LRCLIB** (`lrclib.net`) -> **NetEase** (`music.163.com`).
-- 120 FPS synced lyrics: `O(log N)` binary search for the active line, spring animation, tap-to-seek on any line, and swipe-down dismiss without conflicting with scrolling.
-- Built-in `.lrc` editor with file import and one-tap timecode insertion (`[mm:ss.xx]`).
+- Source priority: local `[TrackName].lrc` / `.txt` and streaming embedded tag readers (FLAC `VORBIS_COMMENT`, MP3 ID3v2 `USLT`/`TXXX` — unaffected by large cover art) -> optional online search (disabled by default in **Settings**): **LRCLIB** (`lrclib.net`) -> **NetEase** (`music.163.com`).
+- **Enhanced LRC** word-by-word sync (`<mm:ss.xx>word`), preserved when saving `.lrc` files.
+- 120 FPS synced lyrics: `O(log N)` binary search, spring animation, tap-to-seek, *Jump to current line* button, *Save to `.lrc`*, and live active-line preview in the `.lrc` editor.
 
 ### Unified Native UI
-- Bottom capsule tab bar with 3 tabs: **Home**, **Library**, **Settings**.
-- Home screen with **Start Listening**, **For You**, and **Recently Added** sections plus a floating mini-player capsule.
-- Full-screen player with quick access to **Lyrics / Editor**, **Audio Output**, **DSP**, and **Queue** sheets.
-- Automatic persistence of the playback queue, active track, playback position, Shuffle, and Repeat modes across full app restarts.
+- Bottom capsule tab bar with 3 tabs: **Home**, **Library**, **Settings** (automatic system language detection RU/EN on first launch + JSON settings backup/restore).
+- **Sleep Timer:** `5–60 min`, *End of track*, *Custom*, smooth `6 s` fade-out (`fadeMultiplier` outside `CoreDSP/`), auto-cancel on manual pause/queue change, and minimalist `🌙 Nm` header badge.
+- Reliable persistence of playback queue, active track, playback position (plus per-track positions for long tracks `> 10 min`), Shuffle, and Repeat across full app restarts.
 
 ---
 
@@ -61,16 +64,16 @@ RingBuffer -> Varispeed Resampler -> Compressor -> 10-Band Biquad EQ -> Peak Lim
 ```text
 PulseDSP/
 ├── CoreDSP/                                      # Pure C++17 (no Apple or Android platform headers)
-│   ├── include/PulseDSP/                         # RingBuffer, VarispeedResampler, Compressor, BiquadEQ, PeakLimiter, LrcParser, DSPPipeline, C API
-│   ├── src/                                      # DSP pipeline and LRC parser implementation
+│   ├── include/PulseDSP/                         # RingBuffer, VarispeedResampler, Compressor, BiquadEQ, PeakLimiter, LoudnessMeter, LrcParser, DSPPipeline, C API
+│   ├── src/                                      # DSP pipeline, EBU R128 / BS.1770-4 meter, and LRC parser implementation
 │   └── tests/                                    # Standalone C++17 unit tests
 ├── ios/
 │   ├── PlatformAudio/                            # ExtAudioFile, AudioUnit RemoteIO, AUv3HostViewController (RoughRider3)
-│   ├── App/                                      # SwiftUI interface, media library, lyrics (local + opt-in LRCLIB/NetEase) + .lrc editor
+│   ├── App/                                      # SwiftUI UI, library, albums, playlists, ReplayGain, M3uCodec, lyrics & .lrc editor
 │   └── project.yml                               # XcodeGen configuration
 ├── android/
-│   ├── app/src/main/cpp/                         # OboeAudioEngine (AAudio/OpenSL ES), MediaCodecDecoder (NDK), JNI bridge, CMakeLists.txt
-│   ├── app/src/main/java/dev/shelt33r/pulsedsp/  # Jetpack Compose UI, Media3, Room, SAF library, lyrics
+│   ├── app/src/main/cpp/                         # OboeAudioEngine, FastLoudnessScanner (dr_libs), MediaCodecDecoder, JNI, CMakeLists.txt
+│   ├── app/src/main/java/dev/shelt33r/pulsedsp/  # Jetpack Compose UI, Media3, Room (v5), SAF, ReplayGain, playlists, M3uCodec, lyrics
 │   ├── build.gradle.kts / app/build.gradle.kts   # Gradle configuration (API 35, minSdk 28)
 ├── .github/workflows/
 │   ├── build-ios.yml                             # macOS cloud build for PulseDSP.ipa (manual trigger)
@@ -113,6 +116,17 @@ Requires [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 ```bash
 cd ios && xcodegen generate
 ```
+
+---
+
+## Credits, Third-Party Licenses & Trademarks
+
+- **Cosmos Music Player** — special thanks for the inspiration behind a clean, minimal, and thoughtfully crafted local music player UX.
+- **[`dr_libs`](https://github.com/mackron/dr_libs) (`dr_mp3.h`, `dr_flac.h`, `dr_wav.h`)** — single-header audio decoders by David Reid (`mackron`), used for fast in-process ReplayGain scanning on Android. License: **Public Domain / MIT-0**.
+- **[Google Oboe](https://github.com/google/oboe)** — low-latency native audio output for Android (`AAudio` / `OpenSL ES`). License: **Apache License 2.0**.
+- **Audio Damage RoughRider3** — optional external AUv3 plug-in installed separately by the user on iOS (not bundled in this repository or app). Name and trademark belong to **Audio Damage, Inc.**
+- **LRCLIB (`lrclib.net`)** and **NetEase (`music.163.com`)** — optional third-party lyrics sources, **disabled by default**; all lyrics rights belong to their respective copyright holders.
+- **Disclaimer:** PulseDSP is an independent local audio player and does not include or distribute copyrighted audio content. All mentioned trademarks are the property of their respective owners.
 
 ---
 
