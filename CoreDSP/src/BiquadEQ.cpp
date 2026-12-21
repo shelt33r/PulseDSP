@@ -164,6 +164,10 @@ void BiquadEQ::process(float* interleaved, size_t frames) noexcept {
             interleaved[i * 2] = static_cast<float>(yL);
             interleaved[i * 2 + 1] = static_cast<float>(yR);
         }
+
+        // Avoid denormal state (very slow on many ARM cores) during silence/tails.
+        auto flush = [](double& v) { if (std::fabs(v) < 1e-25) v = 0.0; };
+        flush(s.z1L); flush(s.z2L); flush(s.z1R); flush(s.z2R);
     }
 }
 

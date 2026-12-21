@@ -8,12 +8,21 @@ namespace {
 constexpr float kEpsilon = 1e-9f;
 constexpr double kPi = 3.14159265358979323846;
 
+// 20*log10(x) == (20/ln10)*ln(x); std::log is cheaper than std::log10 on bionic/libm.
 inline float linToDb(float x) noexcept {
-    return 20.0f * std::log10(std::max(x, kEpsilon));
+    return 8.685889638f * std::log(std::max(x, kEpsilon));
 }
 
+// 10^(db/20) == exp(db * ln10/20); std::exp is cheaper than std::pow(10, x).
 inline float dbToLin(float db) noexcept {
-    return std::pow(10.0f, db * 0.05f);
+    return std::exp(db * 0.115129255f);
+}
+
+// Flush values that would decay into the denormal range (slow on many ARM cores).
+inline void flushDenormal(float& v) noexcept {
+    if (std::fabs(v) < 1e-20f) {
+        v = 0.0f;
+    }
 }
 } // namespace
 
@@ -128,6 +137,18 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
     const float warmth = params_.warmth;
     const float mix = params_.mix;
 
+    // Loop-invariant saturation constants (previously std::tanh(drive) was evaluated per sample).
+    const bool useWarmth = warmth > 0.001f;
+    const float drive = 1.0f + warmth * 0.9f;
+    const float invNorm = useWarmth ? 1.0f / std::tanh(drive) : 1.0f;
+    const float dryWarm = 1.0f - warmth;
+    const float invTwoKnee = knee > 0.0f ? 1.0f / (2.0f * knee) : 0.0f;
+
+    // Power: at mix == 0 the output equals the input, so skip gain (exp), makeup, tanh and the
+    // output writes. The sidechain filter + level detector still run so envDb_ / filter state
+    // track the signal exactly as with mix > 0 (no state loss on a 0 -> >0 mix switch).
+    const bool wetActive = mix > 0.0f;
+
     for (size_t i = 0; i < frames; ++i) {
         const float l = interleaved[i * 2];
         const float r = interleaved[i * 2 + 1];
@@ -154,6 +175,10 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
             envDb_ = releaseCoeff_ * envDb_ + (1.0f - releaseCoeff_) * detectorDb;
         }
 
+        if (!wetActive) {
+            continue;
+        }
+
         // Soft-knee gain computer.
         const float overDb = envDb_ - thresh;
         float gainReductionDb = 0.0f;
@@ -163,24 +188,26 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
             gainReductionDb = overDb * invRatioMinusOne;
         } else {
             const float x = overDb + halfKnee;
-            gainReductionDb = invRatioMinusOne * (x * x) / (2.0f * knee);
+            gainReductionDb = invRatioMinusOne * (x * x) * invTwoKnee;
         }
 
-        const float gain = dbToLin(gainReductionDb) * makeupLin;
+        // Skip exp() when no reduction is applied (most of the time below threshold).
+        const float gain = (gainReductionDb == 0.0f ? 1.0f : dbToLin(gainReductionDb)) * makeupLin;
         float wetL = l * gain;
         float wetR = r * gain;
 
         // Subtle analog-style soft saturation for RoughRider-like warmth.
-        if (warmth > 0.001f) {
-            const float drive = 1.0f + warmth * 0.9f;
-            const float invNorm = 1.0f / std::tanh(drive);
-            wetL = (1.0f - warmth) * wetL + warmth * (std::tanh(wetL * drive) * invNorm);
-            wetR = (1.0f - warmth) * wetR + warmth * (std::tanh(wetR * drive) * invNorm);
+        if (useWarmth) {
+            wetL = dryWarm * wetL + warmth * (std::tanh(wetL * drive) * invNorm);
+            wetR = dryWarm * wetR + warmth * (std::tanh(wetR * drive) * invNorm);
         }
 
         interleaved[i * 2] = l + mix * (wetL - l);
         interleaved[i * 2 + 1] = r + mix * (wetR - r);
     }
+
+    flushDenormal(scZ1L_); flushDenormal(scZ2L_);
+    flushDenormal(scZ1R_); flushDenormal(scZ2R_);
 }
 
 } // namespace pulsedsp
