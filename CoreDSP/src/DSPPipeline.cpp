@@ -201,6 +201,10 @@ size_t DSPPipeline::processFull(float* interleavedOut,
                                 size_t frames,
                                 double& outSourceFramesConsumed) noexcept {
     const size_t produced = renderPreCompressor(interleavedOut, frames, outSourceFramesConsumed);
+    if (produced == 0) {
+        // Underrun/EOF/idle: the resampler already zero-filled the buffer; skip compressor/EQ/limiter.
+        return 0;
+    }
     processBuiltInCompressor(interleavedOut, frames);
     processPostCompressor(interleavedOut, frames);
     return produced;

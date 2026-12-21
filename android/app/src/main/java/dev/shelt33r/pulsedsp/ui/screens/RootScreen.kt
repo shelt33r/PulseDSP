@@ -124,7 +124,9 @@ fun RootScreen(
     val tracks by library.tracks.collectAsState()
     val currentTrack by playback.currentTrack.collectAsState()
     val isPlaying by playback.isPlaying.collectAsState()
-    val currentTime by playback.currentTimeSec.collectAsState()
+    // Held as State (not delegated) so only the MiniPlayer progress bar reads it, instead of
+    // recomposing the entire RootScreen on every 250 ms / 1 s position tick.
+    val currentTimeState = playback.currentTimeSec.collectAsState()
     val duration by playback.durationSec.collectAsState()
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
     val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
@@ -388,7 +390,7 @@ fun RootScreen(
         ) {
             currentTrack?.let { track ->
                 val totalDur = maxOf(0.1, if (duration > 0.0) duration else track.durationSec)
-                val progress = (currentTime / totalDur).toFloat().coerceIn(0f, 1f)
+                val progress: () -> Float = { (currentTimeState.value / totalDur).toFloat().coerceIn(0f, 1f) }
                 MiniPlayerCapsule(
                     library = library,
                     track = track,
@@ -486,7 +488,7 @@ private fun MiniPlayerCapsule(
     library: LibraryManager,
     track: Track,
     isPlaying: Boolean,
-    progress: Float,
+    progress: () -> Float,
     onClick: () -> Unit,
     onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -586,7 +588,7 @@ private fun MiniPlayerCapsule(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(progress.coerceAtLeast(0.01f))
+                    .fillMaxWidth(progress().coerceAtLeast(0.01f))
                     .height(2.5.dp)
                     .background(PulseTheme.Accent)
             )

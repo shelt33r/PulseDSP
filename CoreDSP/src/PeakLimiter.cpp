@@ -42,13 +42,19 @@ void PeakLimiter::process(float* interleaved, size_t frames) noexcept {
     }
 
     const size_t delayLen = lookaheadFrames_;
+    // Loop-invariant (was a float division per attacking sample).
+    const float attackCoeff = 1.0f - (1.0f / static_cast<float>(delayLen));
 
     for (size_t i = 0; i < frames; ++i) {
         const float inL = interleaved[i * 2];
         const float inR = interleaved[i * 2 + 1];
 
         // Read delayed sample
-        const size_t readIdx = (delayWriteIdx_ + 1) % delayLen;
+        // Wrap with a compare instead of an integer modulo per sample.
+        size_t readIdx = delayWriteIdx_ + 1;
+        if (readIdx >= delayLen) {
+            readIdx = 0;
+        }
         const float delL = delayLine_[readIdx * 2];
         const float delR = delayLine_[readIdx * 2 + 1];
 
@@ -63,7 +69,6 @@ void PeakLimiter::process(float* interleaved, size_t frames) noexcept {
 
         if (targetGain < gain_) {
             // Instant/fast attack over lookahead window
-            const float attackCoeff = 1.0f - (1.0f / static_cast<float>(delayLen));
             gain_ = std::min(targetGain, gain_ * attackCoeff + targetGain * (1.0f - attackCoeff));
         } else {
             gain_ = releaseCoeff_ * gain_ + (1.0f - releaseCoeff_) * targetGain;
