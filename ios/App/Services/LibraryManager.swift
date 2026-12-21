@@ -842,16 +842,11 @@ final class LibraryManager: ObservableObject {
 
     func openInFilesApp() {
         Self.ensureDocumentsFolderVisible()
-        let fileURLString = Self.documentsURL.standardizedFileURL.absoluteString
-        let sharedString: String
-        if fileURLString.hasPrefix("file://") {
-            sharedString = "shareddocuments://" + fileURLString.dropFirst("file://".count)
-        } else {
-            sharedString = "shareddocuments://\(Self.documentsURL.path)"
-        }
-        if let sharedURL = URL(string: sharedString) {
-            UIApplication.shared.open(sharedURL)
-        }
+        let docsURL = Self.documentsURL
+        var components = URLComponents(url: docsURL, resolvingAgainstBaseURL: false)
+        components?.scheme = "shareddocuments"
+        guard let sharedURL = components?.url else { return }
+        UIApplication.shared.open(sharedURL, options: [:], completionHandler: nil)
     }
 
     func toggleFavorite(_ track: Track) {
