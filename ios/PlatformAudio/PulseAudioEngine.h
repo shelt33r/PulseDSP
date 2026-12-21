@@ -64,6 +64,7 @@ initialPositionSeconds:(double)initialPositionSeconds
 - (void)setCompressorOutputGainDb:(float)gainDb;
 - (void)setCompressorMakeupDb:(float)makeupDb;
 - (void)setCompressorSidechainHpfHz:(float)hz;
+- (float)compressorGainReductionDb;
 - (void)setPostEqOutputGainDb:(float)gainDb;
 - (void)setEQBypass:(BOOL)bypass;
 - (void)setEQBand:(NSInteger)bandIndex gainDb:(float)gainDb;

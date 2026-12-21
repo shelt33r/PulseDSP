@@ -36,11 +36,18 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -350,6 +357,12 @@ fun DSPSheet(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val isPlaying by playback.isPlaying.collectAsState()
+                        CompressorGainReductionMeter(
+                            active = isPlaying && !dsp.compressorBypass && !dsp.globalBypass,
+                            readGrDb = { playback.getCompressorGainReductionDb() }
+                        )
+
                         CompParamSlider(
                             label = "Threshold",
                             valueText = String.format(Locale.US, "%.1f dB", dsp.compressorThresholdDb),
@@ -693,6 +706,79 @@ fun DSPSheet(
         }
     }
 }
+
+@Composable
+private fun CompressorGainReductionMeter(
+    active: Boolean,
+    readGrDb: () -> Float
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var grDb by remember { mutableFloatStateOf(0f) }
+
+    // Zero-idle-cost: only polls while sheet is open, params expanded, un-bypassed, playing & foregrounded.
+    LaunchedEffect(active, lifecycleOwner) {
+        if (!active) {
+            grDb = 0f
+            return@LaunchedEffect
+        }
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val next = readGrDb().coerceIn(-24f, 0f)
+                if (abs(next - grDb) >= 0.1f) {
+                    grDb = next
+                }
+                delay(100L)
+            }
+        }
+    }
+
+    val fraction = (-grDb / 24f).coerceIn(0f, 1f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Gain Reduction",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = String.format(Locale.US, "%.1f dB", grDb),
+                style = PulseTheme.TechMonoStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                color = if (grDb <= -0.5f) PulseTheme.Accent else Color.White.copy(alpha = 0.5f)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color.White.opacityCompat(0.10f)),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            if (fraction > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(PulseTheme.Accent)
+                )
+            }
+        }
+    }
+}
+
+private fun Color.opacityCompat(alpha: Float): Color = this.copy(alpha = alpha)
 
 @Composable
 private fun CompParamSlider(

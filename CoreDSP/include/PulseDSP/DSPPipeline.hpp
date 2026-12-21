@@ -42,6 +42,12 @@ public:
     void setCompressorParams(float thresholdDb, float ratio, float attackMs, float releaseMs, float mix) noexcept;
     void setCompressorMakeupDb(float makeupDb) noexcept;
     void setCompressorSidechainHpfHz(float hz) noexcept;
+    /// Peak gain reduction of built-in compressor from the last audio block in dB (<= 0.0f).
+    float getCompressorGainReductionDb() const noexcept {
+        return compressorBypass_.load(std::memory_order_relaxed)
+            ? 0.0f
+            : compressor_.getGainReductionDb();
+    }
 
     void setCompressorOutputGainDb(float gainDb) noexcept;
     float compressorOutputGainDb() const noexcept { return compressorOutputGainDb_.load(std::memory_order_relaxed); }

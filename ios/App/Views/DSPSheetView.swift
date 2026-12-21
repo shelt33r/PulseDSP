@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DSPSheetView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var playback: PlaybackController
 
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
@@ -286,6 +287,15 @@ struct DSPSheetView: View {
                                         Divider().background(Color.white.opacity(0.08))
 
                                         VStack(spacing: 12) {
+                                            CompressorGainReductionMeterView(
+                                                active: scenePhase == .active
+                                                    && playback.isPlaying
+                                                    && !playback.dspSettings.compressorBypass
+                                                    && !playback.dspSettings.globalBypass
+                                                    && playback.dspSettings.compressorMode == .builtIn,
+                                                readGrDb: { playback.compressorGainReductionDb }
+                                            )
+
                                             compParamSlider(
                                                 label: "Threshold",
                                                 valueText: String(format: "%.1f dB", playback.dspSettings.compressorThresholdDb),
@@ -612,6 +622,55 @@ struct DSPSheetView: View {
                 .padding(.vertical, 6)
                 .background(Color.white.opacity(0.10))
                 .clipShape(Capsule())
+        }
+    }
+}
+
+private struct CompressorGainReductionMeterView: View {
+    let active: Bool
+    let readGrDb: () -> Float
+
+    @State private var grDb: Float = 0.0
+
+    var body: some View {
+        let fraction = CGFloat(min(1.0, max(0.0, -grDb / 24.0)))
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text("Gain Reduction")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.white.opacity(0.72))
+                Spacer()
+                Text(String(format: "%.1f dB", grDb))
+                    .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(grDb <= -0.5 ? PulseTheme.accent : .white.opacity(0.5))
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .trailing) {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(Color.white.opacity(0.10))
+                    if fraction > 0 {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(PulseTheme.accent)
+                            .frame(width: geo.size.width * fraction)
+                    }
+                }
+            }
+            .frame(height: 6)
+        }
+        .padding(.vertical, 4)
+        // Zero-idle-cost: only polls while sheet is open, params expanded, un-bypassed, playing & active.
+        .task(id: active) {
+            guard active else {
+                grDb = 0.0
+                return
+            }
+            while !Task.isCancelled {
+                let next = min(0.0, max(-24.0, readGrDb()))
+                if abs(next - grDb) >= 0.1 {
+                    grDb = next
+                }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
         }
     }
 }

@@ -236,6 +236,36 @@ void testDSPPipelineControls() {
         eqDiff += d * d;
     }
     assert(eqDiff > 0.05);
+
+    // 5) Gain reduction meter tracks compression & sidechain HPF attenuates 50 Hz detector energy
+    std::vector<float> bass(4096 * 2);
+    for (size_t i = 0; i < 4096; ++i) {
+        const float v = 0.8f * std::sin(2.0f * static_cast<float>(kPi) * 50.0f * static_cast<float>(i) / 48000.0f);
+        bass[i * 2] = v;
+        bass[i * 2 + 1] = v;
+    }
+    pipe.setEQBypass(true);
+    pipe.setCompressorBypass(false);
+    pipe.setCompressorParams(-28.0f, 8.0f, 2.0f, 40.0f, 1.0f);
+    pipe.setCompressorSidechainHpfHz(20.0f);
+    pipe.ringBuffer().clear();
+    pipe.resetDSPState();
+    pipe.ringBuffer().write(bass.data(), 4096);
+    std::vector<float> bassOut(4096 * 2, 0.0f);
+    pipe.processFull(bassOut.data(), 4096, consumed);
+    const float grLowHpf = pipe.getCompressorGainReductionDb();
+    assert(grLowHpf < -3.0f);
+
+    pipe.setCompressorSidechainHpfHz(400.0f);
+    pipe.ringBuffer().clear();
+    pipe.resetDSPState();
+    pipe.ringBuffer().write(bass.data(), 4096);
+    pipe.processFull(bassOut.data(), 4096, consumed);
+    const float grHighHpf = pipe.getCompressorGainReductionDb();
+    assert(grHighHpf > grLowHpf + 3.0f);
+
+    pipe.setCompressorBypass(true);
+    assert(pipe.getCompressorGainReductionDb() == 0.0f);
 }
 
 } // namespace

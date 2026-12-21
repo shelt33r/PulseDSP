@@ -97,6 +97,10 @@ void pulse_dsp_set_compressor_sidechain_hpf_hz(PulseDSPHandle handle, float hz) 
     }
 }
 
+float pulse_dsp_get_compressor_gr_db(PulseDSPHandle handle) {
+    return handle ? handle->pipeline.getCompressorGainReductionDb() : 0.0f;
+}
+
 void pulse_dsp_set_post_eq_output_db(PulseDSPHandle handle, float gain_db) {
     if (handle) {
         handle->pipeline.setPostEqOutputGainDb(gain_db);

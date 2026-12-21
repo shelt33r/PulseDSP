@@ -582,6 +582,8 @@ class PlaybackController(
         refreshDiagnostics()
     }
 
+    fun getCompressorGainReductionDb(): Float = engine.getCompressorGainReductionDb()
+
     fun syncFavoriteState(trackId: String, isFavorite: Boolean) {
         _currentTrack.value?.let { cur ->
             if (cur.id == trackId) {

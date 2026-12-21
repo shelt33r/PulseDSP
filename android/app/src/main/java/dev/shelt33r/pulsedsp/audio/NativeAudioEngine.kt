@@ -165,6 +165,11 @@ class NativeAudioEngine(
         if (handle != 0L) nativeSetCompressorSidechainHpfHz(handle, hz)
     }
 
+    fun getCompressorGainReductionDb(): Float {
+        val handle = nativeHandle
+        return if (handle != 0L) nativeGetCompressorGainReductionDb(handle) else 0f
+    }
+
     fun setPostEqOutputDb(gainDb: Float) {
         val handle = nativeHandle
         if (handle != 0L) nativeSetPostEqOutputDb(handle, gainDb)
@@ -245,6 +250,7 @@ class NativeAudioEngine(
     private external fun nativeSetCompressorOutputDb(handle: Long, gainDb: Float)
     private external fun nativeSetCompressorMakeupDb(handle: Long, makeupDb: Float)
     private external fun nativeSetCompressorSidechainHpfHz(handle: Long, hz: Float)
+    private external fun nativeGetCompressorGainReductionDb(handle: Long): Float
     private external fun nativeSetPostEqOutputDb(handle: Long, gainDb: Float)
     private external fun nativeSetEqBypass(handle: Long, bypass: Boolean)
     private external fun nativeSetEqBand(handle: Long, bandIndex: Int, gainDb: Float)

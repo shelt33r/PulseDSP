@@ -18,6 +18,17 @@ constexpr UInt32 kMaxFramesPerSlice = 16384;
 constexpr size_t kDecodeChunkFrames = 16384;
 constexpr size_t kLowWatermarkFrames = 72000;   // ~1.5 s @ 48 kHz
 constexpr size_t kHighWatermarkFrames = 168000; // ~3.5 s @ 48 kHz
+// Power Saving: refill less often, in bigger bursts (fewer decoder wakeups). Wake frequency depends on
+// the window (high - low), not on absolute levels: normal = 2 s on both platforms, power save = 3 s
+// (96000 -> 240000). Frames are ring-buffer (pre-resampler) frames, drained at hwRate * playbackRate, so
+// the time values shrink at higher sample rates / faster playback. Only used by the
+// steady-state refill loop; load/seek keep prefilling to kHighWatermarkFrames before playback.
+constexpr size_t kPowerSaveLowWatermarkFrames = 96000;   // ~2.0 s @ 48 kHz
+constexpr size_t kPowerSaveHighWatermarkFrames = 240000; // ~5.0 s @ 48 kHz
+// refill overshoots target by at most one decode chunk; stay below ring capacity (262144 frames).
+static_assert(kPowerSaveHighWatermarkFrames + kDecodeChunkFrames < pulsedsp::RingBuffer::kCapacityFrames,
+              "power-save high watermark must stay below ring buffer capacity");
+static_assert(kPowerSaveLowWatermarkFrames < kPowerSaveHighWatermarkFrames, "low < high");
 
 NSString *FormatLabelFromAudioFileType(AudioFormatID fmtID, NSString *ext) {
     NSString *lower = ext.lowercaseString;
@@ -547,6 +558,12 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 }
 
 - (void)decoderThreadMain {
+    const auto lowWatermark = [self]() {
+        return _powerSavingMode.load(std::memory_order_relaxed) ? kPowerSaveLowWatermarkFrames : kLowWatermarkFrames;
+    };
+    const auto highWatermark = [self]() {
+        return _powerSavingMode.load(std::memory_order_relaxed) ? kPowerSaveHighWatermarkFrames : kHighWatermarkFrames;
+    };
     std::vector<float> decodeScratch(kDecodeChunkFrames * 2, 0.0f);
 
     while (true) {
@@ -568,7 +585,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                     const size_t avail = _pipeline.ringBuffer().availableRead();
                     const bool needMoreData = (_extFile != nullptr) &&
                                               !eofReached &&
-                                              (avail < kLowWatermarkFrames);
+                                              (avail < lowWatermark());
                     if (!needMoreData) {
                         bool *hasPendingPtr = &_hasPendingCmd;
                         std::atomic<bool> *isPlayingPtr = &_isPlaying;
@@ -599,7 +616,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                         } else {
                             const double hwSr = std::max(8000.0, _hardwareSampleRate.load(std::memory_order_relaxed));
                             const double rate = std::max(0.5, static_cast<double>(_pipeline.speed()));
-                            const size_t headroom = avail > kLowWatermarkFrames ? (avail - kLowWatermarkFrames) : 0;
+                            const size_t headroom = avail > lowWatermark() ? (avail - lowWatermark()) : 0;
                             const int64_t waitMs = std::clamp<int64_t>(
                                 static_cast<int64_t>((headroom / (hwSr * rate)) * 1000.0),
                                 150, 1500);
@@ -731,8 +748,8 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
             // Periodic refill when below low watermark
             if (_extFile && !_eofReached.load(std::memory_order_relaxed)) {
-                if (_pipeline.ringBuffer().availableRead() < kLowWatermarkFrames) {
-                    [self refillRingBufferWithScratch:decodeScratch targetFrames:kHighWatermarkFrames];
+                if (_pipeline.ringBuffer().availableRead() < lowWatermark()) {
+                    [self refillRingBufferWithScratch:decodeScratch targetFrames:highWatermark()];
                 }
             }
 
@@ -955,6 +972,10 @@ initialPositionSeconds:(double)initialPositionSeconds
 
 - (void)setCompressorSidechainHpfHz:(float)hz {
     _pipeline.setCompressorSidechainHpfHz(hz);
+}
+
+- (float)compressorGainReductionDb {
+    return _pipeline.getCompressorGainReductionDb();
 }
 
 - (void)setPostEqOutputGainDb:(float)gainDb {

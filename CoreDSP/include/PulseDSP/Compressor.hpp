@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 
 namespace pulsedsp {
@@ -28,6 +29,9 @@ public:
     void setSidechainHpfHz(float hz) noexcept;
     void setMix(float mix) noexcept;
     void reset() noexcept;
+
+    /// Last block peak gain reduction in dB (<= 0.0f). Lock-free, safe to read from UI thread.
+    float getGainReductionDb() const noexcept { return gainReductionDb_.load(std::memory_order_relaxed); }
 
     void process(float* interleaved, size_t frames) noexcept;
 
@@ -61,6 +65,8 @@ private:
     float scA1_{0.0f}, scA2_{0.0f};
     float scZ1L_{0.0f}, scZ2L_{0.0f};
     float scZ1R_{0.0f}, scZ2R_{0.0f};
+
+    std::atomic<float> gainReductionDb_{0.0f};
 };
 
 } // namespace pulsedsp

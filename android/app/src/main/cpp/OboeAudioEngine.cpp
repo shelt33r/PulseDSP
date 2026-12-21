@@ -13,6 +13,17 @@ constexpr size_t kDecodeChunkFrames = 8192;
 constexpr size_t kInitialPreloadFrames = 16384; // ~0.34 s @ 48 kHz for fast start
 constexpr size_t kLowWatermarkFrames = 96000;   // ~2.0 s @ 48 kHz
 constexpr size_t kHighWatermarkFrames = 192000; // ~4.0 s @ 48 kHz
+// Power Saving: refill less often, in bigger bursts (fewer decoder wakeups). Wake frequency depends on
+// the window (high - low), not on absolute levels: normal = 2 s on both platforms, power save = 3 s
+// (96000 -> 240000). Frames are ring-buffer (pre-resampler) frames, drained at hwRate * playbackRate, so
+// the time values shrink at higher sample rates / faster playback. Only used by the
+// steady-state refill loop; load/seek still start from kInitialPreloadFrames / kHighWatermarkFrames.
+constexpr size_t kPowerSaveLowWatermarkFrames = 96000;   // ~2.0 s @ 48 kHz
+constexpr size_t kPowerSaveHighWatermarkFrames = 240000; // ~5.0 s @ 48 kHz
+// refill loop overshoots target by at most one decode chunk; keep >= 0.25 s margin below capacity.
+static_assert(kPowerSaveHighWatermarkFrames + kDecodeChunkFrames + 12000 <= pulsedsp::RingBuffer::kCapacityFrames,
+              "power-save high watermark must stay below ring buffer capacity");
+static_assert(kPowerSaveLowWatermarkFrames < kPowerSaveHighWatermarkFrames, "low < high");
 
 int32_t computeTargetBufferFrames(oboe::AudioStream* stream, double hwSr, bool isBackground, bool powerSavingMode) {
     const int32_t capacity = std::max(1, stream->getBufferCapacityInFrames());
@@ -361,8 +372,16 @@ oboe::DataCallbackResult OboeAudioEngine::onAudioReady(oboe::AudioStream* /*oboe
 }
 
 void OboeAudioEngine::decoderThreadMain() {
-    // Keep decoder responsive even when Android moves the process to background cgroups.
-    ::setpriority(PRIO_PROCESS, 0, -10);
+    // Default nice (0) on purpose: a negative nice makes the scheduler favor big cores for this
+    // thread, which costs power. The ring buffer holds 2-4 s of audio, so the decoder tolerates
+    // normal scheduling latency; the realtime audio callback thread is managed by Oboe/AAudio.
+    ::setpriority(PRIO_PROCESS, 0, 0);
+    const auto lowWatermark = [this]() {
+        return powerSavingMode_.load(std::memory_order_relaxed) ? kPowerSaveLowWatermarkFrames : kLowWatermarkFrames;
+    };
+    const auto highWatermark = [this]() {
+        return powerSavingMode_.load(std::memory_order_relaxed) ? kPowerSaveHighWatermarkFrames : kHighWatermarkFrames;
+    };
     std::vector<float> decodeScratch(kDecodeChunkFrames * 2, 0.0f);
 
     while (true) {
@@ -383,7 +402,7 @@ void OboeAudioEngine::decoderThreadMain() {
                 const size_t avail = pipeline_.ringBuffer().availableRead();
                 const bool needMore = decoder_.isOpen() &&
                                       !eofReached &&
-                                      (avail < kLowWatermarkFrames);
+                                      (avail < lowWatermark());
                 if (!needMore) {
                     if (!isPlaying || !decoder_.isOpen() || eofAndDispatched) {
                         cmdCV_.wait(lock, [this]() {
@@ -405,7 +424,7 @@ void OboeAudioEngine::decoderThreadMain() {
                     } else {
                         const double hwSr = std::max(8000.0, hardwareSampleRate_.load(std::memory_order_relaxed));
                         const double rate = std::max(0.5, static_cast<double>(playbackRate_.load(std::memory_order_relaxed)));
-                        const size_t headroom = avail > kLowWatermarkFrames ? (avail - kLowWatermarkFrames) : 0;
+                        const size_t headroom = avail > lowWatermark() ? (avail - lowWatermark()) : 0;
                         const int64_t waitMs = std::clamp<int64_t>(
                             static_cast<int64_t>((headroom / (hwSr * rate)) * 1000.0),
                             int64_t{150}, int64_t{1200});
@@ -557,9 +576,9 @@ void OboeAudioEngine::decoderThreadMain() {
         }
 
         if (decoder_.isOpen() && !eofReached_.load(std::memory_order_relaxed)) {
-            if (pipeline_.ringBuffer().availableRead() < kLowWatermarkFrames) {
+            if (pipeline_.ringBuffer().availableRead() < lowWatermark()) {
                 decoder_.setTargetSampleRate(hardwareSampleRate_.load(std::memory_order_relaxed));
-                refillRingBuffer(decodeScratch, kHighWatermarkFrames);
+                refillRingBuffer(decodeScratch, highWatermark());
             }
         }
 
@@ -767,6 +786,10 @@ void OboeAudioEngine::setCompressorMakeupDb(float makeupDb) {
 
 void OboeAudioEngine::setCompressorSidechainHpfHz(float hz) {
     pipeline_.setCompressorSidechainHpfHz(hz);
+}
+
+float OboeAudioEngine::getCompressorGainReductionDb() const {
+    return pipeline_.getCompressorGainReductionDb();
 }
 
 void OboeAudioEngine::setPostEqOutputGainDb(float gainDb) {

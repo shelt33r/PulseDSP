@@ -344,6 +344,13 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCompressorSidechainH
     if (wrapper && wrapper->engine) wrapper->engine->setCompressorSidechainHpfHz(hz);
 }
 
+extern "C" JNIEXPORT jfloat JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetCompressorGainReductionDb(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine) ? wrapper->engine->getCompressorGainReductionDb() : 0.0f;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetPostEqOutputDb(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat gainDb) {

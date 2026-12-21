@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -594,8 +595,6 @@ private fun ArtworkModeContent(
             .padding(horizontal = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.weight(0.22f))
-
         val scope = rememberCoroutineScope()
         val queue by playback.queue.collectAsState()
         val currentIndex by playback.currentIndex.collectAsState()
@@ -748,7 +747,7 @@ private fun ArtworkModeContent(
             )
         }
 
-        Spacer(modifier = Modifier.weight(0.50f))
+        Spacer(modifier = Modifier.weight(1f).heightIn(min = 12.dp))
 
         Row(
             modifier = Modifier

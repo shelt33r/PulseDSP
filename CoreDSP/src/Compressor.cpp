@@ -103,6 +103,7 @@ void Compressor::reset() noexcept {
     scZ2L_ = 0.0f;
     scZ1R_ = 0.0f;
     scZ2R_ = 0.0f;
+    gainReductionDb_.store(0.0f, std::memory_order_relaxed);
 }
 
 void Compressor::updateCoefficients() noexcept {
@@ -148,6 +149,7 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
     // output writes. The sidechain filter + level detector still run so envDb_ / filter state
     // track the signal exactly as with mix > 0 (no state loss on a 0 -> >0 mix switch).
     const bool wetActive = mix > 0.0f;
+    float minGrDb = 0.0f;
 
     for (size_t i = 0; i < frames; ++i) {
         const float l = interleaved[i * 2];
@@ -191,6 +193,10 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
             gainReductionDb = invRatioMinusOne * (x * x) * invTwoKnee;
         }
 
+        if (gainReductionDb < minGrDb) {
+            minGrDb = gainReductionDb;
+        }
+
         // Skip exp() when no reduction is applied (most of the time below threshold).
         const float gain = (gainReductionDb == 0.0f ? 1.0f : dbToLin(gainReductionDb)) * makeupLin;
         float wetL = l * gain;
@@ -205,6 +211,8 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
         interleaved[i * 2] = l + mix * (wetL - l);
         interleaved[i * 2 + 1] = r + mix * (wetR - r);
     }
+
+    gainReductionDb_.store(wetActive ? minGrDb : 0.0f, std::memory_order_relaxed);
 
     flushDenormal(scZ1L_); flushDenormal(scZ2L_);
     flushDenormal(scZ1R_); flushDenormal(scZ2R_);

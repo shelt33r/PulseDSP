@@ -522,6 +522,10 @@ final class PlaybackController: ObservableObject {
         publishNowPlayingInfo()
     }
 
+    var compressorGainReductionDb: Float {
+        engine.compressorGainReductionDb()
+    }
+
     // MARK: - Foreground UI Progress Timer (Disabled in background for zero wakeups)
 
     private func updateTimerState() {

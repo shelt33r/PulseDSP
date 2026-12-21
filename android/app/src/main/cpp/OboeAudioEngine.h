@@ -56,6 +56,7 @@ public:
     void setCompressorOutputGainDb(float gainDb);
     void setCompressorMakeupDb(float makeupDb);
     void setCompressorSidechainHpfHz(float hz);
+    float getCompressorGainReductionDb() const;
     void setPostEqOutputGainDb(float gainDb);
     void setEQBypass(bool bypass);
     void setEQBandGain(size_t bandIndex, float gainDb);
