@@ -214,7 +214,13 @@ struct RootView: View {
                 track: track,
                 oledModeEnabled: oledModeEnabled,
                 onTap: {
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
+                    UIApplication.shared.sendAction(
+                        #selector(UIResponder.resignFirstResponder),
+                        to: nil,
+                        from: nil,
+                        for: nil
+                    )
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.90)) {
                         isPlayerPresented = true
                     }
                 }

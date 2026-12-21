@@ -94,7 +94,9 @@ struct FullPlayerView: View {
             StaticBlurredBackdropView(
                 track: track,
                 onAccentColor: { newColor in
-                    accentColor = newColor
+                    if accentColor != newColor {
+                        accentColor = newColor
+                    }
                 }
             )
             .clipShape(RoundedRectangle(cornerRadius: dragCornerRadius, style: .continuous))
@@ -104,12 +106,10 @@ struct FullPlayerView: View {
         .offset(y: playerDragOffset)
         .gesture(artworkDismissGesture)
         .onAppear {
-			 UIApplication.shared.sendAction(
-        #selector(UIResponder.resignFirstResponder),
-        to: nil,
-        from: nil,
-        for: nil
-		)
+            if let t = track,
+               let cached = ArtworkBackdropCache.shared.cachedBackdrop(for: t.artworkFileName ?? t.id) {
+                accentColor = cached.accentColor
+            }
             updateIdleTimer()
         }
         .onDisappear {
@@ -414,9 +414,13 @@ struct FullPlayerView: View {
                             .offset(x: artworkOffsetX + stride)
                     }
 
-                    // Center: active track artwork (async loaded, no main-thread decode stall)
+                    // Center: active track artwork (solid rounded shadow avoids offscreen image shadow pass during animation)
                     ArtworkImageView(track: track, cornerRadius: corner, size: cardWidth)
-                        .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: playback.isPlaying ? 12 : 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                                .fill(Color.black.opacity(0.01))
+                                .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: playback.isPlaying ? 12 : 6)
+                        )
                         .offset(x: artworkOffsetX)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
