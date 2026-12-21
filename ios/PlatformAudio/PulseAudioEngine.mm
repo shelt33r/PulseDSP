@@ -83,7 +83,7 @@ struct DecoderCommand {
     std::atomic<double> _durationSeconds;
     std::atomic<bool> _eofReached;
     std::atomic<bool> _trackFinishedDispatched;
-    std::atomic<float> _fadeMultiplier{1.0f};
+    std::atomic<float> _fadeMultiplier;
 
     // AUv3 RoughRider3 lifecycle & real-time state
     AUv3LifecycleGuard *_auv3Guard;
@@ -142,6 +142,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         _durationSeconds.store(0.0);
         _eofReached.store(false);
         _trackFinishedDispatched.store(false);
+        _fadeMultiplier.store(1.0f);
 
         _requestedCompMode.store(PulseCompressorModeAUv3);
         _pauseGeneration.store(0);
@@ -672,6 +673,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                     _seekBaseSeconds.store(std::max(0.0, cmd.seekSeconds));
                     _eofReached.store(false);
                     _trackFinishedDispatched.store(false);
+        _fadeMultiplier.store(1.0f);
                     _decoderFileFramePos = 0;
 
                     ExtAudioFileRef openedFile = nullptr;
@@ -746,6 +748,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                         _seekBaseSeconds.store(clampedSec);
                         _eofReached.store(false);
                         _trackFinishedDispatched.store(false);
+        _fadeMultiplier.store(1.0f);
 
                         [self refillRingBufferWithScratch:decodeScratch targetFrames:kHighWatermarkFrames];
                         _audioReady.store(true, std::memory_order_release);
