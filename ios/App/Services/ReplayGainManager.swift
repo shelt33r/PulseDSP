@@ -28,7 +28,7 @@ final class ReplayGainManager: ObservableObject {
 
     private var scanTask: Task<Void, Never>? = nil
 
-    private static var storeURL: URL {
+    private nonisolated static var storeURL: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let dir = appSupport.appendingPathComponent("PulseDSP", isDirectory: true)
@@ -123,7 +123,7 @@ final class ReplayGainManager: ObservableObject {
                         albumGainTagDb: tags.albumGainDb,
                         albumKey: albumKey
                     )
-                } else if let measured = Self.measureLoudness(url: url) {
+                } else if let measured = await Self.measureLoudness(url: url) {
                     record = ReplayGainRecord(
                         trackId: track.id,
                         fileSize: track.fileSize,
@@ -193,6 +193,16 @@ final class ReplayGainManager: ObservableObject {
         scanProgress = nil
     }
 
+    /// Clears only LoudnessMeter-measured entries, keeping values read from embedded file tags.
+    func clearMeasured() {
+        guard !isScanning else { return }
+        let kept = records.filter { _, rec in
+            rec.trackGainTagDb != nil || rec.albumGainTagDb != nil
+        }
+        records = kept
+        Self.saveRecordsToDisk(kept)
+    }
+
     private func loadRecords() {
         let url = Self.storeURL
         guard let data = try? Data(contentsOf: url),
@@ -234,7 +244,7 @@ final class ReplayGainManager: ObservableObject {
             guard let items = try? await asset.loadMetadata(for: fmt) else { continue }
             for item in items {
                 let rawKey = (item.key as? String)?.uppercased() ?? ""
-                let extraName = (item.extraAttributes?[.info] as? String)?.uppercased() ?? ""
+                let extraName = ((try? await item.load(.extraAttributes))?[.info] as? String)?.uppercased() ?? ""
                 let identifier = item.identifier?.rawValue.uppercased() ?? ""
                 let combined = "\(rawKey) \(extraName) \(identifier)"
                 if combined.contains("REPLAYGAIN_TRACK_GAIN") {
@@ -264,15 +274,15 @@ final class ReplayGainManager: ObservableObject {
 
     // MARK: - Offline Loudness Analysis (AVAssetReader -> CoreDSP LoudnessMeter)
 
-    nonisolated private static func measureLoudness(url: URL) -> (lufs: Float, peak: Float)? {
+    nonisolated private static func measureLoudness(url: URL) async -> (lufs: Float, peak: Float)? {
         let asset = AVURLAsset(url: url)
-        guard let audioTrack = asset.tracks(withMediaType: .audio).first,
+        guard let audioTrack = (try? await asset.loadTracks(withMediaType: .audio))?.first,
               let reader = try? AVAssetReader(asset: asset) else {
             return nil
         }
 
         var sampleRate: Double = 48000.0
-        if let descs = audioTrack.formatDescriptions as? [CMFormatDescription],
+        if let descs = try? await audioTrack.load(.formatDescriptions),
            let first = descs.first,
            let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(first),
            asbd.pointee.mSampleRate >= 8000.0 {

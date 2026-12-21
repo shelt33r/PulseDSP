@@ -49,76 +49,9 @@ struct FullPlayerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-                // Top Header Bar (Android commit d775f980: centered grabber without back arrow, right menu only in Lyrics)
-                HStack {
-				Button {
-                        dismissPlayer()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 36, height: 36)
-                            .background(Color.white.opacity(0.14))
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(width: 48, height: 36, alignment: .leading)
+            headerBar
 
-
-                    Spacer()
-
-                    Capsule()
-                        .fill(Color.white.opacity(0.30))
-                        .frame(width: 38, height: 5)
-                        .frame(width: 72, height: 28)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            dismissPlayer()
-                        }
-
-                    Spacer()
-
-                    if isLyricsVisible {
-                        lyricsMenuButton
-                            .frame(width: 48, height: 36)
-                    } else if playback.isSleepTimerActive {
-                        TimelineView(.periodic(from: .now, by: 60)) { _ in
-                            Button {
-                                isSleepTimerDialogPresented = true
-                            } label: {
-                                let label: String = {
-                                    if playback.sleepTimerEndOfTrack {
-                                        return strings.isEnglish ? "End" : "Конец"
-                                    }
-                                    let m = max(1, (playback.sleepTimerRemainingSeconds + 59) / 60)
-                                    return "\(m)\(strings.isEnglish ? "m" : "м")"
-                                }()
-                                HStack(spacing: 4) {
-                                    Image(systemName: "moon.zzz.fill")
-                                        .font(.system(size: 11, weight: .semibold))
-                                    Text(label)
-                                        .font(.system(size: 12, weight: .bold).monospacedDigit())
-                                }
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .background(Color.white.opacity(0.14))
-                                .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .frame(minWidth: 48, height: 36, alignment: .trailing)
-                    } else {
-                        Color.clear.frame(width: 48, height: 36)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-                .padding(.bottom, 6)
-                .contentShape(Rectangle())
-                .gesture(headerSwipeGesture)
-
-                // Main Content Area
+            // Main Content Area
                 Group {
                     switch displayMode {
                     case .artwork:
@@ -255,6 +188,80 @@ struct FullPlayerView: View {
                 }
             }
         }
+    }
+
+    private var sleepTimerBadgeText: String {
+        if playback.sleepTimerEndOfTrack {
+            return strings.isEnglish ? "End" : "Конец"
+        }
+        let m = max(1, (playback.sleepTimerRemainingSeconds + 59) / 60)
+        return "\(m)\(strings.isEnglish ? "m" : "м")"
+    }
+
+    private var sleepTimerBadgeButton: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { _ in
+            Button {
+                isSleepTimerDialogPresented = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "moon.zzz.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(sleepTimerBadgeText)
+                        .font(.system(size: 12, weight: .bold).monospacedDigit())
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Color.white.opacity(0.14))
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(minWidth: 48, height: 36, alignment: .trailing)
+    }
+
+    private var headerBar: some View {
+        HStack {
+            Button {
+                dismissPlayer()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 36, height: 36)
+                    .background(Color.white.opacity(0.14))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .frame(width: 48, height: 36, alignment: .leading)
+
+            Spacer()
+
+            Capsule()
+                .fill(Color.white.opacity(0.30))
+                .frame(width: 38, height: 5)
+                .frame(width: 72, height: 28)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    dismissPlayer()
+                }
+
+            Spacer()
+
+            if isLyricsVisible {
+                lyricsMenuButton
+                    .frame(width: 48, height: 36)
+            } else if playback.isSleepTimerActive {
+                sleepTimerBadgeButton
+            } else {
+                Color.clear.frame(width: 48, height: 36)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
+        .contentShape(Rectangle())
+        .gesture(headerSwipeGesture)
     }
 
     private func updateIdleTimer() {

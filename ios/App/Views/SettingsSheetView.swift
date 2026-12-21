@@ -811,6 +811,7 @@ private struct ReplayGainSettingsSection: View {
     let strings: PulseStrings
     let oledModeEnabled: Bool
     @Binding var isExpanded: Bool
+    @State private var showClearConfirm = false
 
     var body: some View {
         ExpandableSettingsSection(
@@ -893,6 +894,32 @@ private struct ReplayGainSettingsSection: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .disabled(tracks.isEmpty)
+
+                    let hasMeasured = replayGain.records.values.contains { $0.trackGainTagDb == nil && $0.albumGainTagDb == nil }
+                    if hasMeasured {
+                        Button {
+                            showClearConfirm = true
+                        } label: {
+                            Text(strings.isEnglish ? "Clear measured data" : "Очистить измеренные")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundColor(Color(red: 1.0, green: 0.27, blue: 0.23).opacity(0.9))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                        }
+                        .confirmationDialog(
+                            strings.isEnglish
+                                ? "Delete measured ReplayGain values? Embedded tags and audio files are not affected."
+                                : "Удалить измеренные данные ReplayGain? Встроенные теги и аудиофайлы не затронуты.",
+                            isPresented: $showClearConfirm,
+                            titleVisibility: .visible
+                        ) {
+                            Button(strings.isEnglish ? "Clear measured" : "Очистить измеренные", role: .destructive) {
+                                replayGain.clearMeasured()
+                                playback.applyCurrentReplayGain()
+                            }
+                            Button(strings.cancel, role: .cancel) {}
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 16)

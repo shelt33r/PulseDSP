@@ -178,6 +178,9 @@ interface ReplayGainDao {
 
     @Query("DELETE FROM replay_gain WHERE trackId NOT IN (:activeIds)")
     suspend fun deleteNotIn(activeIds: List<String>)
+
+    @Query("DELETE FROM replay_gain WHERE trackGainTagDb IS NULL AND albumGainTagDb IS NULL")
+    suspend fun deleteMeasuredOnly()
 }
 
 @Dao

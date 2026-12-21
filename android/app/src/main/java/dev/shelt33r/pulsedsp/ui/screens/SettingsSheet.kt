@@ -129,6 +129,11 @@ fun SettingsSheet(
     val rgIsScanning by playback.replayGainManager.isScanning.collectAsState()
     val rgProgress by playback.replayGainManager.scanProgress.collectAsState()
     val rgScannedCount by playback.replayGainManager.scannedCount.collectAsState()
+    val rgRecords by playback.replayGainManager.records.collectAsState()
+    val rgHasMeasured = remember(rgRecords) {
+        rgRecords.values.any { it.trackGainTagDb == null && it.albumGainTagDb == null }
+    }
+    var showClearRgConfirm by remember { mutableStateOf(false) }
 
     val selectedFont by uiPreferences.fontOption.collectAsState()
     val language by uiPreferences.language.collectAsState()
@@ -1100,8 +1105,71 @@ fun SettingsSheet(
                                 color = Color.White
                             )
                         }
+                        if (rgHasMeasured) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showClearRgConfirm = true }
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (s.isEnglish) "Clear measured data" else "Очистить измеренные",
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFFFF453A).copy(alpha = 0.9f)
+                                )
+                            }
+                        }
                     }
                 }
+            }
+
+            if (showClearRgConfirm) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { showClearRgConfirm = false },
+                    containerColor = PulseTheme.ElevatedSurface,
+                    title = {
+                        Text(
+                            text = if (s.isEnglish) "Clear measured ReplayGain?" else "Очистить измеренные данные?",
+                            color = Color.White
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = if (s.isEnglish) {
+                                "Measured ReplayGain values will be removed. Embedded tags and audio files are not affected."
+                            } else {
+                                "Измеренные значения ReplayGain будут удалены. Встроенные теги и аудиофайлы не затронуты."
+                            },
+                            color = PulseTheme.SecondaryText
+                        )
+                    },
+                    confirmButton = {
+                        Text(
+                            text = if (s.isEnglish) "Clear" else "Очистить",
+                            color = Color(0xFFFF453A),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable {
+                                    showClearRgConfirm = false
+                                    playback.replayGainManager.clearMeasured {
+                                        playback.applyCurrentReplayGain()
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    },
+                    dismissButton = {
+                        Text(
+                            text = if (s.isEnglish) "Cancel" else "Отмена",
+                            color = Color.White,
+                            modifier = Modifier
+                                .clickable { showClearRgConfirm = false }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                )
             }
 
             // 5. Engine Diagnostics

@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -28,6 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
@@ -116,8 +118,9 @@ class ReplayGainManager(
 
                 val total = pending.size
                 if (total > 0) {
-                    // Use parallel low-priority workers to match multi-core throughput (capped at 4 to keep UI responsive).
-                    val workers = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+                    // Use parallel workers (leave 2 cores for UI & playback) without THREAD_PRIORITY_BACKGROUND,
+                    // which throttles Android cgroup CPU share and pins decoders to slow E-cores.
+                    val workers = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(3, 6)
                     val semaphore = Semaphore(workers)
                     val processed = AtomicInteger(0)
 
@@ -127,7 +130,7 @@ class ReplayGainManager(
                                 semaphore.withPermit {
                                     currentCoroutineContext().ensureActive()
                                     try {
-                                        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
                                     } catch (_: Throwable) {
                                     }
 
@@ -225,15 +228,19 @@ class ReplayGainManager(
                     _records.value = existing.toMap()
                 }
             } catch (_: CancellationException) {
-                // Flush any completed entries before returning
-                val remaining = stateMutex.withLock {
-                    if (pendingBatch.isEmpty()) emptyList()
-                    else ArrayList(pendingBatch).also { pendingBatch.clear() }
+                // Flush any completed entries under NonCancellable because this coroutine is already cancelled
+                withContext(NonCancellable) {
+                    val remaining = stateMutex.withLock {
+                        if (pendingBatch.isEmpty()) emptyList()
+                        else ArrayList(pendingBatch).also { pendingBatch.clear() }
+                    }
+                    if (remaining.isNotEmpty()) {
+                        dao.upsertAll(remaining)
+                    }
+                    val snapshot = stateMutex.withLock { existing.toMap() }
+                    _records.value = snapshot
+                    _scannedCount.value = snapshot.size
                 }
-                if (remaining.isNotEmpty()) {
-                    dao.upsertAll(remaining)
-                }
-                _records.value = stateMutex.withLock { existing.toMap() }
             } finally {
                 _isScanning.value = false
                 _scanProgress.value = null
@@ -246,6 +253,18 @@ class ReplayGainManager(
         scanJob = null
         _isScanning.value = false
         _scanProgress.value = null
+    }
+
+    /** Clears only LoudnessMeter-measured entries, keeping values read from embedded file tags. */
+    fun clearMeasured(onCleared: (() -> Unit)? = null) {
+        if (_isScanning.value) return
+        scope.launch {
+            dao.deleteMeasuredOnly()
+            val remaining = dao.getAll()
+            _records.value = remaining.associateBy { it.trackId }
+            _scannedCount.value = remaining.size
+            onCleared?.invoke()
+        }
     }
 
     private fun measureTrackLoudness(uri: Uri): Pair<Float, Float>? {
@@ -293,10 +312,13 @@ class ReplayGainManager(
             var floatScratch = FloatArray(8192 * 2)
 
             while (!outputEof) {
+                // Drain all queued input & output buffers tightly with minimal wait timeout
                 if (!inputEof) {
-                    val inIdx = codec.dequeueInputBuffer(1000L)
-                    if (inIdx >= 0) {
-                        val inBuf = codec.getInputBuffer(inIdx) ?: continue
+                    var inAttempts = 0
+                    while (!inputEof && inAttempts < 4) {
+                        val inIdx = codec.dequeueInputBuffer(0L)
+                        if (inIdx < 0) break
+                        val inBuf = codec.getInputBuffer(inIdx) ?: break
                         val read = extractor.readSampleData(inBuf, 0)
                         if (read < 0) {
                             codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -305,10 +327,11 @@ class ReplayGainManager(
                             codec.queueInputBuffer(inIdx, 0, read, extractor.sampleTime, 0)
                             extractor.advance()
                         }
+                        inAttempts++
                     }
                 }
 
-                val outIdx = codec.dequeueOutputBuffer(info, 1000L)
+                val outIdx = codec.dequeueOutputBuffer(info, 500L)
                 when {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val outFmt = codec.outputFormat
