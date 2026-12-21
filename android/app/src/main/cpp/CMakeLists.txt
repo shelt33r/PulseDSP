@@ -26,6 +26,7 @@ find_package(oboe REQUIRED CONFIG)
 
 add_library(pulsedsp_native SHARED
     ${COREDSP_SOURCES}
+    FastLoudnessScanner.cpp
     MediaCodecDecoder.cpp
     OboeAudioEngine.cpp
     PulseDSP_JNI.cpp

@@ -628,7 +628,7 @@ private fun RecentTrackCard(
         }
 
         Text(
-            text = if (track.album != LibraryManager.UNKNOWN_ALBUM) track.album else track.title,
+            text = LibraryManager.validAlbumName(track.album) ?: track.title,
             fontSize = 14.5.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,

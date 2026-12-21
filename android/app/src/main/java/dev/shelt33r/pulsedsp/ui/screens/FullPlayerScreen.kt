@@ -191,12 +191,7 @@ fun FullPlayerScreen(
     onOpenArtist: ((String) -> Unit)? = null
 ) {
     val s = LocalStrings.current
-    val currentTrack by playback.currentTrack.collectAsState()
-    val libraryTracks by library.tracks.collectAsState()
-    // Bind reactively to library tracks so Favorite state updates immediately
-    val track = remember(currentTrack, libraryTracks) {
-        currentTrack?.let { cur -> libraryTracks.firstOrNull { it.id == cur.id } ?: cur }
-    }
+    val track by playback.currentTrack.collectAsState()
 
     val isPlaying by playback.isPlaying.collectAsState()
     var displayMode by remember { mutableStateOf(PlayerDisplayMode.ARTWORK) }
@@ -469,14 +464,15 @@ fun FullPlayerScreen(
                                 )
                                 val lyrState by lyricsManager.state.collectAsState()
                                 val hasSavableLyrics = lyrState is LyricsState.Synced || lyrState is LyricsState.Plain
-                                if (hasSavableLyrics && track != null) {
+                                val activeTrack = track
+                                if (hasSavableLyrics && activeTrack != null) {
                                     val ctx = LocalContext.current
                                     DropdownMenuItem(
                                         text = { Text(s.saveLyricsToLrc, color = Color.White) },
                                         leadingIcon = { Icon(Icons.Rounded.UploadFile, null, tint = Color.White) },
                                         onClick = {
                                             lyricsMenuExpanded = false
-                                            if (lyricsManager.saveCurrentLyricsToFile(track)) {
+                                            if (lyricsManager.saveCurrentLyricsToFile(activeTrack)) {
                                                 android.widget.Toast.makeText(ctx, s.lyricsSavedToFile, android.widget.Toast.LENGTH_SHORT).show()
                                             }
                                         }
@@ -1897,6 +1893,95 @@ private fun QueueModeContent(
 }
 
 @Composable
+private fun PlayerProgressSection(
+    playback: PlaybackController,
+    accentColor: Color,
+    totalDuration: Double,
+    techLabel: String
+) {
+    val currentTime by playback.currentTimeSec.collectAsState()
+    var isDragging by remember { mutableStateOf(false) }
+    var dragSeconds by remember { mutableDoubleStateOf(0.0) }
+
+    val shownTime = if (isDragging) dragSeconds else currentTime
+    val pct = (shownTime / totalDuration).toFloat().coerceIn(0f, 1f)
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+                .pointerInput(totalDuration) {
+                    detectTapGestures { offset ->
+                        val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        playback.seekToSeconds(ratio * totalDuration)
+                    }
+                }
+                .pointerInput(totalDuration) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            isDragging = true
+                            val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            dragSeconds = ratio * totalDuration
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            dragSeconds = ratio * totalDuration
+                        },
+                        onDragEnd = {
+                            playback.seekToSeconds(dragSeconds)
+                            isDragging = false
+                        },
+                        onDragCancel = { isDragging = false }
+                    )
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val barHeight = if (isDragging) 7.dp else 4.5.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(barHeight)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(pct.coerceAtLeast(0.01f))
+                    .height(barHeight)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.95f))
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = Track.formatDuration(shownTime),
+                style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
+                color = Color.White.copy(alpha = 0.75f)
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = techLabel,
+                style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
+                color = Color.White.copy(alpha = 0.65f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = Track.formatRemaining(totalDuration - shownTime),
+                style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
+                color = Color.White.copy(alpha = 0.75f)
+            )
+        }
+    }
+}
+
+@Composable
 private fun PlayerControlsBar(
     playback: PlaybackController,
     accentColor: Color,
@@ -1907,18 +1992,12 @@ private fun PlayerControlsBar(
     onToggleQueue: () -> Unit
 ) {
     val currentTrack by playback.currentTrack.collectAsState()
-    val currentTime by playback.currentTimeSec.collectAsState()
     val duration by playback.durationSec.collectAsState()
     val isPlaying by playback.isPlaying.collectAsState()
     val isShuffle by playback.isShuffleEnabled.collectAsState()
     val repeatMode by playback.repeatMode.collectAsState()
 
-    var isDragging by remember { mutableStateOf(false) }
-    var dragSeconds by remember { mutableDoubleStateOf(0.0) }
-
     val totalDuration = maxOf(0.1, if (duration > 0.0) duration else (currentTrack?.durationSec ?: 0.1))
-    val shownTime = if (isDragging) dragSeconds else currentTime
-    val pct = (shownTime / totalDuration).toFloat().coerceIn(0f, 1f)
     val techLabel = currentTrack?.technicalSummary ?: "PCM"
 
     Column(
@@ -1927,79 +2006,12 @@ private fun PlayerControlsBar(
             .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(22.dp)
-                    .pointerInput(totalDuration) {
-                        detectTapGestures { offset ->
-                            val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            playback.seekToSeconds(ratio * totalDuration)
-                        }
-                    }
-                    .pointerInput(totalDuration) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { offset ->
-                                isDragging = true
-                                val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                dragSeconds = ratio * totalDuration
-                            },
-                            onHorizontalDrag = { change, _ ->
-                                val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                dragSeconds = ratio * totalDuration
-                            },
-                            onDragEnd = {
-                                playback.seekToSeconds(dragSeconds)
-                                isDragging = false
-                            },
-                            onDragCancel = { isDragging = false }
-                        )
-                    },
-                contentAlignment = Alignment.CenterStart
-            ) {
-                val barHeight = if (isDragging) 7.dp else 4.5.dp
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(barHeight)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f))
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(pct.coerceAtLeast(0.01f))
-                        .height(barHeight)
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.95f))
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = Track.formatDuration(shownTime),
-                    style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White.copy(alpha = 0.75f)
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = techLabel,
-                    style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White.copy(alpha = 0.65f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = Track.formatRemaining(totalDuration - shownTime),
-                    style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White.copy(alpha = 0.75f)
-                )
-            }
-        }
+        PlayerProgressSection(
+            playback = playback,
+            accentColor = accentColor,
+            totalDuration = totalDuration,
+            techLabel = techLabel
+        )
 
         Row(
             modifier = Modifier

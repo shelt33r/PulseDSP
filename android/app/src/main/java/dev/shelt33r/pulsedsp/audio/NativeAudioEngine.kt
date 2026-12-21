@@ -222,6 +222,10 @@ class NativeAudioEngine(
     fun loudnessComputeGainDb(lufs: Float, samplePeak: Float, targetLufs: Float = -18f, preampDb: Float = 0f): Float =
         nativeLoudnessComputeGainDb(lufs, samplePeak, targetLufs, preampDb)
 
+    /** Fast in-process dr_mp3/dr_flac/dr_wav loudness scan directly from file descriptor (formatType: 1=mp3, 2=flac, 3=wav). */
+    fun measureLoudnessFd(fd: Int, formatType: Int): FloatArray? =
+        if (fd >= 0 && formatType in 1..3) nativeMeasureLoudnessFd(fd, formatType) else null
+
     fun parseLrc(content: String): Array<NativeLrcLine> = nativeParseLrc(content)
 
     // Called from C++ decoder thread via JNI
@@ -297,6 +301,7 @@ class NativeAudioEngine(
     private external fun nativeLoudnessGetIntegratedLufs(handle: Long): Float
     private external fun nativeLoudnessGetSamplePeak(handle: Long): Float
     private external fun nativeLoudnessComputeGainDb(lufs: Float, samplePeak: Float, targetLufs: Float, preampDb: Float): Float
+    private external fun nativeMeasureLoudnessFd(fd: Int, formatType: Int): FloatArray?
 
     private external fun nativeParseLrc(content: String): Array<NativeLrcLine>
 }

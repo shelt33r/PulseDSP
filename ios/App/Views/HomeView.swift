@@ -472,7 +472,7 @@ private struct RecentTrackCard: View {
                     .padding(8)
             }
 
-            Text(track.album != "Неизвестный альбом" ? track.album : track.title)
+            Text(LibraryManager.validAlbumName(for: track.album) ?? track.title)
                 .font(.system(size: 14.5, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(1)

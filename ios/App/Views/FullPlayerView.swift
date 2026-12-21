@@ -217,7 +217,7 @@ struct FullPlayerView: View {
             }
             .buttonStyle(.plain)
         }
-        .frame(minWidth: 48, height: 36, alignment: .trailing)
+        .frame(minWidth: 48, minHeight: 36, maxHeight: 36, alignment: .trailing)
     }
 
     private var headerBar: some View {

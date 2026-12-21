@@ -183,8 +183,9 @@ fun RootScreen(
     }
 
     val canHandleBack = isPlayerOpen ||
+        isHomeSearchOpen ||
         (selectedTab == AppTab.LIBRARY && (selectedFolder != null || selectedPlaylistId != null || selectedAlbumKey != null || selectedArtistName != null || activeCollection != LibraryCollection.NONE)) ||
-        (selectedTab == AppTab.HOME && (activeHomePlaylist != null || isHomeSearchOpen))
+        (selectedTab == AppTab.HOME && activeHomePlaylist != null)
 
     BackHandler(enabled = canHandleBack) {
         when {
@@ -201,7 +202,7 @@ fun RootScreen(
                 selectedArtistName = null
                 activeCollection = LibraryCollection.NONE
             }
-            selectedTab == AppTab.HOME && isHomeSearchOpen -> isHomeSearchOpen = false
+            isHomeSearchOpen -> isHomeSearchOpen = false
             selectedTab == AppTab.HOME && activeHomePlaylist != null -> activeHomePlaylist = null
         }
     }
@@ -356,7 +357,7 @@ fun RootScreen(
                 }
                 LibraryCollection.NONE -> Unit
             }
-        } else if (selectedTab == AppTab.HOME && isHomeSearchOpen) {
+        } else if (isHomeSearchOpen) {
             SearchScreen(
                 library = library,
                 playback = playback,
@@ -535,6 +536,7 @@ fun RootScreen(
                         isHomeSearchOpen = false
                     }
                     if (tab == AppTab.LIBRARY) {
+                        isHomeSearchOpen = false
                         selectedFolder = null
                         selectedAlbumKey = null
                         selectedArtistName = null

@@ -151,7 +151,7 @@ class ReplayGainManager(
                                             albumKey = albumKey
                                         )
                                     } else {
-                                        val measured = measureTrackLoudness(uri)
+                                        val measured = measureTrackLoudness(uri, ext)
                                         if (measured != null) {
                                             ReplayGainEntity(
                                                 trackId = track.id,
@@ -267,7 +267,27 @@ class ReplayGainManager(
         }
     }
 
-    private fun measureTrackLoudness(uri: Uri): Pair<Float, Float>? {
+    private fun measureTrackLoudness(uri: Uri, extension: String): Pair<Float, Float>? {
+        // Fast in-process native path for MP3 / FLAC / WAV via dr_libs (bypasses MediaCodec IPC overhead)
+        val fastFormat = when (extension) {
+            "mp3" -> 1
+            "flac" -> 2
+            "wav" -> 3
+            else -> 0
+        }
+        if (fastFormat != 0) {
+            val fastResult = try {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    engine.measureLoudnessFd(pfd.fd, fastFormat)
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            if (fastResult != null && fastResult.size >= 2 && fastResult[0] > -99f) {
+                return fastResult[0] to fastResult[1]
+            }
+        }
+
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         var meterHandle = 0L
