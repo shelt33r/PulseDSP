@@ -206,18 +206,23 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
 #pragma mark - Audio Session & RemoteIO
 
+- (void)activateAudioSession {
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    NSError *err = nil;
+    [session setCategory:AVAudioSessionCategoryPlayback
+                    mode:AVAudioSessionModeDefault
+                 options:0
+                   error:&err];
+    [session setActive:YES error:&err];
+}
+
 - (void)setupAudioSession {
     AVAudioSession *session = [AVAudioSession sharedInstance];
     NSError *err = nil;
-    if (@available(iOS 11.0, *)) {
-        [session setCategory:AVAudioSessionCategoryPlayback
-                        mode:AVAudioSessionModeDefault
-          routeSharingPolicy:AVAudioSessionRouteSharingPolicyLongFormAudio
-                     options:0
-                       error:&err];
-    } else {
-        [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:0 error:&err];
-    }
+    [session setCategory:AVAudioSessionCategoryPlayback
+                    mode:AVAudioSessionModeDefault
+                 options:0
+                   error:&err];
     [session setPreferredIOBufferDuration:0.023 error:&err];
     [session setActive:YES error:&err];
 
@@ -368,6 +373,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     _audioReady.store(false, std::memory_order_release);
 
     if (_remoteIO) {
+        [self activateAudioSession];
         std::lock_guard<std::mutex> ioLock(_remoteIOMutex);
         const BOOL wasStarted = _remoteIOStarted;
         if (wasStarted) {
@@ -936,9 +942,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 #pragma mark - Transport Controls
 
 - (void)ensureRemoteIOStarted {
-    AVAudioSession *session = [AVAudioSession sharedInstance];
-    NSError *err = nil;
-    [session setActive:YES error:&err];
+    [self activateAudioSession];
 
     std::lock_guard<std::mutex> ioLock(_remoteIOMutex);
     if (_remoteIO && !_remoteIOStarted) {

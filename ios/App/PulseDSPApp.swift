@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        PlaybackController.configureAudioSession()
+        application.beginReceivingRemoteControlEvents()
+        PlaybackController.registerRemoteCommandsIfNeeded()
         LibraryManager.ensureDocumentsFolderVisible()
         return true
     }
@@ -37,8 +40,11 @@ struct PulseDSPApp: App {
         UserDefaults.standard.register(defaults: [
             PulseSettingsKeys.language: AppLanguage.systemDefault.rawValue
         ])
+        PlaybackController.configureAudioSession()
+        PlaybackController.registerRemoteCommandsIfNeeded()
         let lib = LibraryManager()
         let pb = PlaybackController(library: lib)
+        PlaybackController.bindRemoteCommands(to: pb)
         pb.setPowerSavingMode(UserDefaults.standard.bool(forKey: PulseSettingsKeys.powerSavingModeEnabled))
         let lyr = LyricsManager()
         pb.onTrackChangedForLyrics = { [weak lyr] track in

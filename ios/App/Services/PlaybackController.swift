@@ -93,12 +93,83 @@ final class PlaybackController: ObservableObject {
         return dir.appendingPathComponent("playback_state.json")
     }
 
+    private static var remoteCommandsRegistered = false
+    private static weak var activeRemoteTarget: PlaybackController?
+
+    static func configureAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [])
+        try? session.setActive(true)
+    }
+
+    static func bindRemoteCommands(to controller: PlaybackController) {
+        activeRemoteTarget = controller
+        registerRemoteCommandsIfNeeded()
+    }
+
+    static func registerRemoteCommandsIfNeeded() {
+        UIApplication.shared.beginReceivingRemoteControlEvents()
+        let center = MPRemoteCommandCenter.shared()
+
+        center.playCommand.isEnabled = true
+        center.pauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.isEnabled = true
+        center.nextTrackCommand.isEnabled = true
+        center.previousTrackCommand.isEnabled = true
+        center.changePlaybackPositionCommand.isEnabled = true
+        center.changePlaybackRateCommand.isEnabled = true
+        center.changePlaybackRateCommand.supportedPlaybackRates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+
+        guard !remoteCommandsRegistered else { return }
+        remoteCommandsRegistered = true
+
+        center.playCommand.addTarget { _ in
+            Task { @MainActor in PlaybackController.activeRemoteTarget?.play() }
+            return .success
+        }
+
+        center.pauseCommand.addTarget { _ in
+            Task { @MainActor in PlaybackController.activeRemoteTarget?.pause() }
+            return .success
+        }
+
+        center.togglePlayPauseCommand.addTarget { _ in
+            Task { @MainActor in PlaybackController.activeRemoteTarget?.togglePlayPause() }
+            return .success
+        }
+
+        center.nextTrackCommand.addTarget { _ in
+            Task { @MainActor in PlaybackController.activeRemoteTarget?.nextTrack() }
+            return .success
+        }
+
+        center.previousTrackCommand.addTarget { _ in
+            Task { @MainActor in PlaybackController.activeRemoteTarget?.previousTrack() }
+            return .success
+        }
+
+        center.changePlaybackPositionCommand.addTarget { event in
+            guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            Task { @MainActor in PlaybackController.activeRemoteTarget?.seek(to: posEvent.positionTime) }
+            return .success
+        }
+
+        center.changePlaybackRateCommand.addTarget { event in
+            guard let rateEvent = event as? MPChangePlaybackRateCommandEvent else { return .commandFailed }
+            Task { @MainActor in
+                PlaybackController.activeRemoteTarget?.dspSettings.speed = max(0.5, min(2.0, rateEvent.playbackRate))
+            }
+            return .success
+        }
+    }
+
     init(library: LibraryManager) {
         self.library = library
         self.dspSettings = DSPSettings.load()
 
+        Self.configureAudioSession()
         setupEngineCallbacks()
-        setupRemoteCommands()
+        Self.bindRemoteCommands(to: self)
         applyDSPSettings()
         refreshDiagnostics()
     }
@@ -247,6 +318,7 @@ final class PlaybackController: ObservableObject {
 
     func play() {
         guard currentTrack != nil else { return }
+        Self.configureAudioSession()
         engine.play()
         isPlaying = true
         updateTimerState()
@@ -468,6 +540,7 @@ final class PlaybackController: ObservableObject {
         applyCurrentReplayGain()
         prewarmBackdrop(for: track)
 
+        Self.configureAudioSession()
         do {
             try engine.load(track.fileURL, initialPositionSeconds: initialPos, startPlaying: true)
             isPlaying = true
@@ -488,6 +561,7 @@ final class PlaybackController: ObservableObject {
         } catch {
             isPlaying = false
             updateTimerState()
+            publishNowPlayingInfo()
             persistStateNow()
         }
     }
@@ -711,58 +785,6 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - Event-Driven MPNowPlayingInfoCenter & MPRemoteCommandCenter
 
-    private func setupRemoteCommands() {
-        UIApplication.shared.beginReceivingRemoteControlEvents()
-        let center = MPRemoteCommandCenter.shared()
-
-        center.playCommand.isEnabled = true
-        center.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor [weak self] in self?.play() }
-            return .success
-        }
-
-        center.pauseCommand.isEnabled = true
-        center.pauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor [weak self] in self?.pause() }
-            return .success
-        }
-
-        center.togglePlayPauseCommand.isEnabled = true
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor [weak self] in self?.togglePlayPause() }
-            return .success
-        }
-
-        center.nextTrackCommand.isEnabled = true
-        center.nextTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor [weak self] in self?.nextTrack() }
-            return .success
-        }
-
-        center.previousTrackCommand.isEnabled = true
-        center.previousTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor [weak self] in self?.previousTrack() }
-            return .success
-        }
-
-        center.changePlaybackPositionCommand.isEnabled = true
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            Task { @MainActor [weak self] in self?.seek(to: posEvent.positionTime) }
-            return .success
-        }
-
-        center.changePlaybackRateCommand.isEnabled = true
-        center.changePlaybackRateCommand.supportedPlaybackRates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
-        center.changePlaybackRateCommand.addTarget { [weak self] event in
-            guard let rateEvent = event as? MPChangePlaybackRateCommandEvent else { return .commandFailed }
-            Task { @MainActor [weak self] in
-                self?.dspSettings.speed = max(0.5, min(2.0, rateEvent.playbackRate))
-            }
-            return .success
-        }
-    }
-
     private func publishNowPlayingInfo(elapsedOverride: TimeInterval? = nil) {
         let center = MPNowPlayingInfoCenter.default()
         guard let track = currentTrack else {
@@ -770,6 +792,8 @@ final class PlaybackController: ObservableObject {
             center.playbackState = .stopped
             return
         }
+
+        Self.configureAudioSession()
 
         let trackId = track.id
         let effectiveDuration = max(0.0, duration > 0 ? duration : track.duration)
@@ -810,8 +834,10 @@ final class PlaybackController: ObservableObject {
                     updated[MPNowPlayingInfoPropertyElapsedPlaybackTime] = dur > 0 ? max(0.0, min(livePos, dur)) : max(0.0, livePos)
                 }
                 updated[MPNowPlayingInfoPropertyPlaybackRate] = self.isPlaying ? Double(self.dspSettings.globalBypass ? 1.0 : self.dspSettings.speed) : 0.0
+                updated[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
                 updated[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: art.size) { _ in art }
                 MPNowPlayingInfoCenter.default().nowPlayingInfo = updated
+                MPNowPlayingInfoCenter.default().playbackState = self.isPlaying ? .playing : .paused
             }
         }
     }

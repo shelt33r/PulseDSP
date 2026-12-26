@@ -175,6 +175,10 @@ constexpr int kProbeRenderBlockCount = 3;
 
         AVAudioSession *session = [AVAudioSession sharedInstance];
         NSError *err = nil;
+        [session setCategory:AVAudioSessionCategoryPlayback
+                        mode:AVAudioSessionModeDefault
+                     options:0
+                       error:&err];
         [session setActive:YES error:&err];
 
         const double sr = session.sampleRate > 8000.0 ? session.sampleRate : _sampleRate;
