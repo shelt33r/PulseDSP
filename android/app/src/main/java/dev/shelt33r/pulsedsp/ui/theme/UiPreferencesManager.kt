@@ -126,6 +126,11 @@ class UiPreferencesManager(context: Context) {
     )
     val keepScreenOnLyrics: StateFlow<Boolean> = _keepScreenOnLyrics.asStateFlow()
 
+    private val _stopOnTaskRemoved = MutableStateFlow(
+        prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, true)
+    )
+    val stopOnTaskRemoved: StateFlow<Boolean> = _stopOnTaskRemoved.asStateFlow()
+
     private val _powerSavingMode = MutableStateFlow(
         prefs.getBoolean(KEY_POWER_SAVING_MODE, false)
     )
@@ -213,6 +218,12 @@ class UiPreferencesManager(context: Context) {
         if (_keepScreenOnLyrics.value == enabled) return
         _keepScreenOnLyrics.value = enabled
         prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON_LYRICS, enabled).apply()
+    }
+
+    fun setStopOnTaskRemoved(enabled: Boolean) {
+        if (_stopOnTaskRemoved.value == enabled) return
+        _stopOnTaskRemoved.value = enabled
+        prefs.edit().putBoolean(KEY_STOP_ON_TASK_REMOVED, enabled).apply()
     }
 
     fun setPowerSavingMode(enabled: Boolean) {
@@ -303,6 +314,7 @@ class UiPreferencesManager(context: Context) {
         const val KEY_LANGUAGE = "app_language"
         const val KEY_KEEP_SCREEN_ON_PLAYER = "keep_screen_on_player"
         const val KEY_KEEP_SCREEN_ON_LYRICS = "keep_screen_on_lyrics"
+        const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed_enabled"
         const val KEY_POWER_SAVING_MODE = "power_saving_mode_enabled"
         const val KEY_DEEP_BUFFER_BACKGROUND = "deep_buffer_background_enabled"
         const val KEY_CUSTOM_HOME_TITLE = "custom_home_title"

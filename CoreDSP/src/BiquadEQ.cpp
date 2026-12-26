@@ -29,7 +29,8 @@ void BiquadEQ::setBandGain(size_t bandIndex, float gainDb) noexcept {
     if (bandIndex >= kNumBands) {
         return;
     }
-    const float clamped = std::clamp(gainDb, -12.0f, 12.0f);
+    const float safe = std::isfinite(gainDb) ? gainDb : 0.0f;
+    const float clamped = std::clamp(safe, -12.0f, 12.0f);
     if (std::fabs(clamped - gainsDb_[bandIndex]) > 1e-4f) {
         gainsDb_[bandIndex] = clamped;
         updateBandCoeffs(bandIndex);
@@ -48,7 +49,8 @@ void BiquadEQ::setBandGain(size_t bandIndex, float gainDb) noexcept {
 void BiquadEQ::setAllBandGains(const std::array<float, kNumBands>& gainsDb) noexcept {
     bool flat = true;
     for (size_t i = 0; i < kNumBands; ++i) {
-        const float clamped = std::clamp(gainsDb[i], -12.0f, 12.0f);
+        const float safe = std::isfinite(gainsDb[i]) ? gainsDb[i] : 0.0f;
+        const float clamped = std::clamp(safe, -12.0f, 12.0f);
         if (std::fabs(clamped - gainsDb_[i]) > 1e-4f) {
             gainsDb_[i] = clamped;
             updateBandCoeffs(i);
@@ -137,9 +139,13 @@ void BiquadEQ::updateBandCoeffs(size_t bandIndex) noexcept {
 }
 
 void BiquadEQ::process(float* interleaved, size_t frames) noexcept {
-    if (isFlatOrBypassed() || frames == 0) {
+    if (!interleaved || isFlatOrBypassed() || frames == 0) {
         return;
     }
+
+    auto flush = [](double& v) noexcept {
+        if (!std::isfinite(v) || std::fabs(v) < 1e-25) v = 0.0;
+    };
 
     for (size_t b = 0; b < kNumBands; ++b) {
         if (std::fabs(gainsDb_[b]) < 0.05f) {
@@ -150,8 +156,10 @@ void BiquadEQ::process(float* interleaved, size_t frames) noexcept {
         State& s = state_[b];
 
         for (size_t i = 0; i < frames; ++i) {
-            const double xL = static_cast<double>(interleaved[i * 2]);
-            const double xR = static_cast<double>(interleaved[i * 2 + 1]);
+            const float rawL = interleaved[i * 2];
+            const float rawR = interleaved[i * 2 + 1];
+            const double xL = std::isfinite(rawL) ? static_cast<double>(rawL) : 0.0;
+            const double xR = std::isfinite(rawR) ? static_cast<double>(rawR) : 0.0;
 
             const double yL = c.b0 * xL + s.z1L;
             s.z1L = c.b1 * xL - c.a1 * yL + s.z2L;
@@ -163,10 +171,13 @@ void BiquadEQ::process(float* interleaved, size_t frames) noexcept {
 
             interleaved[i * 2] = static_cast<float>(yL);
             interleaved[i * 2 + 1] = static_cast<float>(yR);
+
+            if ((i & 255u) == 255u) {
+                flush(s.z1L); flush(s.z2L); flush(s.z1R); flush(s.z2R);
+            }
         }
 
         // Avoid denormal state (very slow on many ARM cores) during silence/tails.
-        auto flush = [](double& v) { if (std::fabs(v) < 1e-25) v = 0.0; };
         flush(s.z1L); flush(s.z2L); flush(s.z1R); flush(s.z2R);
     }
 }

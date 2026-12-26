@@ -504,9 +504,13 @@ void OboeAudioEngine::decoderThreadMain() {
                         refreshOutputLatency();
                     }
                 } else {
-                    std::lock_guard<std::mutex> lock(cbMutex_);
-                    if (onError_) {
-                        onError_("AMediaCodec failed to open audio stream");
+                    ErrorCallback errCb;
+                    {
+                        std::lock_guard<std::mutex> lock(cbMutex_);
+                        errCb = onError_;
+                    }
+                    if (errCb) {
+                        errCb("AMediaCodec failed to open audio stream");
                     }
                 }
                 continue;
@@ -637,6 +641,7 @@ void OboeAudioEngine::refillRingBuffer(std::vector<float>& scratch, size_t targe
 
 bool OboeAudioEngine::loadFd(int fd, int64_t offset, int64_t length, bool autoPlay, double initialPositionSec) {
     if (fd < 0) return false;
+    audioReady_.store(false, std::memory_order_release);
     if (autoPlay) {
         isPlaying_.store(true, std::memory_order_release);
     } else {
@@ -810,7 +815,7 @@ void OboeAudioEngine::setAudioBackend(bool useOpenSLES) {
     if (prev == useOpenSLES) return;
 
     const double resumePos = currentPositionSeconds();
-    audioReady_.store(false, std::memory_order_release);
+    quiesceAudioCallback();
     reopenStream();
     refreshOutputLatency();
 

@@ -1592,54 +1592,17 @@ class LibraryManager(private val context: Context) {
      * never trigger a rebuild.
      */
     fun albumGroups(list: List<Track> = _tracks.value): List<AlbumGroup> {
-        val currentVersion = _albumsVersion.value
-        if (currentVersion == cachedAlbumsVersion) return cachedAlbumsResult
-        if (list.isEmpty()) {
+        val useCache = (list === _tracks.value)
+        if (useCache) {
+            val currentVersion = _albumsVersion.value
+            if (currentVersion == cachedAlbumsVersion) return cachedAlbumsResult
+            val result = buildAlbumGroups(list)
             cachedAlbumsVersion = currentVersion
-            cachedAlbumsResult = emptyList()
-            cachedAlbumsByKey = emptyMap()
-            return emptyList()
+            cachedAlbumsResult = result
+            cachedAlbumsByKey = result.associateBy { it.id }
+            return result
         }
-
-        val buckets = LinkedHashMap<String, Pair<String, MutableList<Track>>>()
-        for (track in list) {
-            val albumTitle = validAlbumName(track.album) ?: continue
-            val key = albumTitle.lowercase(Locale.ROOT)
-            val existing = buckets[key]
-            if (existing == null) {
-                buckets[key] = albumTitle to mutableListOf(track)
-            } else {
-                existing.second.add(track)
-            }
-        }
-
-        val result = buckets.entries
-            .mapNotNull { (key, pair) ->
-                if (pair.second.size < 2) return@mapNotNull null
-                val sortedTracks = sortedForAlbum(pair.second)
-                val artistCounts = sortedTracks
-                    .mapNotNull { validArtistName(it.artist) }
-                    .groupBy { it.lowercase(Locale.ROOT) }
-                val topArtists = artistCounts.values
-                    .sortedByDescending { it.size }
-                    .take(2)
-                    .mapNotNull { it.firstOrNull() }
-                val artistDisplay = topArtists.takeIf { it.isNotEmpty() }?.joinToString(", ")
-                val coverTrack = sortedTracks.firstOrNull { it.artworkFileName != null } ?: sortedTracks.firstOrNull()
-                AlbumGroup(
-                    id = key,
-                    title = pair.first,
-                    artistDisplay = artistDisplay,
-                    tracks = sortedTracks,
-                    coverTrack = coverTrack
-                )
-            }
-            .sortedWith { lhs, rhs -> NaturalStringComparator.compare(lhs.title, rhs.title) }
-
-        cachedAlbumsVersion = currentVersion
-        cachedAlbumsResult = result
-        cachedAlbumsByKey = result.associateBy { it.id }
-        return result
+        return buildAlbumGroups(list)
     }
 
     fun albumGroup(key: String, list: List<Track> = _tracks.value): AlbumGroup? {
@@ -1840,6 +1803,45 @@ class LibraryManager(private val context: Context) {
 
         fun normalizedArtistKey(raw: String): String? =
             validArtistName(raw)?.lowercase(Locale.ROOT)
+
+        fun buildAlbumGroups(list: List<Track>): List<AlbumGroup> {
+            if (list.isEmpty()) return emptyList()
+
+            val buckets = LinkedHashMap<String, Pair<String, MutableList<Track>>>()
+            for (track in list) {
+                val albumTitle = validAlbumName(track.album) ?: continue
+                val key = albumTitle.lowercase(Locale.ROOT)
+                val existing = buckets[key]
+                if (existing == null) {
+                    buckets[key] = albumTitle to mutableListOf(track)
+                } else {
+                    existing.second.add(track)
+                }
+            }
+
+            return buckets.entries
+                .mapNotNull { (key, pair) ->
+                    if (pair.second.size < 2) return@mapNotNull null
+                    val sortedTracks = sortedForAlbum(pair.second)
+                    val artistCounts = sortedTracks
+                        .mapNotNull { validArtistName(it.artist) }
+                        .groupBy { it.lowercase(Locale.ROOT) }
+                    val topArtists = artistCounts.values
+                        .sortedByDescending { it.size }
+                        .take(2)
+                        .mapNotNull { it.firstOrNull() }
+                    val artistDisplay = topArtists.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                    val coverTrack = sortedTracks.firstOrNull { it.artworkFileName != null } ?: sortedTracks.firstOrNull()
+                    AlbumGroup(
+                        id = key,
+                        title = pair.first,
+                        artistDisplay = artistDisplay,
+                        tracks = sortedTracks,
+                        coverTrack = coverTrack
+                    )
+                }
+                .sortedWith { lhs, rhs -> NaturalStringComparator.compare(lhs.title, rhs.title) }
+        }
 
         fun sortedForAlbum(list: List<Track>): List<Track> =
             list.sortedWith { lhs, rhs ->

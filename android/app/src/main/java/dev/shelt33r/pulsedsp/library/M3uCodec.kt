@@ -31,10 +31,14 @@ object M3uCodec {
                 val payload = line.substringAfter(':').trim()
                 val commaIdx = payload.indexOf(',')
                 if (commaIdx >= 0) {
-                    pendingDuration = payload.substring(0, commaIdx).trim().toIntOrNull() ?: -1
+                    pendingDuration = payload.substring(0, commaIdx).trim().let {
+                        it.toIntOrNull() ?: it.toDoubleOrNull()?.toInt()
+                    } ?: -1
                     pendingTitle = payload.substring(commaIdx + 1).trim().ifEmpty { null }
                 } else {
-                    pendingDuration = payload.toIntOrNull() ?: -1
+                    pendingDuration = payload.let {
+                        it.toIntOrNull() ?: it.toDoubleOrNull()?.toInt()
+                    } ?: -1
                     pendingTitle = null
                 }
                 continue
@@ -85,7 +89,7 @@ object M3uCodec {
             if (normRel.isNotEmpty()) {
                 byRelPath.putIfAbsent(normRel, item)
             }
-            val normName = fileNameOf(item).trim().lowercase()
+            val normName = fileNameOf(item).trim().lowercase(java.util.Locale.ROOT)
             if (normName.isNotEmpty()) {
                 byFileName.putIfAbsent(normName, item)
             }
@@ -95,7 +99,7 @@ object M3uCodec {
         val unmatched = mutableListOf<M3uEntry>()
         for (entry in entries) {
             val normEntry = normalizePath(entry.path)
-            val entryFileName = normEntry.substringAfterLast('/').lowercase()
+            val entryFileName = normEntry.substringAfterLast('/').lowercase(java.util.Locale.ROOT)
             val found = byRelPath[normEntry]
                 ?: byRelPath.entries.firstOrNull { normEntry.endsWith("/${it.key}") || it.key.endsWith("/$normEntry") }?.value
                 ?: byFileName[entryFileName]
@@ -109,5 +113,5 @@ object M3uCodec {
     }
 
     fun normalizePath(path: String): String =
-        path.replace('\\', '/').trim().trimStart('/').lowercase()
+        path.replace('\\', '/').trim().trimStart('/').lowercase(java.util.Locale.ROOT)
 }

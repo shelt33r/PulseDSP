@@ -27,19 +27,22 @@ public:
     /// Number of stereo frames currently available to read (consumer-safe).
     size_t availableRead() const noexcept {
         const uint64_t w = writePos_.load(std::memory_order_acquire);
-        const uint64_t r = readPos_.load(std::memory_order_relaxed);
+        const uint64_t r = readPos_.load(std::memory_order_acquire);
         return static_cast<size_t>(w - r);
     }
 
     /// Number of stereo frames currently available to write (producer-safe).
     size_t availableWrite() const noexcept {
-        const uint64_t w = writePos_.load(std::memory_order_relaxed);
+        const uint64_t w = writePos_.load(std::memory_order_acquire);
         const uint64_t r = readPos_.load(std::memory_order_acquire);
         return kCapacityFrames - static_cast<size_t>(w - r);
     }
 
     /// Producer: write up to `frames` interleaved stereo samples. Returns frames written.
     size_t write(const float* src, size_t frames) noexcept {
+        if (!src || frames == 0) {
+            return 0;
+        }
         const uint64_t w = writePos_.load(std::memory_order_relaxed);
         const uint64_t r = readPos_.load(std::memory_order_acquire);
         const size_t avail = kCapacityFrames - static_cast<size_t>(w - r);
@@ -63,6 +66,9 @@ public:
 
     /// Consumer: peek `frames` interleaved stereo samples without advancing readPos.
     size_t peek(float* dst, size_t frames) const noexcept {
+        if (!dst || frames == 0) {
+            return 0;
+        }
         const uint64_t w = writePos_.load(std::memory_order_acquire);
         const uint64_t r = readPos_.load(std::memory_order_relaxed);
         const size_t avail = static_cast<size_t>(w - r);

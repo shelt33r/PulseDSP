@@ -437,6 +437,26 @@ class PlaybackController(
         persistStateAsync()
     }
 
+    /**
+     * Pauses playback and releases active audio/focus resources when the task
+     * is swiped away from Recents, preserving the current playback position
+     * without re-posting a MediaSession notification update.
+     */
+    fun pauseForTaskRemoval() {
+        cancelSleepTimer()
+        engine.pause()
+        _isPlaying.value = false
+        stopPeriodicSaveJob()
+        if (engine.durationSeconds > 0.0) {
+            _currentTimeSec.value = engine.currentPositionSeconds.coerceAtLeast(0.0)
+        }
+        releaseWakeLock()
+        updateAnchor(playing = false)
+        focusAndNoisy.unregisterNoisyReceiver()
+        focusAndNoisy.unregisterAudioDeviceCallback()
+        focusAndNoisy.abandonFocus()
+    }
+
     fun startSleepTimer(minutes: Int) {
         cancelSleepTimer()
         val clampedMin = minutes.coerceIn(1, 720)
@@ -491,6 +511,7 @@ class PlaybackController(
         cancelSleepTimer()
         engine.stop()
         _isPlaying.value = false
+        stopPeriodicSaveJob()
         _currentTimeSec.value = 0.0
         releaseWakeLock()
         updateAnchor(positionMs = 0L, playing = false)

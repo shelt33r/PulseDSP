@@ -18,10 +18,22 @@ LoudnessMeter::LoudnessMeter(double sampleRate) noexcept {
     reset();
 }
 
+void LoudnessMeter::Biquad::flushDenormals() noexcept {
+    auto flush = [](double& v) noexcept {
+        if (!std::isfinite(v) || std::fabs(v) < 1e-25) v = 0.0;
+    };
+    flush(z1L); flush(z2L); flush(z1R); flush(z2R);
+}
+
 void LoudnessMeter::setSampleRate(double sampleRate) noexcept {
     sampleRate_ = (std::isfinite(sampleRate) && sampleRate >= 8000.0) ? sampleRate : 48000.0;
     // 100 ms sub-block hop -> 4 sub-blocks = 400 ms gating block (75% overlap).
-    hopSize_ = std::max<size_t>(1, static_cast<size_t>(std::llround(sampleRate_ * 0.1)));
+    const size_t newHop = std::max<size_t>(1, static_cast<size_t>(std::llround(sampleRate_ * 0.1)));
+    if (newHop != hopSize_ && framesInHop_ >= newHop) {
+        framesInHop_ = 0;
+        hopEnergyAccum_ = 0.0;
+    }
+    hopSize_ = newHop;
     blockSize_ = hopSize_ * 4;
     updateFilterCoeffs();
 }
@@ -77,8 +89,10 @@ void LoudnessMeter::process(const float* interleavedStereo, size_t frames) noexc
     if (!interleavedStereo || frames == 0) return;
 
     for (size_t i = 0; i < frames; ++i) {
-        const float fL = interleavedStereo[i * 2];
-        const float fR = interleavedStereo[i * 2 + 1];
+        const float rawL = interleavedStereo[i * 2];
+        const float rawR = interleavedStereo[i * 2 + 1];
+        const float fL = std::isfinite(rawL) ? rawL : 0.0f;
+        const float fR = std::isfinite(rawR) ? rawR : 0.0f;
 
         const float absL = std::fabs(fL);
         const float absR = std::fabs(fR);
@@ -114,6 +128,8 @@ void LoudnessMeter::process(const float* interleavedStereo, size_t frames) noexc
             hopEnergyAccum_ = 0.0;
         }
     }
+    shelf_.flushDenormals();
+    highpass_.flushDenormals();
 }
 
 float LoudnessMeter::integratedLufs() const noexcept {

@@ -29,11 +29,12 @@ size_t VarispeedResampler::process(RingBuffer& ring,
                                    float rate,
                                    double& outSourceFramesConsumed) noexcept {
     outSourceFramesConsumed = 0.0;
-    if (outFrames == 0) {
+    if (!interleavedOut || outFrames == 0) {
         return 0;
     }
 
-    const float clampedRate = std::clamp(rate, kMinRate, kMaxRate);
+    const float safeRate = std::isfinite(rate) ? rate : 1.0f;
+    const float clampedRate = std::clamp(safeRate, kMinRate, kMaxRate);
 
     // Zero-CPU Bypass at 1.00x: direct copy without interpolation math.
     if (std::fabs(clampedRate - 1.0f) < 1e-5f) {
@@ -53,8 +54,9 @@ size_t VarispeedResampler::process(RingBuffer& ring,
             hasHistory_ = true;
         }
 
+        const double prevFrac = fracPos_;
         fracPos_ = 0.0;
-        outSourceFramesConsumed = static_cast<double>(readFrames);
+        outSourceFramesConsumed = std::max(0.0, static_cast<double>(readFrames) - prevFrac);
         return readFrames;
     }
 

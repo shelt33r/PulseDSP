@@ -2,6 +2,7 @@ package dev.shelt33r.pulsedsp.audio
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -15,6 +16,7 @@ import dev.shelt33r.pulsedsp.R
 class PulsePlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private var isTaskRemovedKillPending = false
 
     override fun onCreate() {
         super.onCreate()
@@ -53,14 +55,24 @@ class PulsePlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val app = application as PulseDSPApplication
-        app.playbackController.persistStateSync()
-        if (!app.playbackController.isPlaying.value) {
+        if (app.uiPreferences.stopOnTaskRemoved.value) {
+            app.playbackController.pauseForTaskRemoval()
+            app.playbackController.persistStateSync()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            isTaskRemovedKillPending = true
             stopSelf()
+        } else {
+            app.playbackController.persistStateSync()
+            if (!app.playbackController.isPlaying.value) {
+                stopSelf()
+            }
         }
     }
 
     override fun onDestroy() {
         val app = application as PulseDSPApplication
+        val shouldKillProcess = isTaskRemovedKillPending
+        isTaskRemovedKillPending = false
         app.playbackController.onMediaSessionStateChanged = null
         app.playbackController.closeAudioEffectSession()
         mediaSession?.run {
@@ -69,5 +81,9 @@ class PulsePlaybackService : MediaSessionService() {
         }
         mediaSession = null
         super.onDestroy()
+        if (shouldKillProcess) {
+            app.playbackController.release()
+            Process.killProcess(Process.myPid())
+        }
     }
 }

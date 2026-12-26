@@ -139,6 +139,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.audio.RepeatMode
 import dev.shelt33r.pulsedsp.library.LibraryManager
@@ -202,11 +203,14 @@ fun FullPlayerScreen(
     val sleepEndMs by playback.sleepTimerEndEpochMs.collectAsState()
     val sleepEndOfTrack by playback.sleepTimerEndOfTrack.collectAsState()
     var sleepTick by remember { mutableStateOf(0) }
-    LaunchedEffect(sleepEndMs) {
+    val playerLifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(sleepEndMs, playerLifecycleOwner) {
         if (sleepEndMs != null) {
-            while (true) {
-                delay(60_000L)
-                sleepTick++
+            playerLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    sleepTick++
+                    delay(60_000L)
+                }
             }
         }
     }

@@ -139,6 +139,7 @@ fun SettingsSheet(
     val language by uiPreferences.language.collectAsState()
     val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
     val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
+    val stopOnTaskRemoved by uiPreferences.stopOnTaskRemoved.collectAsState()
     val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
     val deepBufferBackground by uiPreferences.deepBufferBackground.collectAsState()
     val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
@@ -204,6 +205,7 @@ fun SettingsSheet(
                     put("language", language.code)
                     put("keepScreenOnPlayer", keepScreenOnPlayer)
                     put("keepScreenOnLyrics", keepScreenOnLyrics)
+                    put("stopOnTaskRemovedEnabled", stopOnTaskRemoved)
                     put("lyricsOnlineLrclibEnabled", lyricsOnlineLrclib)
                     put("lyricsOnlineNeteaseEnabled", lyricsOnlineNetease)
                 })
@@ -270,6 +272,7 @@ fun SettingsSheet(
                 if (a.has("language")) uiPreferences.setLanguage(dev.shelt33r.pulsedsp.ui.theme.AppLanguage.fromCode(a.optString("language")))
                 if (a.has("keepScreenOnPlayer")) uiPreferences.setKeepScreenOnPlayer(a.optBoolean("keepScreenOnPlayer"))
                 if (a.has("keepScreenOnLyrics")) uiPreferences.setKeepScreenOnLyrics(a.optBoolean("keepScreenOnLyrics"))
+                if (a.has("stopOnTaskRemovedEnabled")) uiPreferences.setStopOnTaskRemoved(a.optBoolean("stopOnTaskRemovedEnabled"))
                 if (a.has("lyricsOnlineLrclibEnabled")) uiPreferences.setLyricsOnlineLrclib(a.optBoolean("lyricsOnlineLrclibEnabled"))
                 if (a.has("lyricsOnlineNeteaseEnabled")) uiPreferences.setLyricsOnlineNetease(a.optBoolean("lyricsOnlineNeteaseEnabled"))
             }
@@ -847,6 +850,13 @@ fun SettingsSheet(
                     subtitle = s.keepScreenOnLyricsSub,
                     checked = keepScreenOnLyrics,
                     onCheckedChange = { uiPreferences.setKeepScreenOnLyrics(it) }
+                )
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+                KeepScreenOnRow(
+                    title = s.stopOnTaskRemoved,
+                    subtitle = s.stopOnTaskRemovedSub,
+                    checked = stopOnTaskRemoved,
+                    onCheckedChange = { uiPreferences.setStopOnTaskRemoved(it) }
                 )
             }
 

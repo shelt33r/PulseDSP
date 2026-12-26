@@ -47,6 +47,8 @@ private:
             z1L = z2L = z1R = z2R = 0.0;
         }
 
+        void flushDenormals() noexcept;
+
         void processSample(double inL, double inR, double& outL, double& outR) noexcept {
             outL = b0 * inL + z1L;
             z1L = b1 * inL - a1 * outL + z2L;

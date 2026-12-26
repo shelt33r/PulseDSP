@@ -431,9 +431,13 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessProcess(
     JNIEnv* env, jobject /*thiz*/, jlong handle, jfloatArray pcmInterleaved, jint frames) {
     auto* meter = reinterpret_cast<pulsedsp::LoudnessMeter*>(handle);
     if (!meter || !pcmInterleaved || frames <= 0) return;
+    const jsize arrLen = env->GetArrayLength(pcmInterleaved);
+    const size_t maxFrames = arrLen > 0 ? static_cast<size_t>(arrLen / 2) : 0;
+    const size_t safeFrames = std::min(static_cast<size_t>(frames), maxFrames);
+    if (safeFrames == 0) return;
     jfloat* ptr = env->GetFloatArrayElements(pcmInterleaved, nullptr);
     if (ptr) {
-        meter->process(ptr, static_cast<size_t>(frames));
+        meter->process(ptr, safeFrames);
         env->ReleaseFloatArrayElements(pcmInterleaved, ptr, JNI_ABORT);
     }
 }
@@ -465,7 +469,9 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeParseLrc(
     if (!lineClass) return nullptr;
 
     if (!content) {
-        return env->NewObjectArray(0, lineClass, nullptr);
+        jobjectArray empty = env->NewObjectArray(0, lineClass, nullptr);
+        env->DeleteLocalRef(lineClass);
+        return empty;
     }
 
     const char* utfChars = env->GetStringUTFChars(content, nullptr);
@@ -476,11 +482,28 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeParseLrc(
 
     const pulsedsp::LrcDocument doc = pulsedsp::LrcParser::parse(str);
     jmethodID ctor = env->GetMethodID(lineClass, "<init>", "(JLjava/lang/String;)V");
+    if (!ctor) {
+        env->DeleteLocalRef(lineClass);
+        return nullptr;
+    }
     jobjectArray result = env->NewObjectArray(static_cast<jsize>(doc.lines.size()), lineClass, nullptr);
+    if (!result) {
+        env->DeleteLocalRef(lineClass);
+        return nullptr;
+    }
 
     for (size_t i = 0; i < doc.lines.size(); ++i) {
         jstring jText = env->NewStringUTF(doc.lines[i].text.c_str());
+        if (!jText || env->ExceptionCheck()) {
+            if (jText) env->DeleteLocalRef(jText);
+            break;
+        }
         jobject item = env->NewObject(lineClass, ctor, static_cast<jlong>(doc.lines[i].timeMs), jText);
+        if (!item || env->ExceptionCheck()) {
+            if (item) env->DeleteLocalRef(item);
+            env->DeleteLocalRef(jText);
+            break;
+        }
         env->SetObjectArrayElement(result, static_cast<jsize>(i), item);
         env->DeleteLocalRef(jText);
         env->DeleteLocalRef(item);

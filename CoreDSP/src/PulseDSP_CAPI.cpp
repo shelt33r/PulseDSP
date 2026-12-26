@@ -142,7 +142,7 @@ size_t pulse_dsp_process_full(PulseDSPHandle handle,
                               float* interleaved_out,
                               size_t frames,
                               double* out_source_frames_consumed) {
-    if (!handle) {
+    if (!handle || !interleaved_out || frames == 0) {
         if (out_source_frames_consumed) *out_source_frames_consumed = 0.0;
         return 0;
     }
@@ -165,10 +165,17 @@ PulseLrcDocumentC pulse_lrc_parse(const char* utf8_content) {
     out.line_count = doc.lines.size();
     if (out.line_count > 0) {
         out.lines = static_cast<PulseLrcLineC*>(std::calloc(out.line_count, sizeof(PulseLrcLineC)));
+        if (!out.lines) {
+            return PulseLrcDocumentC{};
+        }
         for (size_t i = 0; i < out.line_count; ++i) {
             out.lines[i].time_ms = doc.lines[i].timeMs;
             const size_t len = doc.lines[i].text.size();
             out.lines[i].text = static_cast<char*>(std::malloc(len + 1));
+            if (!out.lines[i].text) {
+                pulse_lrc_free(out);
+                return PulseLrcDocumentC{};
+            }
             std::memcpy(out.lines[i].text, doc.lines[i].text.c_str(), len + 1);
         }
     }

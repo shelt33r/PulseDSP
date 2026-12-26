@@ -18,9 +18,9 @@ inline float dbToLin(float db) noexcept {
     return std::exp(db * 0.115129255f);
 }
 
-// Flush values that would decay into the denormal range (slow on many ARM cores).
+// Flush values that would decay into the denormal range (slow on many ARM cores) or are non-finite.
 inline void flushDenormal(float& v) noexcept {
-    if (std::fabs(v) < 1e-20f) {
+    if (!std::isfinite(v) || std::fabs(v) < 1e-20f) {
         v = 0.0f;
     }
 }
@@ -59,29 +59,35 @@ void Compressor::setPreset(CompressorPreset preset) noexcept {
 }
 
 void Compressor::setThresholdDb(float thresholdDb) noexcept {
-    params_.thresholdDb = std::clamp(thresholdDb, -40.0f, 0.0f);
+    const float safe = std::isfinite(thresholdDb) ? thresholdDb : -16.0f;
+    params_.thresholdDb = std::clamp(safe, -40.0f, 0.0f);
 }
 
 void Compressor::setRatio(float ratio) noexcept {
-    params_.ratio = std::clamp(ratio, 1.0f, 20.0f);
+    const float safe = std::isfinite(ratio) ? ratio : 1.0f;
+    params_.ratio = std::clamp(safe, 1.0f, 20.0f);
 }
 
 void Compressor::setAttackMs(float attackMs) noexcept {
-    params_.attackMs = std::clamp(attackMs, 1.0f, 100.0f);
+    const float safe = std::isfinite(attackMs) ? attackMs : 50.0f;
+    params_.attackMs = std::clamp(safe, 1.0f, 100.0f);
     updateCoefficients();
 }
 
 void Compressor::setReleaseMs(float releaseMs) noexcept {
-    params_.releaseMs = std::clamp(releaseMs, 10.0f, 500.0f);
+    const float safe = std::isfinite(releaseMs) ? releaseMs : 80.0f;
+    params_.releaseMs = std::clamp(safe, 10.0f, 500.0f);
     updateCoefficients();
 }
 
 void Compressor::setMakeupDb(float makeupDb) noexcept {
-    params_.makeupDb = std::clamp(makeupDb, -12.0f, 24.0f);
+    const float safe = std::isfinite(makeupDb) ? makeupDb : 0.0f;
+    params_.makeupDb = std::clamp(safe, -12.0f, 24.0f);
 }
 
 void Compressor::setSidechainHpfHz(float hz) noexcept {
-    const float clamped = std::clamp(hz, 20.0f, 500.0f);
+    const float safe = std::isfinite(hz) ? hz : 160.0f;
+    const float clamped = std::clamp(safe, 20.0f, 500.0f);
     if (std::fabs(clamped - sidechainHpfHz_) > 0.1f) {
         sidechainHpfHz_ = clamped;
         updateCoefficients();
@@ -89,7 +95,8 @@ void Compressor::setSidechainHpfHz(float hz) noexcept {
 }
 
 void Compressor::setMix(float mix) noexcept {
-    params_.mix = std::clamp(mix, 0.0f, 1.0f);
+    const float safe = std::isfinite(mix) ? mix : 0.0f;
+    params_.mix = std::clamp(safe, 0.0f, 1.0f);
 }
 
 void Compressor::updateAutoMakeup() noexcept {
@@ -125,7 +132,7 @@ void Compressor::updateCoefficients() noexcept {
 }
 
 void Compressor::process(float* interleaved, size_t frames) noexcept {
-    if (frames == 0) {
+    if (!interleaved || frames == 0) {
         return;
     }
 
@@ -152,8 +159,12 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
     float minGrDb = 0.0f;
 
     for (size_t i = 0; i < frames; ++i) {
-        const float l = interleaved[i * 2];
-        const float r = interleaved[i * 2 + 1];
+        const float rawL = interleaved[i * 2];
+        const float rawR = interleaved[i * 2 + 1];
+        const bool lFinite = std::isfinite(rawL);
+        const bool rFinite = std::isfinite(rawR);
+        const float l = lFinite ? std::clamp(rawL, -1e6f, 1e6f) : 0.0f;
+        const float r = rFinite ? std::clamp(rawR, -1e6f, 1e6f) : 0.0f;
 
         // Sidechain HPF (~110 Hz) so sub-bass does not pump the full mix.
         const float scL = scB0_ * l + scZ1L_;
@@ -168,8 +179,11 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
         const float peak = std::max(std::fabs(scL), std::fabs(scR));
         const float rms = std::sqrt(0.5f * (scL * scL + scR * scR) + kEpsilon);
         const float detectorLin = 0.65f * peak + 0.35f * rms;
-        const float detectorDb = std::max(-96.0f, linToDb(detectorLin));
+        const float detectorDb = std::clamp(linToDb(detectorLin), -96.0f, 120.0f);
 
+        if (!std::isfinite(envDb_)) {
+            envDb_ = -96.0f;
+        }
         // Smooth attack / release in dB domain.
         if (detectorDb > envDb_) {
             envDb_ = attackCoeff_ * envDb_ + (1.0f - attackCoeff_) * detectorDb;
@@ -177,7 +191,14 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
             envDb_ = releaseCoeff_ * envDb_ + (1.0f - releaseCoeff_) * detectorDb;
         }
 
+        if ((i & 255u) == 255u) {
+            flushDenormal(scZ1L_); flushDenormal(scZ2L_);
+            flushDenormal(scZ1R_); flushDenormal(scZ2R_);
+        }
+
         if (!wetActive) {
+            if (!lFinite) interleaved[i * 2] = 0.0f;
+            if (!rFinite) interleaved[i * 2 + 1] = 0.0f;
             continue;
         }
 

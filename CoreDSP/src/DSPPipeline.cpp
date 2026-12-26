@@ -14,7 +14,7 @@ DSPPipeline::DSPPipeline() noexcept {
 }
 
 void DSPPipeline::setSampleRate(double sampleRate) noexcept {
-    if (sampleRate > 8000.0) {
+    if (std::isfinite(sampleRate) && sampleRate > 8000.0) {
         sampleRate_.store(sampleRate, std::memory_order_relaxed);
         compressor_.setSampleRate(sampleRate);
         eq_.setSampleRate(sampleRate);
@@ -67,34 +67,43 @@ void DSPPipeline::setCompressorPreset(CompressorPreset preset) noexcept {
 }
 
 void DSPPipeline::setCompressorParams(float thresholdDb, float ratio, float attackMs, float releaseMs, float mix) noexcept {
-    compThresholdDb_.store(std::clamp(thresholdDb, -40.0f, 0.0f), std::memory_order_relaxed);
-    compRatio_.store(std::clamp(ratio, 1.0f, 20.0f), std::memory_order_relaxed);
-    compAttackMs_.store(std::clamp(attackMs, 1.0f, 100.0f), std::memory_order_relaxed);
-    compReleaseMs_.store(std::clamp(releaseMs, 10.0f, 500.0f), std::memory_order_relaxed);
-    compMix_.store(std::clamp(mix, 0.0f, 1.0f), std::memory_order_relaxed);
+    const float safeThresh = std::isfinite(thresholdDb) ? thresholdDb : -16.0f;
+    const float safeRatio = std::isfinite(ratio) ? ratio : 2.0f;
+    const float safeAttack = std::isfinite(attackMs) ? attackMs : 50.0f;
+    const float safeRelease = std::isfinite(releaseMs) ? releaseMs : 80.0f;
+    const float safeMix = std::isfinite(mix) ? mix : 0.0f;
+    compThresholdDb_.store(std::clamp(safeThresh, -40.0f, 0.0f), std::memory_order_relaxed);
+    compRatio_.store(std::clamp(safeRatio, 1.0f, 20.0f), std::memory_order_relaxed);
+    compAttackMs_.store(std::clamp(safeAttack, 1.0f, 100.0f), std::memory_order_relaxed);
+    compReleaseMs_.store(std::clamp(safeRelease, 10.0f, 500.0f), std::memory_order_relaxed);
+    compMix_.store(std::clamp(safeMix, 0.0f, 1.0f), std::memory_order_relaxed);
     compUseCustom_.store(true, std::memory_order_relaxed);
     compParamsDirty_.store(true, std::memory_order_release);
 }
 
 void DSPPipeline::setCompressorMakeupDb(float makeupDb) noexcept {
-    compMakeupDb_.store(std::clamp(makeupDb, -12.0f, 24.0f), std::memory_order_relaxed);
+    const float safe = std::isfinite(makeupDb) ? makeupDb : 0.0f;
+    compMakeupDb_.store(std::clamp(safe, -12.0f, 24.0f), std::memory_order_relaxed);
     compCustomMakeup_.store(true, std::memory_order_relaxed);
     compParamsDirty_.store(true, std::memory_order_release);
 }
 
 void DSPPipeline::setCompressorSidechainHpfHz(float hz) noexcept {
-    compSidechainHpfHz_.store(std::clamp(hz, 20.0f, 500.0f), std::memory_order_relaxed);
+    const float safe = std::isfinite(hz) ? hz : 160.0f;
+    compSidechainHpfHz_.store(std::clamp(safe, 20.0f, 500.0f), std::memory_order_relaxed);
     compParamsDirty_.store(true, std::memory_order_release);
 }
 
 void DSPPipeline::setCompressorOutputGainDb(float gainDb) noexcept {
-    const float clamped = std::clamp(gainDb, -18.0f, 12.0f);
+    const float safe = std::isfinite(gainDb) ? gainDb : 0.0f;
+    const float clamped = std::clamp(safe, -18.0f, 12.0f);
     compressorOutputGainDb_.store(clamped, std::memory_order_relaxed);
     compressorOutputGainLin_.store(std::pow(10.0f, clamped * 0.05f), std::memory_order_relaxed);
 }
 
 void DSPPipeline::setPostEqOutputGainDb(float gainDb) noexcept {
-    const float clamped = std::clamp(gainDb, -18.0f, 12.0f);
+    const float safe = std::isfinite(gainDb) ? gainDb : 0.0f;
+    const float clamped = std::clamp(safe, -18.0f, 12.0f);
     postEqOutputGainDb_.store(clamped, std::memory_order_relaxed);
     postEqOutputGainLin_.store(std::pow(10.0f, clamped * 0.05f), std::memory_order_relaxed);
 }
@@ -106,7 +115,8 @@ void DSPPipeline::setEQBypass(bool bypass) noexcept {
 
 void DSPPipeline::setEQBandGain(size_t bandIndex, float gainDb) noexcept {
     if (bandIndex < BiquadEQ::kNumBands) {
-        eqBandGains_[bandIndex].store(std::clamp(gainDb, -12.0f, 12.0f), std::memory_order_relaxed);
+        const float safe = std::isfinite(gainDb) ? gainDb : 0.0f;
+        eqBandGains_[bandIndex].store(std::clamp(safe, -12.0f, 12.0f), std::memory_order_relaxed);
         eqDirty_.store(true, std::memory_order_release);
     }
 }
@@ -145,6 +155,10 @@ void DSPPipeline::syncEQParamsRT() noexcept {
 size_t DSPPipeline::renderPreCompressor(float* interleavedOut,
                                         size_t frames,
                                         double& outSourceFramesConsumed) noexcept {
+    if (!interleavedOut || frames == 0) {
+        outSourceFramesConsumed = 0.0;
+        return 0;
+    }
     const float currentSpeed = speed_.load(std::memory_order_relaxed);
     const size_t produced = resampler_.process(ring_, interleavedOut, frames, currentSpeed, outSourceFramesConsumed);
 
@@ -160,12 +174,16 @@ size_t DSPPipeline::renderPreCompressor(float* interleavedOut,
 
     // Apply ReplayGain BEFORE the compressor so every track hits the threshold at a consistent level.
     const float targetRgLin = replayGainLin_.load(std::memory_order_relaxed);
-    if (produced > 0 && (std::fabs(targetRgLin - smoothedReplayGainLin_) > 1e-4f || std::fabs(targetRgLin - 1.0f) > 1e-4f)) {
-        constexpr float kSmooth = 0.005f;
-        for (size_t i = 0; i < produced; ++i) {
-            smoothedReplayGainLin_ += (targetRgLin - smoothedReplayGainLin_) * kSmooth;
-            interleavedOut[i * 2] *= smoothedReplayGainLin_;
-            interleavedOut[i * 2 + 1] *= smoothedReplayGainLin_;
+    if (produced > 0) {
+        if (std::fabs(targetRgLin - smoothedReplayGainLin_) > 1e-4f || std::fabs(targetRgLin - 1.0f) > 1e-4f) {
+            constexpr float kSmooth = 0.005f;
+            for (size_t i = 0; i < produced; ++i) {
+                smoothedReplayGainLin_ += (targetRgLin - smoothedReplayGainLin_) * kSmooth;
+                interleavedOut[i * 2] *= smoothedReplayGainLin_;
+                interleavedOut[i * 2 + 1] *= smoothedReplayGainLin_;
+            }
+        } else {
+            smoothedReplayGainLin_ = targetRgLin;
         }
     }
 
@@ -173,7 +191,7 @@ size_t DSPPipeline::renderPreCompressor(float* interleavedOut,
 }
 
 void DSPPipeline::processBuiltInCompressor(float* interleaved, size_t frames) noexcept {
-    if (compressorBypass_.load(std::memory_order_relaxed) || frames == 0) {
+    if (!interleaved || compressorBypass_.load(std::memory_order_relaxed) || frames == 0) {
         return;
     }
     if (compParamsDirty_.exchange(false, std::memory_order_acquire)) {
@@ -195,7 +213,7 @@ void DSPPipeline::processBuiltInCompressor(float* interleaved, size_t frames) no
 }
 
 void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexcept {
-    if (frames == 0) {
+    if (!interleaved || frames == 0) {
         return;
     }
 
@@ -209,6 +227,8 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
                 interleaved[i * 2] *= smoothedOutputGainLin_;
                 interleaved[i * 2 + 1] *= smoothedOutputGainLin_;
             }
+        } else {
+            smoothedOutputGainLin_ = targetLin;
         }
     }
 
@@ -223,6 +243,8 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
             interleaved[i * 2] *= smoothedPostEqGainLin_;
             interleaved[i * 2 + 1] *= smoothedPostEqGainLin_;
         }
+    } else {
+        smoothedPostEqGainLin_ = targetPostEqLin;
     }
 
     const float targetWidth = stereoWidth_.load(std::memory_order_relaxed);
@@ -237,6 +259,8 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
             interleaved[i * 2] = mid + side;
             interleaved[i * 2 + 1] = mid - side;
         }
+    } else {
+        smoothedStereoWidth_ = targetWidth;
     }
 
     limiter_.setEnabled(limiterEnabled_.load(std::memory_order_relaxed));
@@ -246,6 +270,10 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
 size_t DSPPipeline::processFull(float* interleavedOut,
                                 size_t frames,
                                 double& outSourceFramesConsumed) noexcept {
+    if (!interleavedOut || frames == 0) {
+        outSourceFramesConsumed = 0.0;
+        return 0;
+    }
     const size_t produced = renderPreCompressor(interleavedOut, frames, outSourceFramesConsumed);
     if (produced == 0) {
         // Underrun/EOF/idle: the resampler already zero-filled the buffer; skip compressor/EQ/limiter.

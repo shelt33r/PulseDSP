@@ -198,24 +198,33 @@ struct FullPlayerView: View {
         return "\(m)\(strings.isEnglish ? "m" : "м")"
     }
 
+    @ViewBuilder
     private var sleepTimerBadgeButton: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { _ in
-            Button {
-                isSleepTimerDialogPresented = true
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "moon.zzz.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text(sleepTimerBadgeText)
-                        .font(.system(size: 12, weight: .bold).monospacedDigit())
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(Color.white.opacity(0.14))
-                .clipShape(Capsule())
+        let badgeContent = Button {
+            isSleepTimerDialogPresented = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "moon.zzz.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(sleepTimerBadgeText)
+                    .font(.system(size: 12, weight: .bold).monospacedDigit())
             }
-            .buttonStyle(.plain)
+            .foregroundColor(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color.white.opacity(0.14))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+
+        Group {
+            if scenePhase == .active {
+                TimelineView(.periodic(from: .now, by: 60)) { _ in
+                    badgeContent
+                }
+            } else {
+                badgeContent
+            }
         }
         .frame(minWidth: 48, minHeight: 36, maxHeight: 36, alignment: .trailing)
     }

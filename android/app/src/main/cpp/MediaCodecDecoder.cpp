@@ -209,7 +209,7 @@ void MediaCodecDecoder::convertPcmToStereoFloat(const uint8_t* data, size_t byte
             case kPcmEncodingFloat: {
                 float v = 0.0f;
                 std::memcpy(&v, ptr, sizeof(float));
-                return std::clamp(v, -1.0f, 1.0f);
+                return std::isfinite(v) ? std::clamp(v, -1.0f, 1.0f) : 0.0f;
             }
             case kPcmEncoding32Bit: {
                 int32_t v = 0;

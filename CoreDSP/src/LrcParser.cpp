@@ -39,6 +39,10 @@ bool parseTimestampTag(const std::string& tag, int64_t& outMs) {
         return false;
     }
 
+    if (minutes < 0 || minutes > 1000000) {
+        return false;
+    }
+
     const std::string rest = tag.substr(colonPos + 1);
     if (rest.empty()) {
         return false;
@@ -65,10 +69,16 @@ bool parseTimestampTag(const std::string& tag, int64_t& outMs) {
     } catch (...) {
         return false;
     }
+    if (seconds < 0 || seconds > 1000000) {
+        return false;
+    }
 
     int64_t millis = 0;
     if (sepPos != std::string::npos) {
         const std::string fracStr = rest.substr(sepPos + 1);
+        if (fracStr.empty()) {
+            return false;
+        }
         for (char c : fracStr) {
             if (!std::isdigit(static_cast<unsigned char>(c))) {
                 return false;
@@ -90,13 +100,74 @@ bool parseTimestampTag(const std::string& tag, int64_t& outMs) {
 bool parseOffsetTag(const std::string& tag, int64_t& outOffsetMs) {
     if (tag.size() > 7 && tag.compare(0, 7, "offset:") == 0) {
         try {
-            outOffsetMs = std::stoll(trim(tag.substr(7)));
+            const int64_t parsed = std::stoll(trim(tag.substr(7)));
+            outOffsetMs = std::clamp<int64_t>(parsed, -3600000, 3600000);
             return true;
         } catch (...) {
             return false;
         }
     }
     return false;
+}
+
+void parseEnhancedWords(const std::string& rawText,
+                        int64_t offsetMs,
+                        std::string& outPlainText,
+                        std::vector<LrcWord>& outWords) {
+    outPlainText.clear();
+    outWords.clear();
+
+    if (rawText.find('<') == std::string::npos) {
+        outPlainText = rawText;
+        return;
+    }
+
+    size_t pos = 0;
+    bool foundAnyWordTag = false;
+    int64_t currentWordTime = 0;
+    std::string pendingSegment;
+
+    auto flushPending = [&]() {
+        if (foundAnyWordTag && !pendingSegment.empty()) {
+            outWords.push_back(LrcWord{currentWordTime, pendingSegment});
+            outPlainText += pendingSegment;
+        } else if (!foundAnyWordTag && !pendingSegment.empty()) {
+            outPlainText += pendingSegment;
+        }
+        pendingSegment.clear();
+    };
+
+    while (pos < rawText.size()) {
+        const size_t openPos = rawText.find('<', pos);
+        if (openPos == std::string::npos) {
+            pendingSegment.append(rawText, pos, rawText.size() - pos);
+            break;
+        }
+        pendingSegment.append(rawText, pos, openPos - pos);
+        const size_t closePos = rawText.find('>', openPos + 1);
+        if (closePos == std::string::npos) {
+            pendingSegment.append(rawText, openPos, rawText.size() - openPos);
+            break;
+        }
+        const std::string tag = rawText.substr(openPos + 1, closePos - openPos - 1);
+        int64_t wordTs = 0;
+        if (parseTimestampTag(tag, wordTs)) {
+            flushPending();
+            foundAnyWordTag = true;
+            currentWordTime = std::max<int64_t>(0, wordTs - offsetMs);
+        } else {
+            pendingSegment.append(rawText, openPos, closePos - openPos + 1);
+        }
+        pos = closePos + 1;
+    }
+    flushPending();
+
+    if (!foundAnyWordTag || outWords.empty()) {
+        outPlainText = rawText;
+        outWords.clear();
+    } else {
+        outPlainText = trim(outPlainText);
+    }
 }
 
 bool isMetadataTag(const std::string& tag) {
@@ -162,12 +233,15 @@ LrcDocument LrcParser::parse(const std::string& content) {
 
         if (!lineTimestamps.empty()) {
             doc.hasSyncedTimestamps = true;
+            std::string plainText;
+            std::vector<LrcWord> words;
+            parseEnhancedWords(text, doc.offsetMs, plainText, words);
             for (int64_t ts : lineTimestamps) {
                 const int64_t adjusted = std::max<int64_t>(0, ts - doc.offsetMs);
-                doc.lines.push_back(LrcLine{adjusted, text});
+                doc.lines.push_back(LrcLine{adjusted, text, plainText, words});
             }
         } else if (!hadMetadataTagOnly && !text.empty()) {
-            doc.lines.push_back(LrcLine{-1, text});
+            doc.lines.push_back(LrcLine{-1, text, text, {}});
         }
     }
 
@@ -203,7 +277,23 @@ std::string LrcParser::serialize(const std::vector<LrcLine>& lines) {
         if (lines[i].timeMs >= 0) {
             out << formatTimestampMs(lines[i].timeMs);
         }
-        out << lines[i].text;
+        if (!lines[i].text.empty()) {
+            out << lines[i].text;
+        } else if (!lines[i].words.empty()) {
+            for (const auto& w : lines[i].words) {
+                const int64_t clamped = std::max<int64_t>(0, w.timeMs);
+                const int64_t totalSeconds = clamped / 1000;
+                const int64_t minutes = totalSeconds / 60;
+                const int64_t seconds = totalSeconds % 60;
+                const int64_t centis = (clamped % 1000) / 10;
+                char buf[32];
+                std::snprintf(buf, sizeof(buf), "<%02lld:%02lld.%02lld>",
+                              static_cast<long long>(minutes),
+                              static_cast<long long>(seconds),
+                              static_cast<long long>(centis));
+                out << buf << w.text;
+            }
+        }
         if (i + 1 < lines.size()) {
             out << '\n';
         }

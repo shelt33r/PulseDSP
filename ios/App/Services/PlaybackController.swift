@@ -239,14 +239,10 @@ final class PlaybackController: ObservableObject {
             return
         }
         if isPlaying {
-            engine.pause()
-            isPlaying = false
+            pause()
         } else {
-            engine.play()
-            isPlaying = true
+            play()
         }
-        updateTimerState()
-        publishNowPlayingInfo()
     }
 
     func play() {

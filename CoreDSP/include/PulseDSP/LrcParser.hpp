@@ -6,9 +6,16 @@
 
 namespace pulsedsp {
 
+struct LrcWord {
+    int64_t timeMs{0};
+    std::string text;
+};
+
 struct LrcLine {
     int64_t timeMs{-1}; // -1 indicates unsynced/plain line
-    std::string text;
+    std::string text;   // Raw trimmed text (preserves <mm:ss.xx> for C API/legacy callers)
+    std::string plainText; // Text with <mm:ss.xx> stripped (equals text for standard LRC)
+    std::vector<LrcWord> words; // Populated for Enhanced LRC (<mm:ss.xx> word sync)
 };
 
 struct LrcDocument {

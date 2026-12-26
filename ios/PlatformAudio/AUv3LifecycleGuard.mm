@@ -5,6 +5,7 @@
 #import <algorithm>
 #import <cmath>
 #import <cstring>
+#import <unistd.h>
 #import <vector>
 
 namespace {
@@ -484,6 +485,8 @@ constexpr int kProbeRenderBlockCount = 3;
     // Pause AUv3 usage briefly during deallocate -> format -> allocate so RT thread stays on CoreDSP C++
     _rtState.auReady.store(false, std::memory_order_release);
     _rtState.activeRenderBlockPtr.store(nullptr, std::memory_order_release);
+    // Allow any in-flight AURenderCallback invocation to finish before deallocating render resources.
+    usleep(20000);
     [self captureFullStateLocked];
 
     AUAudioUnit *unit = _activeUnit;

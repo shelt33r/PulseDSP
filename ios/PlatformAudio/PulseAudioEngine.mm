@@ -77,6 +77,7 @@ struct DecoderCommand {
     // Atomic playback & DSP state read by AURenderCallback
     std::atomic<bool> _isPlaying;
     std::atomic<bool> _audioReady;
+    std::atomic<bool> _inRenderCallback;
     std::atomic<double> _sourceSampleRate;
     std::atomic<double> _hardwareSampleRate;
     std::atomic<int64_t> _totalSourceFrames;
@@ -137,6 +138,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
         _isPlaying.store(false);
         _audioReady.store(false);
+        _inRenderCallback.store(false);
         _sourceSampleRate.store(44100.0);
         _hardwareSampleRate.store(48000.0);
         _totalSourceFrames.store(0);
@@ -464,6 +466,13 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
 #pragma mark - Real-Time Render Callback (NO locks, NO malloc, NO ObjC, NO I/O)
 
+- (void)quiesceRenderCallback {
+    _audioReady.store(false, std::memory_order_seq_cst);
+    while (_inRenderCallback.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+}
+
 - (OSStatus)renderFrames:(UInt32)inNumberFrames
               timeStamp:(const AudioTimeStamp *)inTimeStamp
                  ioData:(AudioBufferList *)ioData {
@@ -477,12 +486,27 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         return noErr;
     }
 
-    const UInt32 frames = std::min<UInt32>(inNumberFrames, kMaxFramesPerSlice);
+    struct CallbackGuard {
+        std::atomic<bool>& flag;
+        explicit CallbackGuard(std::atomic<bool>& f) noexcept : flag(f) {
+            flag.store(true, std::memory_order_seq_cst);
+        }
+        ~CallbackGuard() {
+            flag.store(false, std::memory_order_release);
+        }
+    } guard(_inRenderCallback);
 
-    if (!_isPlaying.load(std::memory_order_relaxed) ||
-        !_audioReady.load(std::memory_order_acquire)) {
-        std::memset(outL, 0, frames * sizeof(float));
-        std::memset(outR, 0, frames * sizeof(float));
+    const UInt32 frames = std::min<UInt32>(inNumberFrames, kMaxFramesPerSlice);
+    const UInt32 capL = ioData->mBuffers[0].mDataByteSize / sizeof(float);
+    const UInt32 capR = ioData->mBuffers[1].mDataByteSize / sizeof(float);
+    const UInt32 safeTailFrames = std::min<UInt32>(inNumberFrames, std::min<UInt32>(capL, capR));
+
+    if (!_isPlaying.load(std::memory_order_seq_cst) ||
+        !_audioReady.load(std::memory_order_seq_cst)) {
+        if (safeTailFrames > 0) {
+            std::memset(outL, 0, safeTailFrames * sizeof(float));
+            std::memset(outR, 0, safeTailFrames * sizeof(float));
+        }
         return noErr;
     }
 
@@ -596,6 +620,11 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         outL[i] = _rtInterleaved[i * 2];
         outR[i] = _rtInterleaved[i * 2 + 1];
     }
+    if (safeTailFrames > frames) {
+        const UInt32 rem = safeTailFrames - frames;
+        std::memset(outL + frames, 0, rem * sizeof(float));
+        std::memset(outR + frames, 0, rem * sizeof(float));
+    }
 
     return noErr;
 }
@@ -695,7 +724,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                     _currentURL = nil;
                     break;
                 } else if (cmd.type == DecoderCommand::Type::Stop) {
-                    _audioReady.store(false, std::memory_order_release);
+                    [self quiesceRenderCallback];
                     _isPlaying.store(false, std::memory_order_release);
                     if (_extFile) {
                         ExtAudioFileDispose(_extFile);
@@ -709,7 +738,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                     _eofReached.store(false);
                     continue;
                 } else if (cmd.type == DecoderCommand::Type::Load) {
-                    _audioReady.store(false, std::memory_order_release);
+                    [self quiesceRenderCallback];
                     if (_extFile) {
                         ExtAudioFileDispose(_extFile);
                         _extFile = nullptr;
@@ -783,7 +812,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                     continue;
                 } else if (cmd.type == DecoderCommand::Type::Seek) {
                     if (_extFile) {
-                        _audioReady.store(false, std::memory_order_release);
+                        [self quiesceRenderCallback];
                         const double srcSr = _sourceSampleRate.load();
                         const double duration = _durationSeconds.load();
                         const double clampedSec = std::clamp(cmd.seekSeconds, 0.0, std::max(0.0, duration));
@@ -804,7 +833,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                     continue;
                 } else if (cmd.type == DecoderCommand::Type::ReconfigureSampleRate) {
                     if (_extFile) {
-                        _audioReady.store(false, std::memory_order_release);
+                        [self quiesceRenderCallback];
                         const double newHwSr = cmd.sampleRate > 8000.0
                             ? cmd.sampleRate
                             : _hardwareSampleRate.load(std::memory_order_relaxed);
