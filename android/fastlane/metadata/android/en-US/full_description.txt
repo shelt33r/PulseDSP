@@ -1,0 +1,31 @@
+PulseDSP is a power-efficient, offline-first native audio player for Android powered by Jetpack Compose, Google Oboe, and a pure C++17 DSP core (CoreDSP, Float32 PCM).
+
+Audio Pipeline and DSP
+- Varispeed resampler (0.50x to 2.00x, 0.01x step) with Zero-CPU Bypass at 1.00x
+- ReplayGain 2.0 (ITU-R BS.1770-4 / EBU R128) with Off, Track, and Album modes, preamp from -12 to +12 dB, tag reading, and fast parallel in-process scanning via dr_libs without modifying audio files
+- Built-in C++17 Compressor with presets, manual Threshold, Ratio, Attack, Release, Mix, GR meter, Bypass, global A/B Bypass, and Output Level control
+- 10-band Biquad EQ (32 Hz to 16 kHz) with Bypass and Zero-CPU Bypass when flat
+- Stereo Width (Mid/Side, 0.00x to 2.00x) with Zero-CPU Bypass at 1.00x
+- Toggleable Peak Limiter (-0.5 dB) to prevent clipping
+
+Root DSP Compatibility and Audio Backends
+- No root required for normal playback
+- Supports AudioSessionId binding and ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION broadcast for compatibility with root DSP modules such as JamesDSP, ViPER4Android, and Dolby Atmos
+- Switchable AAudio and OpenSL ES output backends via Oboe
+
+Library, Albums and Playlists
+- Local folder scanning via SAF and Music/PulseDSP with incremental caching and cover art up to 600x600 px
+- Automatic album grouping for tagged albums with 2 or more tracks
+- Persistent playlists with create, rename, delete, reorder, and M3U/M3U8 import and export
+- Search across title, artist, and album with track-number sorting and full queue persistence
+
+Synced Lyrics and LRC Editor
+- Prioritizes local .lrc/.txt files and embedded FLAC/MP3 lyrics tags
+- Optional online lookup (LRCLIB, NetEase) is disabled by default in Settings
+- 120 FPS synced lyrics with Enhanced LRC word-by-word timing, tap-to-seek, and built-in .lrc editor
+
+Privacy and Battery Efficiency
+- Strictly offline-first by default with no analytics, tracking, or cloud dependencies
+- Adaptive audio buffer (~23 ms screen on, ~150 ms power-saving in background) and stopped UI timers when backgrounded
+- Sleep Timer with smooth 6 s fade-out and JSON settings backup/restore
+- Bilingual English and Russian interface

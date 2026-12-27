@@ -1,0 +1,4 @@
+- Initial v1.0.0 release of PulseDSP for Android
+- Native C++17 CoreDSP pipeline: Varispeed, ReplayGain 2.0, Compressor, 10-band Biquad EQ, Stereo Width, and Peak Limiter
+- Oboe audio engine with AAudio/OpenSL ES switch and root DSP session compatibility
+- Local library, albums, persistent playlists, M3U/M3U8 support, and 120 FPS synced lyrics editor
