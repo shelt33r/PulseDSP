@@ -15,6 +15,9 @@ on:
         required: false
         default: ''
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -122,3 +125,10 @@ jobs:
           name: ${{ env.PULSEDSP_ARTIFACT_NAME }}
           path: build/${{ env.PULSEDSP_APK_NAME }}
           if-no-files-found: error
+
+      - name: Create GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/${{ env.PULSEDSP_APK_NAME }}
+          generate_release_notes: true
