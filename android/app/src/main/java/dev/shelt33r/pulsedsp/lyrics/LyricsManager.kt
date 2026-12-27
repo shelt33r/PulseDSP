@@ -39,8 +39,14 @@ class LyricsManager(
     val state: StateFlow<LyricsState> = _state.asStateFlow()
 
     private val offsetsFile = File(context.filesDir, "lyrics_offsets.json")
-    private val _lyricsOffsets = MutableStateFlow<Map<String, Int>>(loadOffsetsFromDisk())
+    private val _lyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
     val lyricsOffsets: StateFlow<Map<String, Int>> = _lyricsOffsets.asStateFlow()
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            _lyricsOffsets.value = loadOffsetsFromDisk()
+        }
+    }
 
     fun offsetMs(trackId: String?): Int =
         if (trackId == null) 0 else (_lyricsOffsets.value[trackId] ?: 0)
@@ -588,6 +594,24 @@ class LyricsManager(
 
     // --- LRCLIB API ---
 
+    private fun isAcceptableLyricsScript(text: String, track: Track): Boolean {
+        val artistQuery = if (isUnknownArtist(track.artist)) "" else track.artist
+        if (!containsCjk(track.title) && !containsCjk(artistQuery) && cjkLetterRatio(text) > 0.25) {
+            return false
+        }
+        return true
+    }
+
+    private fun matchesLrclibSearchCandidate(obj: JSONObject, track: Track): Boolean {
+        val candTitle = obj.optString("trackName").ifBlank { obj.optString("name") }
+        if (!titlesMatchStrictly(track.title, candTitle)) return false
+        val candDur = obj.optDouble("duration", -1.0)
+        if (track.durationSec > 1.0 && !candDur.isNaN() && candDur > 0.0) {
+            if (kotlin.math.abs(candDur - track.durationSec) > 10.0) return false
+        }
+        return true
+    }
+
     private fun fetchFromLrclib(track: Track): Pair<String?, String?>? {
         val artistQuery = if (isUnknownArtist(track.artist)) "" else track.artist
         val encTitle = URLEncoder.encode(track.title, "UTF-8")
@@ -598,40 +622,47 @@ class LyricsManager(
         httpGet(getUrl, "PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)")?.let { body ->
             try {
                 val obj = JSONObject(body)
-                val synced = obj.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" }
-                val plain = obj.optString("plainLyrics").takeIf { it.isNotBlank() && it != "null" }
+                val synced = obj.optString("syncedLyrics")
+                    .takeIf { it.isNotBlank() && it != "null" && isAcceptableLyricsScript(it, track) }
+                val plain = obj.optString("plainLyrics")
+                    .takeIf { it.isNotBlank() && it != "null" && isAcceptableLyricsScript(it, track) }
                 if (synced != null || plain != null) return synced to plain
             } catch (_: Throwable) {
             }
         }
 
         val q = if (artistQuery.isBlank()) track.title else "$artistQuery ${track.title}"
-        searchLrclib(q)?.let { return it }
+        searchLrclib(q, track)?.let { return it }
 
         val cleanTitle = cleanedSearchTitle(track.title)
         val cleanQuery = if (artistQuery.isBlank()) cleanTitle else "$artistQuery $cleanTitle"
         if (cleanQuery != q) {
-            searchLrclib(cleanQuery)?.let { return it }
+            searchLrclib(cleanQuery, track)?.let { return it }
         }
         return null
     }
 
-    private fun searchLrclib(query: String): Pair<String?, String?>? {
+    private fun searchLrclib(query: String, track: Track): Pair<String?, String?>? {
         val searchUrl = "https://lrclib.net/api/search?q=${URLEncoder.encode(query, "UTF-8")}"
         httpGet(searchUrl, "PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)")?.let { body ->
             try {
                 val arr = JSONArray(body)
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
-                    val synced = obj.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" }
+                    if (!matchesLrclibSearchCandidate(obj, track)) continue
+                    val synced = obj.optString("syncedLyrics")
+                        .takeIf { it.isNotBlank() && it != "null" && isAcceptableLyricsScript(it, track) }
                     if (synced != null) {
-                        val plain = obj.optString("plainLyrics").takeIf { it.isNotBlank() && it != "null" }
+                        val plain = obj.optString("plainLyrics")
+                            .takeIf { it.isNotBlank() && it != "null" && isAcceptableLyricsScript(it, track) }
                         return synced to plain
                     }
                 }
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
-                    val plain = obj.optString("plainLyrics").takeIf { it.isNotBlank() && it != "null" }
+                    if (!matchesLrclibSearchCandidate(obj, track)) continue
+                    val plain = obj.optString("plainLyrics")
+                        .takeIf { it.isNotBlank() && it != "null" && isAcceptableLyricsScript(it, track) }
                     if (plain != null) return null to plain
                 }
             } catch (_: Throwable) {

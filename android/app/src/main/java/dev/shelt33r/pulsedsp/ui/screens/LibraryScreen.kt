@@ -66,6 +66,7 @@ import dev.shelt33r.pulsedsp.ui.components.TrackRow
 import dev.shelt33r.pulsedsp.ui.theme.LocalAppLanguage
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseBaseTextStyle
+import dev.shelt33r.pulsedsp.ui.theme.LocalScreenBackdropActive
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import dev.shelt33r.pulsedsp.ui.theme.localizedTitle
 
@@ -110,10 +111,11 @@ fun LibraryScreen(
         }
     }
 
+    val screenBg = if (LocalScreenBackdropActive.current) Color.Transparent else PulseTheme.Background
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(PulseTheme.Background)
+            .background(screenBg)
     ) {
         PulseMainTopBar(
             title = s.tabLibrary,

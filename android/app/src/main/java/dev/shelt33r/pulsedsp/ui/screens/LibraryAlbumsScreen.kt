@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
+import dev.shelt33r.pulsedsp.ui.theme.LocalScreenBackdropActive
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
 @Composable
@@ -58,16 +59,17 @@ fun LibraryAlbumsScreen(
     val albums = remember(albumsVersion) { library.albumGroups() }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
+    val screenBg = if (LocalScreenBackdropActive.current) Color.Transparent else PulseTheme.Background
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(PulseTheme.Background)
+            .background(screenBg)
     ) {
         // Top nav bar (fixed above scrollable list so titles never overlap)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(PulseTheme.Background)
+                .background(screenBg)
                 .padding(start = 16.dp, end = 16.dp, top = statusBarTop + 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

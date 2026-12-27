@@ -70,6 +70,7 @@ import dev.shelt33r.pulsedsp.library.PlaylistManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.ui.components.TrackRow
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
+import dev.shelt33r.pulsedsp.ui.theme.LocalScreenBackdropActive
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import kotlin.math.roundToInt
 
@@ -118,15 +119,16 @@ fun LibraryPlaylistsScreen(
         }
     }
 
+    val screenBg = if (LocalScreenBackdropActive.current) Color.Transparent else PulseTheme.Background
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(PulseTheme.Background)
+            .background(screenBg)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(PulseTheme.Background)
+                .background(screenBg)
                 .padding(start = 16.dp, end = 16.dp, top = statusBarTop + 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -327,9 +329,10 @@ fun PlaylistDetailScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(PulseTheme.Background)) {
+    val screenBg = if (LocalScreenBackdropActive.current) Color.Transparent else PulseTheme.Background
+    Column(modifier = Modifier.fillMaxSize().background(screenBg)) {
         Row(
-            modifier = Modifier.fillMaxWidth().background(PulseTheme.Background)
+            modifier = Modifier.fillMaxWidth().background(screenBg)
                 .padding(start = 16.dp, end = 16.dp, top = statusBarTop + 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

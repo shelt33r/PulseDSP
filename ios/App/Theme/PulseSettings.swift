@@ -103,11 +103,27 @@ enum ArtworkCornerOption: Double, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum ScreenBlurStyle: String, CaseIterable, Identifiable, Sendable {
+    case artwork
+    case accent
+
+    var id: String { rawValue }
+
+    func title(lang: AppLanguage) -> String {
+        switch self {
+        case .artwork: return lang == .en ? "Track Artwork" : "Из обложки"
+        case .accent:  return lang == .en ? "Accent Glow" : "Акцентное свечение"
+        }
+    }
+}
+
 enum PulseSettingsKeys {
     static let oledModeEnabled = "oledModeEnabled"
     static let playlistOledModeEnabled = "playlistOledModeEnabled"
     static let playerBlurEnabled = "playerBlurEnabled"
     static let playerBackdropDarkness = "playerBackdropDarkness"
+    static let screenBlurEnabled = "screenBlurEnabled"
+    static let screenBlurStyle = "screenBlurStyle"
     static let powerSavingModeEnabled = "powerSavingModeEnabled"
     static let lyricsFontFamily = "lyricsFontFamily"
     static let lyricsFontSize = "lyricsFontSize"
@@ -264,6 +280,11 @@ struct PulseStrings: Sendable {
         isEnglish ? "Static cached texture generated per track" : "Статичная текстура из обложки (1 раз на трек)"
     }
     var settingsBackdropDarkness: String { isEnglish ? "Backdrop darkness" : "Затемнение фона" }
+    var settingsScreenBlur: String { isEnglish ? "Static Blurred Backdrop" : "Статичный размытый фон экранов" }
+    var settingsScreenBlurSub: String {
+        isEnglish ? "Render low-res ambient blur behind screens" : "Мягкое статичное размытие за экранами"
+    }
+    var settingsScreenBlurStyle: String { isEnglish ? "Backdrop source" : "Источник размытого фона" }
     var settingsLyricsFont: String { isEnglish ? "Lyrics font" : "Шрифт текста песни" }
     var settingsLyricsFontSize: String { isEnglish ? "Lyrics size" : "Размер текста песни" }
     var settingsLyricsAlignment: String { isEnglish ? "Lyrics alignment" : "Выравнивание текста" }

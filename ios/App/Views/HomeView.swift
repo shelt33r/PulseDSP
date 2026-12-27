@@ -10,6 +10,7 @@ struct HomeView: View {
     @EnvironmentObject private var playback: PlaybackController
 
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.screenBlurEnabled) private var screenBlurEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
     @AppStorage(PulseSettingsKeys.customHomeTitle) private var customHomeTitle: String = ""
 
@@ -46,32 +47,36 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $navigationPath) {
             ZStack(alignment: .top) {
-                PulseTheme.background(oled: oledModeEnabled)
-                    .ignoresSafeArea()
-
-                if !oledModeEnabled {
-                    RadialGradient(
-                        colors: [
-                            PulseTheme.accent.opacity(0.16),
-                            PulseTheme.accent.opacity(0.05),
-                            PulseTheme.background
-                        ],
-                        center: .top,
-                        startRadius: 10,
-                        endRadius: 420
-                    )
-                    .ignoresSafeArea()
+                if screenBlurEnabled {
+                    ScreenAmbientBackdropView(track: playback.currentTrack)
                 } else {
-                    RadialGradient(
-                        colors: [
-                            PulseTheme.accent.opacity(0.10),
-                            Color.black
-                        ],
-                        center: .top,
-                        startRadius: 10,
-                        endRadius: 320
-                    )
-                    .ignoresSafeArea()
+                    PulseTheme.background(oled: oledModeEnabled)
+                        .ignoresSafeArea()
+
+                    if !oledModeEnabled {
+                        RadialGradient(
+                            colors: [
+                                PulseTheme.accent.opacity(0.16),
+                                PulseTheme.accent.opacity(0.05),
+                                PulseTheme.background
+                            ],
+                            center: .top,
+                            startRadius: 10,
+                            endRadius: 420
+                        )
+                        .ignoresSafeArea()
+                    } else {
+                        RadialGradient(
+                            colors: [
+                                PulseTheme.accent.opacity(0.10),
+                                Color.black
+                            ],
+                            center: .top,
+                            startRadius: 10,
+                            endRadius: 320
+                        )
+                        .ignoresSafeArea()
+                    }
                 }
 
                 VStack(spacing: 0) {

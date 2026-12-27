@@ -97,6 +97,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -182,7 +183,7 @@ fun FullPlayerScreen(
     backdropDarkness: Float = 1.0f,
     artworkCornerRadiusDp: Float = 16f,
     lyricsFontOption: LyricsFontOption = LyricsFontOption.DEFAULT,
-    lyricsFontSizeSp: Float = 25f,
+    lyricsFontSizeSp: Float = 27f,
     lyricsAlignment: LyricsAlignmentOption = LyricsAlignmentOption.CENTER,
     onlineLyricsEnabled: Boolean = false,
     onDismiss: () -> Unit,
@@ -1522,6 +1523,25 @@ private fun SyncedLyricsList(
             }
         }
 
+        val isActiveLineBelow by remember(listState, lines) {
+            derivedStateOf {
+                if (!showJumpToCurrent || activeLineIndex !in lines.indices) return@derivedStateOf false
+                val layoutInfo = listState.layoutInfo
+                val visibleItems = layoutInfo.visibleItemsInfo
+                if (visibleItems.isEmpty()) return@derivedStateOf false
+                val activeItem = visibleItems.firstOrNull { it.index == activeLineIndex }
+                if (activeItem != null) {
+                    val vpStart = layoutInfo.viewportStartOffset
+                    val vpHeight = (layoutInfo.viewportEndOffset - vpStart).coerceAtLeast(1)
+                    val targetCenter = vpStart + vpHeight * 0.38f
+                    val itemCenter = activeItem.offset + activeItem.size * 0.5f
+                    itemCenter > targetCenter
+                } else {
+                    activeLineIndex > visibleItems.last().index
+                }
+            }
+        }
+
         val s = LocalStrings.current
         AnimatedVisibility(
             visible = showJumpToCurrent && activeLineIndex in lines.indices,
@@ -1553,7 +1573,7 @@ private fun SyncedLyricsList(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.ArrowUpward,
+                    imageVector = if (isActiveLineBelow) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)

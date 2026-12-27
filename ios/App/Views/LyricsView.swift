@@ -5,7 +5,7 @@ struct LyricsView: View {
     @EnvironmentObject private var lyricsManager: LyricsManager
 
     @AppStorage(PulseSettingsKeys.lyricsFontFamily) private var fontFamilyRaw: String = LyricsFontFamilyOption.default.rawValue
-    @AppStorage(PulseSettingsKeys.lyricsFontSize) private var fontSizeRaw: Double = 25.0
+    @AppStorage(PulseSettingsKeys.lyricsFontSize) private var fontSizeRaw: Double = 27.0
     @AppStorage(PulseSettingsKeys.lyricsAlignment) private var alignmentRaw: String = LyricsAlignmentOption.center.rawValue
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
     @AppStorage(PulseSettingsKeys.lyricsOnlineLrclibEnabled) private var lyricsOnlineLrclibEnabled: Bool = false
@@ -27,7 +27,7 @@ struct LyricsView: View {
     }
 
     private var clampedFontSize: CGFloat {
-        CGFloat(min(32.0, max(14.0, fontSizeRaw)))
+        CGFloat(min(36.0, max(14.0, fontSizeRaw)))
     }
 
     private var plainFontSize: CGFloat {
@@ -117,6 +117,16 @@ struct LyricsView: View {
     }
 }
 
+private struct ActiveLineMidYKey: PreferenceKey {
+    static var defaultValue: CGFloat? = nil
+
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        if let next = nextValue() {
+            value = next
+        }
+    }
+}
+
 private struct SyncedLyricsScrollView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var playback: PlaybackController
@@ -132,6 +142,8 @@ private struct SyncedLyricsScrollView: View {
     @State private var activeLineIndex: Int? = nil
     @State private var userScrollPauseUntil: Date = .distantPast
     @State private var showJumpToCurrent: Bool = false
+    @State private var activeLineMidY: CGFloat? = nil
+    @State private var visibleIndices: Set<Int> = []
     @State private var nextLineTimer: Timer? = nil
 
     private var isEnglish: Bool {
@@ -143,154 +155,199 @@ private struct SyncedLyricsScrollView: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ZStack(alignment: .bottom) {
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: alignmentOption.horizontalAlignment, spacing: 22) {
-                        Spacer(minLength: 60)
+        GeometryReader { outerGeo in
+            let viewportHeight = outerGeo.size.height
+            ScrollViewReader { proxy in
+                ZStack(alignment: .bottom) {
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: alignmentOption.horizontalAlignment, spacing: 22) {
+                            Spacer(minLength: 60)
 
-                        ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                            let isActive = (index == activeLineIndex)
-                            let distance = activeLineIndex.map { abs(index - $0) } ?? 2
-                            let targetOpacity: Double = isActive ? 1.0 : (distance == 1 ? 0.45 : 0.24)
-                            let targetScale: CGFloat = isActive ? 1.0 : 0.90
+                            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+                                let isActive = (index == activeLineIndex)
+                                let distance = activeLineIndex.map { abs(index - $0) } ?? 2
+                                let targetOpacity: Double = isActive ? 1.0 : (distance == 1 ? 0.45 : 0.24)
+                                let targetScale: CGFloat = isActive ? 1.0 : 0.90
 
-                            Group {
-                                if isActive, let words = line.words, !words.isEmpty {
-                                    WordSyncedLyricText(
-                                        words: words,
-                                        offsetMs: currentOffsetMs,
-                                        fontDesign: fontDesign,
-                                        fontSize: fontSize,
-                                        alignmentOption: alignmentOption
-                                    )
-                                } else {
-                                    Text(line.text.isEmpty ? "•••" : line.text)
-                                        .font(.system(size: fontSize, weight: .bold, design: fontDesign))
-                                        .foregroundColor(.white.opacity(targetOpacity))
-                                        .multilineTextAlignment(alignmentOption.textAlignment)
-                                        .lineSpacing(4)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
-                                .scaleEffect(targetScale, anchor: alignmentOption.scaleAnchor)
-                                .padding(.horizontal, 24)
-                                .id(line.id)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    if let timeMs = line.timeMs {
-                                        let seekMs = max(0, timeMs - currentOffsetMs)
-                                        userScrollPauseUntil = .distantPast
-                                        playback.seek(to: Double(seekMs) / 1000.0)
-                                        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                                            activeLineIndex = index
-                                        }
-                                        rescheduleOneShotTimer(animated: true)
+                                Group {
+                                    if isActive, let words = line.words, !words.isEmpty {
+                                        WordSyncedLyricText(
+                                            words: words,
+                                            offsetMs: currentOffsetMs,
+                                            fontDesign: fontDesign,
+                                            fontSize: fontSize,
+                                            alignmentOption: alignmentOption
+                                        )
+                                    } else {
+                                        Text(line.text.isEmpty ? "•••" : line.text)
+                                            .font(.system(size: fontSize, weight: .bold, design: fontDesign))
+                                            .foregroundColor(.white.opacity(targetOpacity))
+                                            .multilineTextAlignment(alignmentOption.textAlignment)
+                                            .lineSpacing(4)
                                     }
                                 }
-                        }
+                                .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
+                                    .scaleEffect(targetScale, anchor: alignmentOption.scaleAnchor)
+                                    .padding(.horizontal, 24)
+                                    .background {
+                                        if isActive && showJumpToCurrent {
+                                            GeometryReader { rowGeo in
+                                                Color.clear.preference(
+                                                    key: ActiveLineMidYKey.self,
+                                                    value: rowGeo.frame(in: .named("lyricsScroll")).midY
+                                                )
+                                            }
+                                        }
+                                    }
+                                    .onAppear {
+                                        visibleIndices.insert(index)
+                                    }
+                                    .onDisappear {
+                                        visibleIndices.remove(index)
+                                        if isActive {
+                                            activeLineMidY = nil
+                                        }
+                                    }
+                                    .id(line.id)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        if let timeMs = line.timeMs {
+                                            let seekMs = max(0, timeMs - currentOffsetMs)
+                                            userScrollPauseUntil = .distantPast
+                                            playback.seek(to: Double(seekMs) / 1000.0)
+                                            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                                                activeLineIndex = index
+                                            }
+                                            rescheduleOneShotTimer(animated: true)
+                                        }
+                                    }
+                            }
 
-                        Spacer(minLength: 140)
+                            Spacer(minLength: 140)
+                        }
                     }
-                }
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: .black, location: 0.10),
-                            .init(color: .black, location: 0.88),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
+                    .coordinateSpace(name: "lyricsScroll")
+                    .onPreferenceChange(ActiveLineMidYKey.self) { midY in
+                        guard showJumpToCurrent else { return }
+                        if activeLineMidY != midY {
+                            activeLineMidY = midY
+                        }
+                    }
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .black, location: 0.10),
+                                .init(color: .black, location: 0.88),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
                     )
-                )
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 6)
-                        .onChanged { _ in
-                            userScrollPauseUntil = Date().addingTimeInterval(2.5)
-                            if activeLineIndex != nil && !showJumpToCurrent {
-                                withAnimation(.easeOut(duration: 0.18)) {
-                                    showJumpToCurrent = true
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 6)
+                            .onChanged { _ in
+                                userScrollPauseUntil = Date().addingTimeInterval(2.5)
+                                if activeLineIndex != nil && !showJumpToCurrent {
+                                    withAnimation(.easeOut(duration: 0.18)) {
+                                        showJumpToCurrent = true
+                                    }
                                 }
                             }
-                        }
-                )
-                .onAppear {
-                    rescheduleOneShotTimer(animated: false)
-                }
-                .onDisappear {
-                    invalidateTimer()
-                }
-                .onChange(of: scenePhase) { newPhase in
-                    if newPhase == .active {
+                    )
+                    .onAppear {
                         rescheduleOneShotTimer(animated: false)
-                    } else {
+                    }
+                    .onDisappear {
                         invalidateTimer()
                     }
-                }
-                .onChange(of: playback.isPlaying) { playing in
-                    if playing {
-                        rescheduleOneShotTimer(animated: true)
-                    } else {
-                        invalidateTimer()
-                        syncActiveLine(animated: false)
-                    }
-                }
-                .onChange(of: playback.seekRevision) { _ in
-                    rescheduleOneShotTimer(animated: true)
-                }
-                .onChange(of: playback.dspSettings.speed) { _ in
-                    rescheduleOneShotTimer(animated: false)
-                }
-                .onChange(of: currentOffsetMs) { _ in
-                    rescheduleOneShotTimer(animated: true)
-                }
-                .onChange(of: lines) { _ in
-                    activeLineIndex = nil
-                    rescheduleOneShotTimer(animated: false)
-                }
-                .onChange(of: activeLineIndex) { newIdx in
-                    guard Date() >= userScrollPauseUntil,
-                          let idx = newIdx,
-                          lines.indices.contains(idx) else { return }
-                    showJumpToCurrent = false
-                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                        proxy.scrollTo(lines[idx].id, anchor: UnitPoint(x: 0.5, y: 0.38))
-                    }
-                }
-
-                if showJumpToCurrent, let idx = activeLineIndex, lines.indices.contains(idx) {
-                    Button {
-                        userScrollPauseUntil = .distantPast
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            showJumpToCurrent = false
+                    .onChange(of: scenePhase) { newPhase in
+                        if newPhase == .active {
+                            rescheduleOneShotTimer(animated: false)
+                        } else {
+                            invalidateTimer()
                         }
+                    }
+                    .onChange(of: playback.isPlaying) { playing in
+                        if playing {
+                            rescheduleOneShotTimer(animated: true)
+                        } else {
+                            invalidateTimer()
+                            syncActiveLine(animated: false)
+                        }
+                    }
+                    .onChange(of: playback.seekRevision) { _ in
+                        rescheduleOneShotTimer(animated: true)
+                    }
+                    .onChange(of: playback.dspSettings.speed) { _ in
+                        rescheduleOneShotTimer(animated: false)
+                    }
+                    .onChange(of: currentOffsetMs) { _ in
+                        rescheduleOneShotTimer(animated: true)
+                    }
+                    .onChange(of: lines) { _ in
+                        activeLineIndex = nil
+                        showJumpToCurrent = false
+                        activeLineMidY = nil
+                        visibleIndices.removeAll()
+                        rescheduleOneShotTimer(animated: false)
+                    }
+                    .onChange(of: activeLineIndex) { newIdx in
+                        guard Date() >= userScrollPauseUntil,
+                              let idx = newIdx,
+                              lines.indices.contains(idx) else { return }
+                        showJumpToCurrent = false
                         withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
                             proxy.scrollTo(lines[idx].id, anchor: UnitPoint(x: 0.5, y: 0.38))
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "arrow.up")
-                                .font(.system(size: 13, weight: .bold))
-                            Text(isEnglish ? "Current line" : "К текущей строке")
-                                .font(.system(size: 12.5, weight: .bold))
-                        }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(Color.black.opacity(0.78))
-                        .clipShape(Capsule())
-                        .overlay(
-                            Capsule().stroke(Color.white.opacity(0.22), lineWidth: 0.75)
-                        )
-                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .contentShape(Capsule())
-                    .padding(.bottom, 16)
-                    .zIndex(10)
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+
+                    if showJumpToCurrent, let idx = activeLineIndex, lines.indices.contains(idx) {
+                        let isBelow: Bool = {
+                            if let midY = activeLineMidY {
+                                return midY > viewportHeight * 0.38
+                            }
+                            if let maxVis = visibleIndices.max(), idx > maxVis {
+                                return true
+                            }
+                            if let minVis = visibleIndices.min(), idx < minVis {
+                                return false
+                            }
+                            return false
+                        }()
+                        Button {
+                            userScrollPauseUntil = .distantPast
+                            activeLineMidY = nil
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                showJumpToCurrent = false
+                            }
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                                proxy.scrollTo(lines[idx].id, anchor: UnitPoint(x: 0.5, y: 0.38))
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: isBelow ? "arrow.down" : "arrow.up")
+                                    .font(.system(size: 13, weight: .bold))
+                                Text(isEnglish ? "Current line" : "К текущей строке")
+                                    .font(.system(size: 12.5, weight: .bold))
+                            }
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(Color.black.opacity(0.78))
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule().stroke(Color.white.opacity(0.22), lineWidth: 0.75)
+                            )
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .contentShape(Capsule())
+                        .padding(.bottom, 16)
+                        .zIndex(10)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    }
                 }
             }
         }

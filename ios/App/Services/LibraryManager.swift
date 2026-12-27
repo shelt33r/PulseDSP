@@ -116,8 +116,10 @@ final class LibraryManager: ObservableObject {
     var artworkDirectoryURL: URL { artworkDir }
 
     init() {
-        artworkMemCache.countLimit = 120
-        thumbnailMemCache.countLimit = 240
+        artworkMemCache.countLimit = 80
+        artworkMemCache.totalCostLimit = 10 * 1024 * 1024
+        thumbnailMemCache.countLimit = 160
+        thumbnailMemCache.totalCostLimit = 6 * 1024 * 1024
         if let rawSort = UserDefaults.standard.string(forKey: Self.sortOrderKey),
            let saved = TrackSortOrder(rawValue: rawSort) {
             self.sortOrder = saved

@@ -23,8 +23,7 @@ struct LibraryPlaylistsView: View {
 
     var body: some View {
         ZStack {
-            PulseTheme.background(oled: oledModeEnabled)
-                .ignoresSafeArea()
+            ScreenAmbientBackdropView(track: playback.currentTrack)
 
             VStack(spacing: 0) {
                 topBar

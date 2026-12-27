@@ -103,6 +103,7 @@ import dev.shelt33r.pulsedsp.ui.theme.LyricsAlignmentOption
 import dev.shelt33r.pulsedsp.ui.theme.LyricsFontOption
 import dev.shelt33r.pulsedsp.ui.theme.PulseFontOption
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+import dev.shelt33r.pulsedsp.ui.theme.ScreenBlurStyle
 import dev.shelt33r.pulsedsp.ui.theme.UiPreferencesManager
 import dev.shelt33r.pulsedsp.ui.theme.localizedSubtitle
 import dev.shelt33r.pulsedsp.ui.theme.localizedTitle
@@ -149,6 +150,8 @@ fun SettingsSheet(
     val playlistOledMode by uiPreferences.playlistOledModeEnabled.collectAsState()
     val playerBlur by uiPreferences.playerBlurEnabled.collectAsState()
     val backdropDarkness by uiPreferences.playerBackdropDarkness.collectAsState()
+    val screenBlurEnabled by uiPreferences.screenBlurEnabled.collectAsState()
+    val screenBlurStyle by uiPreferences.screenBlurStyle.collectAsState()
     val artworkCornerRadius by uiPreferences.artworkCornerRadiusDp.collectAsState()
     val lyricsFont by uiPreferences.lyricsFontOption.collectAsState()
     val lyricsFontSize by uiPreferences.lyricsFontSizeSp.collectAsState()
@@ -201,6 +204,8 @@ fun SettingsSheet(
                     put("playlistOledModeEnabled", playlistOledMode)
                     put("playerBlurEnabled", playerBlur)
                     put("playerBackdropDarkness", backdropDarkness.toDouble())
+                    put("screenBlurEnabled", screenBlurEnabled)
+                    put("screenBlurStyle", screenBlurStyle.key)
                     put("powerSavingModeEnabled", powerSavingMode)
                     put("language", language.code)
                     put("keepScreenOnPlayer", keepScreenOnPlayer)
@@ -268,6 +273,8 @@ fun SettingsSheet(
                 if (a.has("playlistOledModeEnabled")) uiPreferences.setPlaylistOledModeEnabled(a.optBoolean("playlistOledModeEnabled"))
                 if (a.has("playerBlurEnabled")) uiPreferences.setPlayerBlurEnabled(a.optBoolean("playerBlurEnabled"))
                 if (a.has("playerBackdropDarkness")) uiPreferences.setPlayerBackdropDarkness(a.optDouble("playerBackdropDarkness", 0.75).toFloat())
+                if (a.has("screenBlurEnabled")) uiPreferences.setScreenBlurEnabled(a.optBoolean("screenBlurEnabled"))
+                if (a.has("screenBlurStyle")) uiPreferences.setScreenBlurStyle(ScreenBlurStyle.fromKey(a.optString("screenBlurStyle")))
                 if (a.has("powerSavingModeEnabled")) uiPreferences.setPowerSavingMode(a.optBoolean("powerSavingModeEnabled"))
                 if (a.has("language")) uiPreferences.setLanguage(dev.shelt33r.pulsedsp.ui.theme.AppLanguage.fromCode(a.optString("language")))
                 if (a.has("keepScreenOnPlayer")) uiPreferences.setKeepScreenOnPlayer(a.optBoolean("keepScreenOnPlayer"))
@@ -414,6 +421,63 @@ fun SettingsSheet(
 
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
 
+                // Static Blurred Backdrop behind screens
+                KeepScreenOnRow(
+                    title = s.settingsScreenBlur,
+                    subtitle = s.settingsScreenBlurSub,
+                    checked = screenBlurEnabled,
+                    onCheckedChange = { uiPreferences.setScreenBlurEnabled(it) }
+                )
+
+                if (screenBlurEnabled) {
+                    HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = s.settingsScreenBlurStyle,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            ScreenBlurStyle.entries.forEach { opt ->
+                                val selected = opt == screenBlurStyle
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                                        .clickable { uiPreferences.setScreenBlurStyle(opt) }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = opt.localizedTitle(language),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else PulseTheme.SecondaryText,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
                 // Artwork Corners (16 vs 0)
                 val currentCornerOption = ArtworkCornerOption.fromRadius(artworkCornerRadius)
                 Column(
@@ -553,8 +617,8 @@ fun SettingsSheet(
                     Slider(
                         value = lyricsFontSize,
                         onValueChange = { uiPreferences.setLyricsFontSizeSp(it.roundToInt().toFloat()) },
-                        valueRange = 14f..32f,
-                        steps = 17,
+                        valueRange = 14f..36f,
+                        steps = 21,
                         colors = SliderDefaults.colors(
                             thumbColor = Color.White,
                             activeTrackColor = PulseTheme.Accent,

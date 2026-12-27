@@ -1,6 +1,9 @@
 name: Build iOS IPA
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       version_name:
@@ -36,6 +39,8 @@ jobs:
         env:
           INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
           INPUT_BUILD_NUMBER: ${{ github.event.inputs.build_number }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           SHORT_SHA="${GITHUB_SHA:0:7}"
           RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
@@ -43,7 +48,11 @@ jobs:
           TRIMMED_VERSION=$(printf '%s' "$INPUT_VERSION_NAME" | tr -d '[:space:]')
 
           BUILD_NUMBER="${TRIMMED_BUILD:-$RUN_NUM}"
-          if [ -n "$TRIMMED_VERSION" ]; then
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG_VERSION="${REF_NAME#v}"
+            SHORT_VERSION="$TAG_VERSION"
+            DISPLAY_VERSION="$TAG_VERSION"
+          elif [ -n "$TRIMMED_VERSION" ]; then
             SHORT_VERSION="$TRIMMED_VERSION"
             DISPLAY_VERSION="$TRIMMED_VERSION"
           else
@@ -54,6 +63,7 @@ jobs:
           echo "PULSEDSP_SHORT_VERSION=$SHORT_VERSION" >> "$GITHUB_ENV"
           echo "PULSEDSP_BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "PULSEDSP_DISPLAY_VERSION=$DISPLAY_VERSION" >> "$GITHUB_ENV"
+          echo "PULSEDSP_SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
 
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $SHORT_VERSION" ios/App/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" ios/App/Info.plist
@@ -96,9 +106,9 @@ jobs:
           fi
           echo "iOS build version: **PulseDSP $BUILT_DISPLAY ($BUILT_BUILD)** (CFBundleShortVersionString=$BUILT_SHORT)" >> "$GITHUB_STEP_SUMMARY"
 
-          SAFE_VER=$(printf '%s' "$PULSEDSP_DISPLAY_VERSION" | tr -cd 'A-Za-z0-9._-')
-          IPA_NAME="PulseDSP-${SAFE_VER}.ipa"
-          echo "PULSEDSP_ARTIFACT_NAME=PulseDSP-${SAFE_VER}-ipa" >> "$GITHUB_ENV"
+          SAFE_VER=$(printf '%s' "$PULSEDSP_SHORT_VERSION" | tr -cd 'A-Za-z0-9._-')
+          IPA_NAME="PulseDSP-${SAFE_VER}-${PULSEDSP_SHORT_SHA}.ipa"
+          echo "PULSEDSP_ARTIFACT_NAME=PulseDSP-${SAFE_VER}-${PULSEDSP_SHORT_SHA}-ipa" >> "$GITHUB_ENV"
           echo "PULSEDSP_IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
 
           mkdir -p build/Payload

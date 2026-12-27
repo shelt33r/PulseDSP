@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -939,6 +940,8 @@ class PlaybackController(
             val savedJson = withContext(Dispatchers.IO) {
                 try {
                     if (playbackStateFile.exists()) playbackStateFile.readText(Charsets.UTF_8) else null
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     null
                 }
@@ -1013,6 +1016,8 @@ class PlaybackController(
             val pfd: ParcelFileDescriptor? = withContext(Dispatchers.IO) {
                 try {
                     context.contentResolver.openFileDescriptor(uri, "r")
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     null
                 }

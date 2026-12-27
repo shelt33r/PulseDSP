@@ -10,9 +10,11 @@ struct SettingsSheetView: View {
     @AppStorage(PulseSettingsKeys.playlistOledModeEnabled) private var playlistOledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
     @AppStorage(PulseSettingsKeys.playerBackdropDarkness) private var playerBackdropDarkness: Double = 1.0
+    @AppStorage(PulseSettingsKeys.screenBlurEnabled) private var screenBlurEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.screenBlurStyle) private var screenBlurStyleRaw: String = ScreenBlurStyle.artwork.rawValue
     @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.lyricsFontFamily) private var lyricsFontFamilyRaw: String = LyricsFontFamilyOption.default.rawValue
-    @AppStorage(PulseSettingsKeys.lyricsFontSize) private var lyricsFontSize: Double = 25.0
+    @AppStorage(PulseSettingsKeys.lyricsFontSize) private var lyricsFontSize: Double = 27.0
     @AppStorage(PulseSettingsKeys.lyricsAlignment) private var lyricsAlignmentRaw: String = LyricsAlignmentOption.center.rawValue
     @AppStorage(PulseSettingsKeys.artworkCornerRadius) private var artworkCornerRadius: Double = 16.0
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
@@ -134,6 +136,34 @@ struct SettingsSheetView: View {
 
                                 Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
 
+                                // Static Blurred Backdrop behind screens
+                                SettingsToggleRow(
+                                    title: strings.settingsScreenBlur,
+                                    subtitle: strings.settingsScreenBlurSub,
+                                    isOn: $screenBlurEnabled
+                                )
+
+                                if screenBlurEnabled {
+                                    Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
+
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text(strings.settingsScreenBlurStyle)
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundColor(.white)
+
+                                        Picker(strings.settingsScreenBlurStyle, selection: $screenBlurStyleRaw) {
+                                            ForEach(ScreenBlurStyle.allCases) { opt in
+                                                Text(opt.title(lang: language)).tag(opt.rawValue)
+                                            }
+                                        }
+                                        .pickerStyle(.segmented)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 12)
+                                }
+
+                                Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
+
                                 // Artwork Corners (16 vs 0)
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(strings.settingsArtworkCorners)
@@ -204,7 +234,7 @@ struct SettingsSheetView: View {
                                             .font(.system(size: 14, weight: .semibold).monospacedDigit())
                                             .foregroundColor(PulseTheme.secondaryText)
                                     }
-                                    Slider(value: $lyricsFontSize, in: 14...32, step: 1)
+                                    Slider(value: $lyricsFontSize, in: 14...36, step: 1)
                                         .tint(PulseTheme.accent)
                                 }
                                 .padding(.horizontal, 16)
@@ -566,6 +596,8 @@ struct SettingsSheetView: View {
             let playlistOledModeEnabled: Bool
             let playerBlurEnabled: Bool
             let playerBackdropDarkness: Double
+            let screenBlurEnabled: Bool?
+            let screenBlurStyle: String?
             let powerSavingModeEnabled: Bool
             let language: String
             let importExternalLrcEnabled: Bool
@@ -593,6 +625,8 @@ struct SettingsSheetView: View {
                 playlistOledModeEnabled: playlistOledModeEnabled,
                 playerBlurEnabled: playerBlurEnabled,
                 playerBackdropDarkness: playerBackdropDarkness,
+                screenBlurEnabled: screenBlurEnabled,
+                screenBlurStyle: screenBlurStyleRaw,
                 powerSavingModeEnabled: powerSavingModeEnabled,
                 language: languageCode,
                 importExternalLrcEnabled: UserDefaults.standard.bool(forKey: PulseSettingsKeys.importExternalLrcEnabled),
@@ -635,6 +669,12 @@ struct SettingsSheetView: View {
         playlistOledModeEnabled = backup.appSettings.playlistOledModeEnabled
         playerBlurEnabled = backup.appSettings.playerBlurEnabled
         playerBackdropDarkness = backup.appSettings.playerBackdropDarkness
+        if let sb = backup.appSettings.screenBlurEnabled {
+            screenBlurEnabled = sb
+        }
+        if let sbs = backup.appSettings.screenBlurStyle {
+            screenBlurStyleRaw = ScreenBlurStyle(rawValue: sbs)?.rawValue ?? ScreenBlurStyle.artwork.rawValue
+        }
         powerSavingModeEnabled = backup.appSettings.powerSavingModeEnabled
         languageCode = backup.appSettings.language
         UserDefaults.standard.set(backup.appSettings.importExternalLrcEnabled, forKey: PulseSettingsKeys.importExternalLrcEnabled)

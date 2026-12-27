@@ -19,8 +19,7 @@ struct LibraryFoldersView: View {
         let groups = library.folderGroups(strings: strings)
 
         ZStack(alignment: .top) {
-            PulseTheme.background(oled: oledModeEnabled)
-                .ignoresSafeArea()
+            ScreenAmbientBackdropView(track: playback.currentTrack)
 
             ScrollView {
                 VStack(spacing: 14) {

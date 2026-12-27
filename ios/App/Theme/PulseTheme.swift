@@ -248,6 +248,60 @@ struct ArtworkImageView: View {
     }
 }
 
+struct ScreenAmbientBackdropView: View {
+    @AppStorage(PulseSettingsKeys.screenBlurEnabled) private var screenBlurEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.screenBlurStyle) private var screenBlurStyleRaw: String = ScreenBlurStyle.artwork.rawValue
+    @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
+
+    let track: Track?
+
+    private var style: ScreenBlurStyle {
+        ScreenBlurStyle(rawValue: screenBlurStyleRaw) ?? .artwork
+    }
+
+    var body: some View {
+        if !screenBlurEnabled {
+            PulseTheme.background(oled: oledModeEnabled)
+                .ignoresSafeArea()
+        } else if style == .artwork, let track = track {
+            ZStack {
+                StaticBlurredBackdropView(track: track, forceBlurEnabled: true)
+                Color.black.opacity(oledModeEnabled ? 0.56 : 0.44)
+                    .ignoresSafeArea()
+            }
+            .ignoresSafeArea()
+        } else {
+            ZStack {
+                PulseTheme.background(oled: oledModeEnabled)
+                    .ignoresSafeArea()
+
+                RadialGradient(
+                    colors: [
+                        PulseTheme.accent.opacity(oledModeEnabled ? 0.15 : 0.24),
+                        PulseTheme.accent.opacity(oledModeEnabled ? 0.05 : 0.08),
+                        .clear
+                    ],
+                    center: .top,
+                    startRadius: 10,
+                    endRadius: 480
+                )
+                .ignoresSafeArea()
+
+                RadialGradient(
+                    colors: [
+                        PulseTheme.accent.opacity(oledModeEnabled ? 0.06 : 0.10),
+                        .clear
+                    ],
+                    center: .bottomTrailing,
+                    startRadius: 20,
+                    endRadius: 420
+                )
+                .ignoresSafeArea()
+            }
+        }
+    }
+}
+
 struct StaticBlurredBackdropView: View {
     @EnvironmentObject private var library: LibraryManager
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true

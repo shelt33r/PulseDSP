@@ -497,8 +497,33 @@ final class LyricsManager: ObservableObject {
     // MARK: - LRCLIB API
 
     private struct LRCLIBResponse: Decodable {
+        let trackName: String?
+        let name: String?
+        let artistName: String?
+        let duration: Double?
         let syncedLyrics: String?
         let plainLyrics: String?
+    }
+
+    private nonisolated static func isAcceptableLyricsScript(_ text: String, track: Track) -> Bool {
+        let artistQuery = isUnknownArtist(track.artist) ? "" : track.artist
+        if !containsCJK(track.title) && !containsCJK(artistQuery) && cjkLetterRatio(text) > 0.25 {
+            return false
+        }
+        return true
+    }
+
+    private nonisolated static func matchesLRCLIBSearchCandidate(_ item: LRCLIBResponse, track: Track) -> Bool {
+        let candTitle = item.trackName ?? item.name ?? ""
+        guard titlesMatchStrictly(trackTitle: track.title, candidateTitle: candTitle) else {
+            return false
+        }
+        if track.duration > 1.0, let dur = item.duration, dur > 0 {
+            guard abs(dur - track.duration) <= 10.0 else {
+                return false
+            }
+        }
+        return true
     }
 
     private nonisolated static func isUnknownArtist(_ artist: String) -> Bool {
@@ -529,25 +554,25 @@ final class LyricsManager: ObservableObject {
             URLQueryItem(name: "duration", value: String(Int(track.duration.rounded())))
         ]
 
-        if let url = comps?.url, let hit = await requestLRCLIB(url: url) {
+        if let url = comps?.url, let hit = await requestLRCLIB(url: url, track: track) {
             return hit
         }
 
         // Fallback to /api/search
         let q = artistQuery.isEmpty ? track.title : "\(artistQuery) \(track.title)"
-        if let hit = await searchLRCLIB(query: q) {
+        if let hit = await searchLRCLIB(query: q, track: track) {
             return hit
         }
 
         let cleanTitle = cleanedSearchTitle(track.title)
         let cleanQuery = artistQuery.isEmpty ? cleanTitle : "\(artistQuery) \(cleanTitle)"
         if cleanQuery != q {
-            return await searchLRCLIB(query: cleanQuery)
+            return await searchLRCLIB(query: cleanQuery, track: track)
         }
         return nil
     }
 
-    private nonisolated static func searchLRCLIB(query: String) async -> (synced: String?, plain: String?)? {
+    private nonisolated static func searchLRCLIB(query: String, track: Track) async -> (synced: String?, plain: String?)? {
         var searchComps = URLComponents(string: "https://lrclib.net/api/search")
         searchComps?.queryItems = [URLQueryItem(name: "q", value: query)]
         guard let searchURL = searchComps?.url else { return nil }
@@ -561,16 +586,22 @@ final class LyricsManager: ObservableObject {
             return nil
         }
 
-        if let syncedFirst = list.first(where: { !($0.syncedLyrics ?? "").isEmpty }) {
-            return (syncedFirst.syncedLyrics, syncedFirst.plainLyrics)
+        let matching = list.filter { matchesLRCLIBSearchCandidate($0, track: track) }
+        for item in matching {
+            if let synced = item.syncedLyrics, !synced.isEmpty, isAcceptableLyricsScript(synced, track: track) {
+                let validPlain = item.plainLyrics.flatMap { (!$0.isEmpty && isAcceptableLyricsScript($0, track: track)) ? $0 : nil }
+                return (synced, validPlain)
+            }
         }
-        if let plainFirst = list.first(where: { !($0.plainLyrics ?? "").isEmpty }) {
-            return (nil, plainFirst.plainLyrics)
+        for item in matching {
+            if let plain = item.plainLyrics, !plain.isEmpty, isAcceptableLyricsScript(plain, track: track) {
+                return (nil, plain)
+            }
         }
         return nil
     }
 
-    private nonisolated static func requestLRCLIB(url: URL) async -> (synced: String?, plain: String?)? {
+    private nonisolated static func requestLRCLIB(url: URL, track: Track) async -> (synced: String?, plain: String?)? {
         var req = URLRequest(url: url, timeoutInterval: 8.0)
         req.allowsConstrainedNetworkAccess = true
         req.setValue("PulseDSP/1.0 (https://github.com/shelt33r/PulseDSP)", forHTTPHeaderField: "User-Agent")
@@ -579,8 +610,10 @@ final class LyricsManager: ObservableObject {
               let decoded = try? JSONDecoder().decode(LRCLIBResponse.self, from: data) else {
             return nil
         }
-        if !(decoded.syncedLyrics ?? "").isEmpty || !(decoded.plainLyrics ?? "").isEmpty {
-            return (decoded.syncedLyrics, decoded.plainLyrics)
+        let validSynced = decoded.syncedLyrics.flatMap { (!$0.isEmpty && isAcceptableLyricsScript($0, track: track)) ? $0 : nil }
+        let validPlain = decoded.plainLyrics.flatMap { (!$0.isEmpty && isAcceptableLyricsScript($0, track: track)) ? $0 : nil }
+        if validSynced != nil || validPlain != nil {
+            return (validSynced, validPlain)
         }
         return nil
     }

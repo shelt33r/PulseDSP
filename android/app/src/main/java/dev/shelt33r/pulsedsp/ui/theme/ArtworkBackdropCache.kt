@@ -7,6 +7,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.util.LruCache
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -35,6 +36,8 @@ object ArtworkBackdropCache {
                 val result = BackdropResult(blurred, accent)
                 cache.put(key, result)
                 result
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 null
             }

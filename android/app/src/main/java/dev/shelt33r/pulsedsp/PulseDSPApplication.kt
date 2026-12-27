@@ -55,4 +55,12 @@ class PulseDSPApplication : Application() {
             }
         })
     }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW && ::libraryManager.isInitialized) {
+            libraryManager.clearMemoryCaches()
+        }
+    }
 }

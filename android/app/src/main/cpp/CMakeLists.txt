@@ -38,10 +38,15 @@ target_include_directories(pulsedsp_native PRIVATE
 )
 
 target_compile_options(pulsedsp_native PRIVATE
-    -O2
     -Wall
     -Wextra
     -Wno-unused-parameter
+    $<$<CONFIG:Release>:-O3 -fvisibility=hidden -ffunction-sections -fdata-sections -DNDEBUG>
+    $<$<NOT:$<CONFIG:Release>>:-O2>
+)
+
+target_link_options(pulsedsp_native PRIVATE
+    $<$<CONFIG:Release>:-Wl,--gc-sections,-s -Wl,--exclude-libs,ALL>
 )
 
 target_link_libraries(pulsedsp_native PRIVATE

@@ -83,8 +83,17 @@ class LibraryManager(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val artworkDir = File(context.cacheDir, "pulsedsp/artwork").apply { mkdirs() }
     private val importedMusicDir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir, "PulseDSP").apply { mkdirs() }
-    private val artworkMemCache = object : LruCache<String, Bitmap>(120) {}
-    private val thumbnailMemCache = object : LruCache<String, Bitmap>(240) {}
+    private val artworkMemCache = object : LruCache<String, Bitmap>(10 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+    private val thumbnailMemCache = object : LruCache<String, Bitmap>(6 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    fun clearMemoryCaches() {
+        artworkMemCache.evictAll()
+        thumbnailMemCache.evictAll()
+    }
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
     val tracks: StateFlow<List<Track>> = _tracks.asStateFlow()

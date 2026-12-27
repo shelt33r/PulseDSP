@@ -2,6 +2,7 @@ package dev.shelt33r.pulsedsp.audio
 
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 
 data class NativeLrcLine(
     val timeMs: Long,
@@ -48,7 +49,10 @@ class NativeAudioEngine(
         initialPositionSec: Double = 0.0
     ): Boolean {
         val handle = nativeHandle
-        if (handle == 0L) return false
+        if (handle == 0L) {
+            runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
+            return false
+        }
         return nativeLoadFd(handle, fd, offset, length, autoPlay, initialPositionSec)
     }
 

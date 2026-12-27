@@ -6,11 +6,11 @@ struct AUv3LandscapeModal: UIViewControllerRepresentable {
     let onDismiss: () -> Void
 
     func makeUIViewController(context: Context) -> AUv3HostViewController {
-        OrientationLock.shared.isLandscape = true
+        OrientationLock.shared.setLandscape(true)
         let vc = AUv3HostViewController(audioUnit: audioUnit)
         vc.onDismissRequested = {
             MainActor.assumeIsolated {
-                OrientationLock.shared.isLandscape = false
+                OrientationLock.shared.setLandscape(false)
                 onDismiss()
             }
         }
@@ -20,6 +20,6 @@ struct AUv3LandscapeModal: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: AUv3HostViewController, context: Context) {}
 
     static func dismantleUIViewController(_ uiViewController: AUv3HostViewController, coordinator: ()) {
-        OrientationLock.shared.isLandscape = false
+        OrientationLock.shared.setLandscape(false)
     }
 }

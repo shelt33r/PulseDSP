@@ -62,6 +62,7 @@ import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.components.PulseMainTopBar
 import dev.shelt33r.pulsedsp.ui.components.ScanProgressCard
 import dev.shelt33r.pulsedsp.ui.theme.LocalOledMode
+import dev.shelt33r.pulsedsp.ui.theme.LocalScreenBackdropActive
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
@@ -96,13 +97,14 @@ fun HomeScreen(
     }
     val headerTitle = customHomeTitle.trim().ifEmpty { s.tabHome }
 
+    val screenBackdropActive = LocalScreenBackdropActive.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PulseTheme.Background)
+            .background(if (screenBackdropActive) Color.Transparent else PulseTheme.Background)
     ) {
         // Subtle static crimson radial glow
-        if (!LocalOledMode.current) {
+        if (!LocalOledMode.current && !screenBackdropActive) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

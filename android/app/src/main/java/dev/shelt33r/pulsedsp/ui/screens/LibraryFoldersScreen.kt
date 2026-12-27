@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
+import dev.shelt33r.pulsedsp.ui.theme.LocalScreenBackdropActive
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
 @Composable
@@ -68,10 +69,11 @@ fun LibraryFoldersScreen(
     }
     val importedCount = countsByTree[null] ?: 0
 
+    val screenBg = if (LocalScreenBackdropActive.current) Color.Transparent else PulseTheme.Background
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PulseTheme.Background)
+            .background(screenBg)
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),

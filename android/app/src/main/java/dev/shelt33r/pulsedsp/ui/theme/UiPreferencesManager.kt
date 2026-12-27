@@ -87,6 +87,21 @@ enum class LyricsAlignmentOption(val id: String) {
     }
 }
 
+enum class ScreenBlurStyle(val key: String) {
+    ARTWORK("artwork"),
+    ACCENT("accent");
+
+    fun localizedTitle(language: AppLanguage): String = when (this) {
+        ARTWORK -> if (language == AppLanguage.EN) "Track Artwork" else "Из обложки"
+        ACCENT -> if (language == AppLanguage.EN) "Accent Glow" else "Акцентное свечение"
+    }
+
+    companion object {
+        fun fromKey(key: String?): ScreenBlurStyle =
+            entries.firstOrNull { it.key == key } ?: ARTWORK
+    }
+}
+
 enum class ArtworkCornerOption(val radiusDp: Float) {
     ROUNDED(16f),
     SQUARE(0f);
@@ -176,6 +191,16 @@ class UiPreferencesManager(context: Context) {
     )
     val playerBackdropDarkness: StateFlow<Float> = _playerBackdropDarkness.asStateFlow()
 
+    private val _screenBlurEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_SCREEN_BLUR_ENABLED, false)
+    )
+    val screenBlurEnabled: StateFlow<Boolean> = _screenBlurEnabled.asStateFlow()
+
+    private val _screenBlurStyle = MutableStateFlow(
+        ScreenBlurStyle.fromKey(prefs.getString(KEY_SCREEN_BLUR_STYLE, null))
+    )
+    val screenBlurStyle: StateFlow<ScreenBlurStyle> = _screenBlurStyle.asStateFlow()
+
     private val _artworkCornerRadiusDp = MutableStateFlow(
         prefs.getFloat(KEY_ARTWORK_CORNER_RADIUS, 16f)
     )
@@ -187,7 +212,7 @@ class UiPreferencesManager(context: Context) {
     val lyricsFontOption: StateFlow<LyricsFontOption> = _lyricsFontOption.asStateFlow()
 
     private val _lyricsFontSizeSp = MutableStateFlow(
-        prefs.getFloat(KEY_LYRICS_FONT_SIZE, 25f).coerceIn(14f, 32f)
+        prefs.getFloat(KEY_LYRICS_FONT_SIZE, 27f).coerceIn(14f, 36f)
     )
     val lyricsFontSizeSp: StateFlow<Float> = _lyricsFontSizeSp.asStateFlow()
 
@@ -282,6 +307,18 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putFloat(KEY_PLAYER_BACKDROP_DARKNESS, clamped).apply()
     }
 
+    fun setScreenBlurEnabled(enabled: Boolean) {
+        if (_screenBlurEnabled.value == enabled) return
+        _screenBlurEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_SCREEN_BLUR_ENABLED, enabled).apply()
+    }
+
+    fun setScreenBlurStyle(style: ScreenBlurStyle) {
+        if (_screenBlurStyle.value == style) return
+        _screenBlurStyle.value = style
+        prefs.edit().putString(KEY_SCREEN_BLUR_STYLE, style.key).apply()
+    }
+
     fun setArtworkCornerRadiusDp(radiusDp: Float) {
         val clamped = if (radiusDp <= 0.5f) 0f else 16f
         if (_artworkCornerRadiusDp.value == clamped) return
@@ -296,7 +333,7 @@ class UiPreferencesManager(context: Context) {
     }
 
     fun setLyricsFontSizeSp(sizeSp: Float) {
-        val clamped = sizeSp.coerceIn(14f, 32f)
+        val clamped = sizeSp.coerceIn(14f, 36f)
         if (_lyricsFontSizeSp.value == clamped) return
         _lyricsFontSizeSp.value = clamped
         prefs.edit().putFloat(KEY_LYRICS_FONT_SIZE, clamped).apply()
@@ -324,6 +361,8 @@ class UiPreferencesManager(context: Context) {
         const val KEY_PLAYLIST_OLED_MODE = "playlist_oled_mode_enabled"
         const val KEY_PLAYER_BLUR = "player_blur_enabled"
         const val KEY_PLAYER_BACKDROP_DARKNESS = "player_backdrop_darkness"
+        const val KEY_SCREEN_BLUR_ENABLED = "screen_blur_enabled"
+        const val KEY_SCREEN_BLUR_STYLE = "screen_blur_style"
         const val KEY_ARTWORK_CORNER_RADIUS = "artwork_corner_radius_dp"
         const val KEY_LYRICS_FONT = "lyrics_font_family"
         const val KEY_LYRICS_FONT_SIZE = "lyrics_font_size_sp"

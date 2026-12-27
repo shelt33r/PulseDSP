@@ -26,6 +26,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 val LocalOledMode = staticCompositionLocalOf { false }
+val LocalScreenBackdropActive = staticCompositionLocalOf { false }
 
 object PulseTheme {
     val Accent = Color(0xFFE91E5A)

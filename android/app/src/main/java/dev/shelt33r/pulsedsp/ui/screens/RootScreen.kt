@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,6 +66,9 @@ import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.lyrics.LyricsManager
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
+import dev.shelt33r.pulsedsp.ui.components.ScreenAmbientBackdrop
+import dev.shelt33r.pulsedsp.ui.theme.LocalOledMode
+import dev.shelt33r.pulsedsp.ui.theme.LocalScreenBackdropActive
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import dev.shelt33r.pulsedsp.ui.theme.UiPreferencesManager
@@ -143,6 +147,9 @@ fun RootScreen(
     val playerBlurEnabled by uiPreferences.playerBlurEnabled.collectAsState()
     val playlistOledMode by uiPreferences.playlistOledModeEnabled.collectAsState()
     val playerBackdropDarkness by uiPreferences.playerBackdropDarkness.collectAsState()
+    val screenBlurEnabled by uiPreferences.screenBlurEnabled.collectAsState()
+    val screenBlurStyle by uiPreferences.screenBlurStyle.collectAsState()
+    val oledMode = LocalOledMode.current
     val artworkCornerRadiusDp by uiPreferences.artworkCornerRadiusDp.collectAsState()
     val lyricsFontOption by uiPreferences.lyricsFontOption.collectAsState()
     val lyricsFontSizeSp by uiPreferences.lyricsFontSizeSp.collectAsState()
@@ -215,6 +222,15 @@ fun RootScreen(
             .fillMaxSize()
             .background(PulseTheme.Background)
     ) {
+      if (screenBlurEnabled) {
+          ScreenAmbientBackdrop(
+              library = library,
+              track = currentTrack,
+              style = screenBlurStyle,
+              oledMode = oledMode
+          )
+      }
+      CompositionLocalProvider(LocalScreenBackdropActive provides screenBlurEnabled) {
       Box(modifier = Modifier.fillMaxSize()) {
         // Main Tab / Collection Content
         if (selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE) {
@@ -464,6 +480,7 @@ fun RootScreen(
             }
         }
 
+      }
       }
         AnimatedVisibility(
             visible = importBannerMessage != null,

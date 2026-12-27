@@ -5,6 +5,18 @@ import UIKit
 final class OrientationLock {
     static let shared = OrientationLock()
     var isLandscape: Bool = false
+
+    func setLandscape(_ landscape: Bool) {
+        isLandscape = landscape
+        let mask: UIInterfaceOrientationMask = landscape ? .landscape : .portrait
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            }
+            windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+        }
+    }
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
@@ -15,6 +27,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         PlaybackController.configureAudioSession()
         application.beginReceivingRemoteControlEvents()
         PlaybackController.registerRemoteCommandsIfNeeded()
+        URLCache.shared = URLCache(memoryCapacity: 12 * 1024 * 1024, diskCapacity: 32 * 1024 * 1024)
         LibraryManager.ensureDocumentsFolderVisible()
         return true
     }
@@ -40,8 +53,6 @@ struct PulseDSPApp: App {
         UserDefaults.standard.register(defaults: [
             PulseSettingsKeys.language: AppLanguage.systemDefault.rawValue
         ])
-        PlaybackController.configureAudioSession()
-        PlaybackController.registerRemoteCommandsIfNeeded()
         let lib = LibraryManager()
         let pb = PlaybackController(library: lib)
         PlaybackController.bindRemoteCommands(to: pb)

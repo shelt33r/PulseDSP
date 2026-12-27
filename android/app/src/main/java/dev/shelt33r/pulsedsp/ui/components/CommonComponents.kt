@@ -53,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -73,6 +75,7 @@ import dev.shelt33r.pulsedsp.ui.theme.ArtworkBackdropCache
 import dev.shelt33r.pulsedsp.ui.theme.BackdropResult
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+import dev.shelt33r.pulsedsp.ui.theme.ScreenBlurStyle
 
 private val ArtworkPlaceholderBrush = Brush.linearGradient(
     listOf(Color(0xFF2E2E32), Color(0xFF1A1A1E))
@@ -169,6 +172,7 @@ fun StaticBlurredBackdrop(
                     bitmap = it.bitmap.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Low,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -187,6 +191,55 @@ fun StaticBlurredBackdrop(
                     )
             )
         }
+    }
+}
+
+@Composable
+fun ScreenAmbientBackdrop(
+    library: LibraryManager,
+    track: Track?,
+    style: ScreenBlurStyle,
+    oledMode: Boolean
+) {
+    if (style == ScreenBlurStyle.ARTWORK && track != null) {
+        StaticBlurredBackdrop(
+            library = library,
+            track = track,
+            blurEnabled = true,
+            backdropDarkness = if (oledMode) 1.95f else 1.65f
+        )
+    } else {
+        val baseBg = PulseTheme.Background
+        val topAlpha = if (oledMode) 0.15f else 0.24f
+        val bottomAlpha = if (oledMode) 0.06f else 0.10f
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val topBrush = Brush.radialGradient(
+                        colors = listOf(
+                            PulseTheme.Accent.copy(alpha = topAlpha),
+                            PulseTheme.Accent.copy(alpha = topAlpha * 0.35f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.12f),
+                        radius = maxOf(size.width, size.height) * 0.65f
+                    )
+                    val bottomBrush = Brush.radialGradient(
+                        colors = listOf(
+                            PulseTheme.Accent.copy(alpha = bottomAlpha),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.85f, size.height * 0.88f),
+                        radius = maxOf(size.width, size.height) * 0.55f
+                    )
+                    onDrawBehind {
+                        drawRect(baseBg)
+                        drawRect(topBrush)
+                        drawRect(bottomBrush)
+                    }
+                }
+        )
     }
 }
 
