@@ -53,241 +53,18 @@ struct FullPlayerView: View {
 
             Group {
                 if isTwoPane {
-                    HStack(spacing: 28) {
-                        // Left pane (0.45): Top-left dismiss button + centered high-res square artwork
-                        ZStack {
-                            ArtworkImageView(
-                                track: track,
-                                cornerRadius: CGFloat(artworkCornerRadius),
-                                size: min(geo.size.width * 0.39, geo.size.height * 0.84)
-                            )
-                            .shadow(
-                                color: .black.opacity(playback.isPlaying ? 0.55 : 0.30),
-                                radius: playback.isPlaying ? 24 : 12,
-                                x: 0,
-                                y: 10
-                            )
-                            VStack {
-                                HStack {
-                                    Button {
-                                        onDismiss()
-                                    } label: {
-                                        Image(systemName: "chevron.down")
-                                            .font(.system(size: 18, weight: .bold))
-                                            .foregroundColor(.white)
-                                            .frame(width: 40, height: 40)
-                                            .background(Circle().fill(Color.black.opacity(0.35)))
-                                    }
-                                    Spacer()
-                                }
-                                Spacer()
-                            }
-                        }
-                        .frame(width: geo.size.width * 0.43)
-                        .frame(maxHeight: .infinity)
-
-                        // Right pane (0.55): Centered controls by default; smooth toggle to Lyrics or Queue
-                        Group {
-                            switch displayMode {
-                            case .artwork:
-                                ScrollView(showsIndicators: false) {
-                                    VStack(spacing: 20) {
-                                        // Balanced header: symmetric left spacer keeps title/artist optically centered
-                                        HStack(alignment: .center, spacing: 8) {
-                                            Color.clear.frame(width: 44, height: 44)
-                                            VStack(spacing: 4) {
-                                                Text(track?.title ?? "")
-                                                    .font(.system(size: 23, weight: .bold))
-                                                    .foregroundColor(.white)
-                                                    .multilineTextAlignment(.center)
-                                                    .lineLimit(2)
-                                                Text(track?.artist ?? "")
-                                                    .font(.system(size: 15, weight: .medium))
-                                                    .foregroundColor(.white.opacity(0.72))
-                                                    .multilineTextAlignment(.center)
-                                                    .lineLimit(1)
-                                            }
-                                            .frame(maxWidth: .infinity)
-
-                                            if let t = track {
-                                                Button {
-                                                    library.toggleFavorite(t)
-                                                } label: {
-                                                    Image(systemName: t.isFavorite ? "heart.fill" : "heart")
-                                                        .font(.system(size: 20, weight: .semibold))
-                                                        .foregroundColor(t.isFavorite ? Color(red: 1, green: 0.18, blue: 0.33) : .white.opacity(0.85))
-                                                        .frame(width: 44, height: 44)
-                                                }
-                                            } else {
-                                                Color.clear.frame(width: 44, height: 44)
-                                            }
-                                        }
-                                        .padding(.horizontal, 12)
-
-                                        PlayerControlsBar(
-                                            displayMode: $displayMode,
-                                            accentColor: accentColor,
-                                            onOpenDSP: { isDSPSheetPresented = true },
-                                            onOpenSleepTimer: { isSleepTimerDialogPresented = true },
-                                            sleepTimerActive: playback.isSleepTimerActive
-                                        )
-                                        .padding(.horizontal, 12)
-                                    }
-                                    .frame(minHeight: max(0, geo.size.height - 28))
-                                    .frame(maxWidth: .infinity, alignment: .center)
-                                }
-                                .transition(.opacity)
-
-                            case .lyrics:
-                                VStack(spacing: 8) {
-                                    HStack(alignment: .center, spacing: 8) {
-                                        Color.clear.frame(width: 40, height: 40)
-                                        VStack(spacing: 2) {
-                                            Text(track?.title ?? "")
-                                                .font(.system(size: 18, weight: .bold))
-                                                .foregroundColor(.white)
-                                                .multilineTextAlignment(.center)
-                                                .lineLimit(1)
-                                            Text(track?.artist ?? "")
-                                                .font(.system(size: 13.5, weight: .medium))
-                                                .foregroundColor(.white.opacity(0.68))
-                                                .multilineTextAlignment(.center)
-                                                .lineLimit(1)
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        if let t = track {
-                                            Button {
-                                                library.toggleFavorite(t)
-                                            } label: {
-                                                Image(systemName: t.isFavorite ? "heart.fill" : "heart")
-                                                    .font(.system(size: 18, weight: .semibold))
-                                                    .foregroundColor(t.isFavorite ? Color(red: 1, green: 0.18, blue: 0.33) : .white.opacity(0.8))
-                                                    .frame(width: 40, height: 40)
-                                            }
-                                        } else {
-                                            Color.clear.frame(width: 40, height: 40)
-                                        }
-                                    }
-                                    .padding(.horizontal, 12)
-
-                                    LyricsView(
-                                        onOpenEditor: { isLrcEditorPresented = true },
-                                        onRetrySearch: {
-                                            lyricsManager.loadLyrics(for: track, forceNetworkRetry: true)
-                                        }
-                                    )
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                                    PlayerSecondaryActionsRow(
-                                        displayMode: $displayMode,
-                                        onOpenDSP: { isDSPSheetPresented = true },
-                                        onOpenSleepTimer: { isSleepTimerDialogPresented = true },
-                                        sleepTimerActive: playback.isSleepTimerActive
-                                    )
-                                    .padding(.horizontal, 24)
-                                    .padding(.bottom, 6)
-                                }
-                                .transition(.opacity)
-
-                            case .queue:
-                                VStack(spacing: 8) {
-                                    Text(strings.queueLabel)
-                                        .font(.system(size: 18, weight: .bold))
-                                        .foregroundColor(.white)
-                                        .frame(maxWidth: .infinity, alignment: .center)
-                                        .padding(.horizontal, 12)
-
-                                    QueueView()
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                                    PlayerSecondaryActionsRow(
-                                        displayMode: $displayMode,
-                                        onOpenDSP: { isDSPSheetPresented = true },
-                                        onOpenSleepTimer: { isSleepTimerDialogPresented = true },
-                                        sleepTimerActive: playback.isSleepTimerActive
-                                    )
-                                    .padding(.horizontal, 24)
-                                    .padding(.bottom, 6)
-                                }
-                                .transition(.opacity)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .animation(.easeInOut(duration: 0.2), value: displayMode)
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 14)
+                    twoPaneContent(size: geo.size)
                 } else {
-                    VStack(spacing: 0) {
-                        headerBar
-
-                        // Main Content Area
-                        Group {
-                            switch displayMode {
-                            case .artwork:
-                                artworkModeContent
-                            case .lyrics:
-                                ZStack(alignment: .top) {
-                                    LyricsView(
-                                        onOpenEditor: { isLrcEditorPresented = true },
-                                        onRetrySearch: {
-                                            lyricsManager.loadLyrics(for: track, forceNetworkRetry: true)
-                                        }
-                                    )
-                                    // Upper swipe-down strip to close ONLY lyrics smoothly without dismissing player
-                                    Color.clear
-                                        .frame(height: 56)
-                                        .contentShape(Rectangle())
-                                        .gesture(lyricsOnlyDismissGesture)
-                                }
-                                .offset(y: lyricsDragOffset)
-                                .opacity(max(0.25, 1.0 - Double(lyricsDragOffset / 240.0)))
-                            case .queue:
-                                QueueView()
-                                    .offset(y: lyricsDragOffset)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                        // Shared Bottom Controls Bar
-                        PlayerControlsBar(
-                            displayMode: $displayMode,
-                            accentColor: accentColor,
-                            onOpenDSP: { isDSPSheetPresented = true }
-                        )
-                        .padding(.horizontal, 22)
-                        .padding(.bottom, 16)
-                        .padding(.top, 8)
-                    }
+                    portraitContent
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background {
-            StaticBlurredBackdropView(
-                track: track,
-                onAccentColor: { newColor in
-                    if accentColor != newColor {
-                        accentColor = newColor
-                    }
-                }
-            )
-            .clipShape(RoundedRectangle(cornerRadius: dragCornerRadius, style: .continuous))
-            .ignoresSafeArea()
-        }
+        .background { playerBackdrop }
         .contentShape(Rectangle())
         .offset(y: playerDragOffset)
         .gesture(artworkDismissGesture)
-        .onAppear {
-            if let t = track,
-               let cached = ArtworkBackdropCache.shared.cachedBackdrop(
-                   for: t.artworkFileName ?? t.id,
-                   blurIntensity: UserDefaults.standard.object(forKey: PulseSettingsKeys.playerBackdropBlurIntensity) as? Double ?? 0.67
-               ) {
-                accentColor = cached.accentColor
-            }
-            updateIdleTimer()
-        }
+        .onAppear(perform: handleAppear)
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
         }
@@ -309,37 +86,13 @@ struct FullPlayerView: View {
             isPresented: $isSleepTimerDialogPresented,
             titleVisibility: .visible
         ) {
-            ForEach([5, 10, 15, 30, 45, 60], id: \.self) { mins in
-                Button("\(mins) \(strings.isEnglish ? "min" : "мин")") {
-                    playback.startSleepTimer(minutes: mins)
-                }
-            }
-            Button(strings.isEnglish ? "End of track" : "До конца трека") {
-                playback.setSleepTimerEndOfTrack()
-            }
-            Button(strings.isEnglish ? "Custom…" : "Свой…") {
-                customSleepMinutesText = "20"
-                isCustomSleepAlertPresented = true
-            }
-            if playback.isSleepTimerActive {
-                Button(strings.isEnglish ? "Turn off" : "Выключить", role: .destructive) {
-                    playback.cancelSleepTimer()
-                }
-            }
-            Button(strings.cancel, role: .cancel) {}
+            sleepTimerDialogButtons
         }
         .alert(
             strings.isEnglish ? "Custom Sleep Timer" : "Свой таймер сна",
             isPresented: $isCustomSleepAlertPresented
         ) {
-            TextField(strings.isEnglish ? "Minutes" : "Минуты", text: $customSleepMinutesText)
-                .keyboardType(.numberPad)
-            Button(strings.done) {
-                if let mins = Int(customSleepMinutesText.trimmingCharacters(in: .whitespaces)), mins > 0 {
-                    playback.startSleepTimer(minutes: mins)
-                }
-            }
-            Button(strings.cancel, role: .cancel) {}
+            customSleepAlertContent
         }
         .sheet(isPresented: $isLrcEditorPresented) {
             if let t = track {
@@ -351,17 +104,305 @@ struct FullPlayerView: View {
         .fileImporter(
             isPresented: $isLrcImporterPresented,
             allowedContentTypes: [.data],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result,
-               let url = urls.first,
-               let t = track {
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                if let content = try? String(contentsOf: url, encoding: .utf8) {
-                    let parsed = lyricsManager.parseLrcWithCoreDSP(content)
-                    lyricsManager.saveLrc(lines: parsed, for: t)
+            allowsMultipleSelection: false,
+            onCompletion: handleLrcImport
+        )
+    }
+
+    private func twoPaneContent(size: CGSize) -> some View {
+        HStack(spacing: 28) {
+            twoPaneLeftPane(size: size)
+            twoPaneRightPane(size: size)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
+    }
+
+    private func twoPaneLeftPane(size: CGSize) -> some View {
+        ZStack {
+            ArtworkImageView(
+                track: track,
+                cornerRadius: CGFloat(artworkCornerRadius),
+                size: min(size.width * 0.39, size.height * 0.84)
+            )
+            .shadow(
+                color: .black.opacity(playback.isPlaying ? 0.55 : 0.30),
+                radius: playback.isPlaying ? 24 : 12,
+                x: 0,
+                y: 10
+            )
+            VStack {
+                HStack {
+                    Button {
+                        dismissPlayer()
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(Color.black.opacity(0.35)))
+                    }
+                    Spacer()
                 }
+                Spacer()
+            }
+        }
+        .frame(width: size.width * 0.43)
+        .frame(maxHeight: .infinity)
+    }
+
+    private func twoPaneRightPane(size: CGSize) -> some View {
+        Group {
+            switch displayMode {
+            case .artwork:
+                twoPaneArtworkPane(size: size)
+            case .lyrics:
+                twoPaneLyricsPane
+            case .queue:
+                twoPaneQueuePane
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.easeInOut(duration: 0.2), value: displayMode)
+    }
+
+    private func twoPaneArtworkPane(size: CGSize) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 20) {
+                twoPaneTrackHeader(
+                    titleSize: 23,
+                    artistSize: 15,
+                    artistOpacity: 0.72,
+                    titleLineLimit: 2,
+                    spacing: 4,
+                    buttonSize: 44,
+                    heartSize: 20,
+                    heartOpacity: 0.85
+                )
+
+                PlayerControlsBar(
+                    displayMode: $displayMode,
+                    accentColor: accentColor,
+                    onOpenDSP: { isDSPSheetPresented = true },
+                    onOpenSleepTimer: { isSleepTimerDialogPresented = true },
+                    sleepTimerActive: playback.isSleepTimerActive
+                )
+                .padding(.horizontal, 12)
+            }
+            .frame(minHeight: max(0, size.height - 28))
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .transition(.opacity)
+    }
+
+    private var twoPaneLyricsPane: some View {
+        VStack(spacing: 8) {
+            twoPaneTrackHeader(
+                titleSize: 18,
+                artistSize: 13.5,
+                artistOpacity: 0.68,
+                titleLineLimit: 1,
+                spacing: 2,
+                buttonSize: 40,
+                heartSize: 18,
+                heartOpacity: 0.8
+            )
+
+            LyricsView(
+                onOpenEditor: { isLrcEditorPresented = true },
+                onRetrySearch: {
+                    lyricsManager.loadLyrics(for: track, forceNetworkRetry: true)
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            PlayerSecondaryActionsRow(
+                displayMode: $displayMode,
+                onOpenDSP: { isDSPSheetPresented = true },
+                onOpenSleepTimer: { isSleepTimerDialogPresented = true },
+                sleepTimerActive: playback.isSleepTimerActive
+            )
+            .padding(.horizontal, 24)
+            .padding(.bottom, 6)
+        }
+        .transition(.opacity)
+    }
+
+    private var twoPaneQueuePane: some View {
+        VStack(spacing: 8) {
+            Text(strings.queueLabel)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, 12)
+
+            QueueView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            PlayerSecondaryActionsRow(
+                displayMode: $displayMode,
+                onOpenDSP: { isDSPSheetPresented = true },
+                onOpenSleepTimer: { isSleepTimerDialogPresented = true },
+                sleepTimerActive: playback.isSleepTimerActive
+            )
+            .padding(.horizontal, 24)
+            .padding(.bottom, 6)
+        }
+        .transition(.opacity)
+    }
+
+    private func twoPaneTrackHeader(
+        titleSize: CGFloat,
+        artistSize: CGFloat,
+        artistOpacity: Double,
+        titleLineLimit: Int,
+        spacing: CGFloat,
+        buttonSize: CGFloat,
+        heartSize: CGFloat,
+        heartOpacity: Double
+    ) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Color.clear.frame(width: buttonSize, height: buttonSize)
+            VStack(spacing: spacing) {
+                Text(track?.title ?? "")
+                    .font(.system(size: titleSize, weight: .bold))
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(titleLineLimit)
+                Text(track?.artist ?? "")
+                    .font(.system(size: artistSize, weight: .medium))
+                    .foregroundColor(.white.opacity(artistOpacity))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+
+            if let t = track {
+                let isFav = library.isFavorite(t)
+                Button {
+                    library.toggleFavorite(t)
+                } label: {
+                    Image(systemName: isFav ? "heart.fill" : "heart")
+                        .font(.system(size: heartSize, weight: .semibold))
+                        .foregroundColor(isFav ? Color(red: 1, green: 0.18, blue: 0.33) : .white.opacity(heartOpacity))
+                        .frame(width: buttonSize, height: buttonSize)
+                }
+            } else {
+                Color.clear.frame(width: buttonSize, height: buttonSize)
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private var portraitContent: some View {
+        VStack(spacing: 0) {
+            headerBar
+
+            Group {
+                switch displayMode {
+                case .artwork:
+                    artworkModeContent
+                case .lyrics:
+                    ZStack(alignment: .top) {
+                        LyricsView(
+                            onOpenEditor: { isLrcEditorPresented = true },
+                            onRetrySearch: {
+                                lyricsManager.loadLyrics(for: track, forceNetworkRetry: true)
+                            }
+                        )
+                        // Upper swipe-down strip to close ONLY lyrics smoothly without dismissing player
+                        Color.clear
+                            .frame(height: 56)
+                            .contentShape(Rectangle())
+                            .gesture(lyricsOnlyDismissGesture)
+                    }
+                    .offset(y: lyricsDragOffset)
+                    .opacity(max(0.25, 1.0 - Double(lyricsDragOffset / 240.0)))
+                case .queue:
+                    QueueView()
+                        .offset(y: lyricsDragOffset)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            PlayerControlsBar(
+                displayMode: $displayMode,
+                accentColor: accentColor,
+                onOpenDSP: { isDSPSheetPresented = true }
+            )
+            .padding(.horizontal, 22)
+            .padding(.bottom, 16)
+            .padding(.top, 8)
+        }
+    }
+
+    private var playerBackdrop: some View {
+        StaticBlurredBackdropView(
+            track: track,
+            onAccentColor: { newColor in
+                if accentColor != newColor {
+                    accentColor = newColor
+                }
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: dragCornerRadius, style: .continuous))
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private var sleepTimerDialogButtons: some View {
+        ForEach([5, 10, 15, 30, 45, 60], id: \.self) { mins in
+            Button("\(mins) \(strings.isEnglish ? "min" : "мин")") {
+                playback.startSleepTimer(minutes: mins)
+            }
+        }
+        Button(strings.isEnglish ? "End of track" : "До конца трека") {
+            playback.setSleepTimerEndOfTrack()
+        }
+        Button(strings.isEnglish ? "Custom…" : "Свой…") {
+            customSleepMinutesText = "20"
+            isCustomSleepAlertPresented = true
+        }
+        if playback.isSleepTimerActive {
+            Button(strings.isEnglish ? "Turn off" : "Выключить", role: .destructive) {
+                playback.cancelSleepTimer()
+            }
+        }
+        Button(strings.cancel, role: .cancel) {}
+    }
+
+    @ViewBuilder
+    private var customSleepAlertContent: some View {
+        TextField(strings.isEnglish ? "Minutes" : "Минуты", text: $customSleepMinutesText)
+            .keyboardType(.numberPad)
+        Button(strings.done) {
+            if let mins = Int(customSleepMinutesText.trimmingCharacters(in: .whitespaces)), mins > 0 {
+                playback.startSleepTimer(minutes: mins)
+            }
+        }
+        Button(strings.cancel, role: .cancel) {}
+    }
+
+    private func handleAppear() {
+        if let t = track,
+           let cached = ArtworkBackdropCache.shared.cachedBackdrop(
+               for: t.artworkFileName ?? t.id,
+               blurIntensity: UserDefaults.standard.object(forKey: PulseSettingsKeys.playerBackdropBlurIntensity) as? Double ?? 0.67
+           ) {
+            accentColor = cached.accentColor
+        }
+        updateIdleTimer()
+    }
+
+    private func handleLrcImport(_ result: Result<[URL], Error>) {
+        if case .success(let urls) = result,
+           let url = urls.first,
+           let t = track {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            if let content = try? String(contentsOf: url, encoding: .utf8) {
+                let parsed = lyricsManager.parseLrcWithCoreDSP(content)
+                lyricsManager.saveLrc(lines: parsed, for: t)
             }
         }
     }
