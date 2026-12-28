@@ -12,6 +12,48 @@ using pulsedsp_android::OboeAudioEngine;
 namespace {
 JavaVM* gJavaVm = nullptr;
 
+jstring utf8ToJString(JNIEnv* env, const std::string& utf8) {
+    if (!env) return nullptr;
+    std::u16string u16;
+    u16.reserve(utf8.size());
+    const unsigned char* s = reinterpret_cast<const unsigned char*>(utf8.data());
+    const size_t n = utf8.size();
+    size_t i = 0;
+    while (i < n) {
+        uint32_t cp = 0xFFFD;
+        const unsigned char b0 = s[i];
+        if (b0 < 0x80) {
+            cp = b0;
+            i += 1;
+        } else if ((b0 & 0xE0) == 0xC0 && i + 1 < n && (s[i + 1] & 0xC0) == 0x80) {
+            cp = ((b0 & 0x1F) << 6) | (s[i + 1] & 0x3F);
+            if (cp < 0x80) cp = 0xFFFD;
+            i += 2;
+        } else if ((b0 & 0xF0) == 0xE0 && i + 2 < n &&
+                   (s[i + 1] & 0xC0) == 0x80 && (s[i + 2] & 0xC0) == 0x80) {
+            cp = ((b0 & 0x0F) << 12) | ((s[i + 1] & 0x3F) << 6) | (s[i + 2] & 0x3F);
+            if (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
+            i += 3;
+        } else if ((b0 & 0xF8) == 0xF0 && i + 3 < n &&
+                   (s[i + 1] & 0xC0) == 0x80 && (s[i + 2] & 0xC0) == 0x80 && (s[i + 3] & 0xC0) == 0x80) {
+            cp = ((b0 & 0x07) << 18) | ((s[i + 1] & 0x3F) << 12) |
+                 ((s[i + 2] & 0x3F) << 6) | (s[i + 3] & 0x3F);
+            if (cp < 0x10000 || cp > 0x10FFFF) cp = 0xFFFD;
+            i += 4;
+        } else {
+            i += 1;
+        }
+        if (cp <= 0xFFFF) {
+            u16.push_back(static_cast<char16_t>(cp));
+        } else {
+            cp -= 0x10000;
+            u16.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
+            u16.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
+        }
+    }
+    return env->NewString(reinterpret_cast<const jchar*>(u16.data()), static_cast<jsize>(u16.size()));
+}
+
 struct JniCallbackHolder {
     jobject globalRef{nullptr};
     jmethodID onTrackFinishedMethod{nullptr};
@@ -145,9 +187,13 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCallbackTarget(
         bool attached = false;
         JNIEnv* jEnv = attachCurrentThreadIfNeeded(attached);
         if (jEnv && holder->globalRef && holder->onErrorMethod) {
-            jstring jMsg = jEnv->NewStringUTF(msg.c_str());
-            jEnv->CallVoidMethod(holder->globalRef, holder->onErrorMethod, jMsg);
-            jEnv->DeleteLocalRef(jMsg);
+            jstring jMsg = utf8ToJString(jEnv, msg);
+            if (jMsg && !jEnv->ExceptionCheck()) {
+                jEnv->CallVoidMethod(holder->globalRef, holder->onErrorMethod, jMsg);
+            }
+            if (jMsg) {
+                jEnv->DeleteLocalRef(jMsg);
+            }
             if (jEnv->ExceptionCheck()) {
                 jEnv->ExceptionClear();
             }
@@ -496,21 +542,33 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeParseLrc(
         return nullptr;
     }
 
+    bool failed = false;
     for (size_t i = 0; i < doc.lines.size(); ++i) {
-        jstring jText = env->NewStringUTF(doc.lines[i].text.c_str());
+        jstring jText = utf8ToJString(env, doc.lines[i].text);
         if (!jText || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
             if (jText) env->DeleteLocalRef(jText);
+            failed = true;
             break;
         }
         jobject item = env->NewObject(lineClass, ctor, static_cast<jlong>(doc.lines[i].timeMs), jText);
         if (!item || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
             if (item) env->DeleteLocalRef(item);
             env->DeleteLocalRef(jText);
+            failed = true;
             break;
         }
         env->SetObjectArrayElement(result, static_cast<jsize>(i), item);
         env->DeleteLocalRef(jText);
         env->DeleteLocalRef(item);
+    }
+
+    if (failed) {
+        env->DeleteLocalRef(result);
+        jobjectArray empty = env->NewObjectArray(0, lineClass, nullptr);
+        env->DeleteLocalRef(lineClass);
+        return empty;
     }
 
     env->DeleteLocalRef(lineClass);

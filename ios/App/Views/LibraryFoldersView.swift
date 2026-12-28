@@ -76,7 +76,7 @@ struct LibraryFoldersView: View {
 
     @ViewBuilder
     private func folderListView(groups: [FolderGroup]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                 if index > 0 {
                     Divider()

@@ -43,7 +43,7 @@ final class PlaylistManager: ObservableObject {
     }
 
     func resolveItems(for playlist: PlaylistRecord, libraryTracks: [Track]) -> [ResolvedPlaylistItem] {
-        let byId = Dictionary(uniqueKeysWithValues: libraryTracks.map { ($0.id, $0) })
+        let byId = Dictionary(libraryTracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return playlist.items
             .sorted { $0.position < $1.position }
             .map { item in

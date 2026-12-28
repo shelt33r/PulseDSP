@@ -20,7 +20,7 @@ struct LibraryAlbumsView: View {
         ZStack {
             ScreenAmbientBackdropView(track: playback.currentTrack)
 
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 topBar
 
                 ScrollView {
@@ -63,7 +63,7 @@ struct LibraryAlbumsView: View {
 
     @ViewBuilder
     private func albumListView(albums: [AlbumGroup]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
                 if index > 0 {
                     Divider()

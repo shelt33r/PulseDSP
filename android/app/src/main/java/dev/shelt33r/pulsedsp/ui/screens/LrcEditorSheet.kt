@@ -299,7 +299,11 @@ fun LrcEditorSheet(
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 8.dp)
             ) {
-                itemsIndexed(lines, key = { _, item -> item.id }) { idx, line ->
+                itemsIndexed(
+                    items = lines,
+                    key = { _, item -> item.id },
+                    contentType = { _, _ -> "lrc_line" }
+                ) { idx, line ->
                     val isSelected = idx == selectedIndex
                     val isPlayingLine = idx == playingIndex
                     Row(

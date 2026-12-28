@@ -107,6 +107,7 @@ import dev.shelt33r.pulsedsp.ui.theme.ScreenBlurStyle
 import dev.shelt33r.pulsedsp.ui.theme.UiPreferencesManager
 import dev.shelt33r.pulsedsp.ui.theme.localizedSubtitle
 import dev.shelt33r.pulsedsp.ui.theme.localizedTitle
+import dev.shelt33r.pulsedsp.ui.theme.LayoutMode
 import dev.shelt33r.pulsedsp.ui.theme.oledCardBorder
 import dev.shelt33r.pulsedsp.ui.theme.toFontFamily
 import java.util.Locale
@@ -150,6 +151,8 @@ fun SettingsSheet(
     val playlistOledMode by uiPreferences.playlistOledModeEnabled.collectAsState()
     val playerBlur by uiPreferences.playerBlurEnabled.collectAsState()
     val backdropDarkness by uiPreferences.playerBackdropDarkness.collectAsState()
+    val blurIntensity by uiPreferences.playerBlurIntensity.collectAsState()
+    val layoutMode by uiPreferences.layoutMode.collectAsState()
     val screenBlurEnabled by uiPreferences.screenBlurEnabled.collectAsState()
     val screenBlurStyle by uiPreferences.screenBlurStyle.collectAsState()
     val artworkCornerRadius by uiPreferences.artworkCornerRadiusDp.collectAsState()
@@ -204,6 +207,8 @@ fun SettingsSheet(
                     put("playlistOledModeEnabled", playlistOledMode)
                     put("playerBlurEnabled", playerBlur)
                     put("playerBackdropDarkness", backdropDarkness.toDouble())
+                    put("playerBlurIntensity", blurIntensity.toDouble())
+                    put("layoutMode", layoutMode.key)
                     put("screenBlurEnabled", screenBlurEnabled)
                     put("screenBlurStyle", screenBlurStyle.key)
                     put("powerSavingModeEnabled", powerSavingMode)
@@ -273,6 +278,8 @@ fun SettingsSheet(
                 if (a.has("playlistOledModeEnabled")) uiPreferences.setPlaylistOledModeEnabled(a.optBoolean("playlistOledModeEnabled"))
                 if (a.has("playerBlurEnabled")) uiPreferences.setPlayerBlurEnabled(a.optBoolean("playerBlurEnabled"))
                 if (a.has("playerBackdropDarkness")) uiPreferences.setPlayerBackdropDarkness(a.optDouble("playerBackdropDarkness", 0.75).toFloat())
+                if (a.has("playerBlurIntensity")) uiPreferences.setPlayerBlurIntensity(a.optDouble("playerBlurIntensity", 0.67).toFloat())
+                if (a.has("layoutMode")) uiPreferences.setLayoutMode(LayoutMode.fromKey(a.optString("layoutMode")))
                 if (a.has("screenBlurEnabled")) uiPreferences.setScreenBlurEnabled(a.optBoolean("screenBlurEnabled"))
                 if (a.has("screenBlurStyle")) uiPreferences.setScreenBlurStyle(ScreenBlurStyle.fromKey(a.optString("screenBlurStyle")))
                 if (a.has("powerSavingModeEnabled")) uiPreferences.setPowerSavingMode(a.optBoolean("powerSavingModeEnabled"))
@@ -416,6 +423,91 @@ fun SettingsSheet(
                                 inactiveTrackColor = Color.White.copy(alpha = 0.18f)
                             )
                         )
+                    }
+
+                    HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = s.settingsBlurIntensity,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${(blurIntensity * 100).roundToInt()}%",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.65f)
+                            )
+                        }
+                        Slider(
+                            value = blurIntensity,
+                            onValueChange = { uiPreferences.setPlayerBlurIntensity(it) },
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = PulseTheme.Accent,
+                                activeTrackColor = PulseTheme.Accent,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                            )
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                // Layout mode selector: Auto / Phone / Tablet
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = s.settingsLayoutMode,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        LayoutMode.entries.forEach { mode ->
+                            val selected = mode == layoutMode
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(
+                                        if (selected) PulseTheme.Accent else Color.Transparent,
+                                        RoundedCornerShape(9.dp)
+                                    )
+                                    .clickable { uiPreferences.setLayoutMode(mode) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode.localizedTitle(language),
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.7f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
 

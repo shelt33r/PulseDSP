@@ -24,14 +24,26 @@ private struct PersistedPlaybackState: Codable {
     let longTrackPositions: [String: TimeInterval]?
 }
 
+final class PlaybackProgressModel: ObservableObject {
+    @Published var currentTime: TimeInterval = 0
+    @Published var duration: TimeInterval = 0
+}
+
 @MainActor
 final class PlaybackController: ObservableObject {
     @Published private(set) var queue: [Track] = []
     @Published private(set) var currentIndex: Int = -1
     @Published private(set) var currentTrack: Track?
     @Published private(set) var isPlaying: Bool = false
-    @Published private(set) var currentTime: TimeInterval = 0
-    @Published private(set) var duration: TimeInterval = 0
+    let progress = PlaybackProgressModel()
+    var currentTime: TimeInterval {
+        get { progress.currentTime }
+        set { progress.currentTime = newValue }
+    }
+    var duration: TimeInterval {
+        get { progress.duration }
+        set { progress.duration = newValue }
+    }
     @Published var isShuffleEnabled: Bool = false
     @Published var repeatMode: RepeatMode = .off {
         didSet {
@@ -84,6 +96,16 @@ final class PlaybackController: ObservableObject {
     private var originalQueueBeforeShuffle: [Track] = []
     private var isRestoringState: Bool = false
     private var hasUserPlaybackAction: Bool = false
+
+    deinit {
+        uiTimer?.invalidate()
+        uiTimer = nil
+        sleepDispatchTimer?.cancel()
+        sleepDispatchTimer = nil
+        sleepFadeTask?.cancel()
+        sleepFadeTask = nil
+        engine.shutdown()
+    }
 
     private var playbackStateURL: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -612,7 +634,7 @@ final class PlaybackController: ObservableObject {
 
         let allTracks = library?.tracks ?? []
         guard !allTracks.isEmpty else { return }
-        let byId = Dictionary(uniqueKeysWithValues: allTracks.map { ($0.id, $0) })
+        let byId = Dictionary(allTracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         let restoredQueue = saved.queueTrackIds.compactMap { byId[$0] }
         guard !restoredQueue.isEmpty else { return }
@@ -750,11 +772,12 @@ final class PlaybackController: ObservableObject {
     private func prewarmBackdrop(for track: Track) {
         let blurEnabled = UserDefaults.standard.object(forKey: PulseSettingsKeys.playerBlurEnabled) as? Bool ?? true
         guard blurEnabled, let library = library else { return }
+        let intensity = UserDefaults.standard.object(forKey: PulseSettingsKeys.playerBackdropBlurIntensity) as? Double ?? 0.67
         let key = track.artworkFileName ?? track.id
-        if ArtworkBackdropCache.shared.cachedBackdrop(for: key) != nil { return }
+        if ArtworkBackdropCache.shared.cachedBackdrop(for: key, blurIntensity: intensity) != nil { return }
         Task { @MainActor in
             guard let art = await library.loadArtworkAsync(for: track) else { return }
-            ArtworkBackdropCache.shared.backdrop(for: key, sourceImage: art) { _ in }
+            ArtworkBackdropCache.shared.backdrop(for: key, sourceImage: art, blurIntensity: intensity) { _ in }
         }
     }
 

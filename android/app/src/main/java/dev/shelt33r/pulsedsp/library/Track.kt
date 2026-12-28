@@ -1,5 +1,6 @@
 package dev.shelt33r.pulsedsp.library
 
+import androidx.compose.runtime.Immutable
 import java.util.Locale
 
 enum class TrackSortOrder(val rawValue: String, val displayTitle: String) {
@@ -15,6 +16,7 @@ enum class TrackSortOrder(val rawValue: String, val displayTitle: String) {
     }
 }
 
+@Immutable
 data class Track(
     val id: String,              // Content/File URI string
     val uriString: String,

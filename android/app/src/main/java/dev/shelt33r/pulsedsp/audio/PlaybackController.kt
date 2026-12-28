@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1076,6 +1077,8 @@ class PlaybackController(
         focusAndNoisy.unregisterAudioDeviceCallback()
         focusAndNoisy.abandonFocus()
         sessionManager.closeSession()
+        replayGainManager.release()
+        scope.cancel()
         engine.destroy()
     }
 

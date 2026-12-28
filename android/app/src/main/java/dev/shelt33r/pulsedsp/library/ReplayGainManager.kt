@@ -18,6 +18,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -253,6 +254,11 @@ class ReplayGainManager(
         scanJob = null
         _isScanning.value = false
         _scanProgress.value = null
+    }
+
+    fun release() {
+        cancelScan()
+        scope.cancel()
     }
 
     /** Clears only LoudnessMeter-measured entries, keeping values read from embedded file tags. */

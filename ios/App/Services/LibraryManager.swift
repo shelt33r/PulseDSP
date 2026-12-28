@@ -117,9 +117,9 @@ final class LibraryManager: ObservableObject {
 
     init() {
         artworkMemCache.countLimit = 80
-        artworkMemCache.totalCostLimit = 10 * 1024 * 1024
+        artworkMemCache.totalCostLimit = 20 * 1024 * 1024
         thumbnailMemCache.countLimit = 160
-        thumbnailMemCache.totalCostLimit = 6 * 1024 * 1024
+        thumbnailMemCache.totalCostLimit = 12 * 1024 * 1024
         if let rawSort = UserDefaults.standard.string(forKey: Self.sortOrderKey),
            let saved = TrackSortOrder(rawValue: rawSort) {
             self.sortOrder = saved
@@ -153,7 +153,7 @@ final class LibraryManager: ObservableObject {
     func upsertImportedTracks(_ imported: [Track]) {
         guard !imported.isEmpty else { return }
         ensureDirectories()
-        var byId = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) })
+        var byId = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         for track in imported {
             byId[track.id] = track
         }
@@ -917,7 +917,7 @@ final class LibraryManager: ObservableObject {
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceShouldCacheImmediately: true,
                     kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 128
+                    kCGImageSourceThumbnailMaxPixelSize: 360
                 ]
                 if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) {
                     return UIImage(cgImage: cgThumb)
@@ -958,7 +958,7 @@ final class LibraryManager: ObservableObject {
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 128
+                kCGImageSourceThumbnailMaxPixelSize: 360
             ]
             if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) {
                 let thumb = UIImage(cgImage: cgThumb)
@@ -1545,7 +1545,7 @@ final class LibraryManager: ObservableObject {
 
     private nonisolated static func saveCompressedArtwork(data: Data, relId: String, artworkDir: URL) -> String? {
         guard let image = UIImage(data: data) else { return nil }
-        let maxSide: CGFloat = 600
+        let maxSide: CGFloat = 1024
         let longest = max(image.size.width, image.size.height)
         guard longest > 0 else { return nil }
 
@@ -1568,7 +1568,7 @@ final class LibraryManager: ObservableObject {
             rendered = image
         }
 
-        guard let jpeg = rendered.jpegData(compressionQuality: 0.88) else { return nil }
+        guard let jpeg = rendered.jpegData(compressionQuality: 0.92) else { return nil }
         let hash = String(relId.hashValue, radix: 16).replacingOccurrences(of: "-", with: "n")
         let fileName = "art_\(hash).jpg"
         let outURL = artworkDir.appendingPathComponent(fileName)

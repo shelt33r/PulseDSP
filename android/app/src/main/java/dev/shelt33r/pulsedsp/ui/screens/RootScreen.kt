@@ -41,7 +41,15 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import dev.shelt33r.pulsedsp.ui.components.SwipeBackContainer
+import dev.shelt33r.pulsedsp.ui.theme.LocalLayoutConfig
+import dev.shelt33r.pulsedsp.ui.theme.rememberPulseLayoutConfig
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +57,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,17 +127,17 @@ fun RootScreen(
     onHighFreqProgressChange: (Boolean) -> Unit = {}
 ) {
     val s = LocalStrings.current
-    var selectedTab by remember { mutableStateOf(AppTab.HOME) }
-    var activeCollection by remember { mutableStateOf(LibraryCollection.NONE) }
+    var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+    var activeCollection by rememberSaveable { mutableStateOf(LibraryCollection.NONE) }
     var selectedFolder by remember { mutableStateOf<FolderSelection?>(null) }
-    var selectedAlbumKey by remember { mutableStateOf<String?>(null) }
-    var selectedArtistName by remember { mutableStateOf<String?>(null) }
-    var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+    var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedArtistName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeHomePlaylist by remember { mutableStateOf<HomePlaylistTarget?>(null) }
-    var isHomeSearchOpen by remember { mutableStateOf(false) }
-    var isPlayerOpen by remember { mutableStateOf(false) }
-    var isDspOpen by remember { mutableStateOf(false) }
-    var isSettingsOpen by remember { mutableStateOf(false) }
+    var isHomeSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var isPlayerOpen by rememberSaveable { mutableStateOf(false) }
+    var isDspOpen by rememberSaveable { mutableStateOf(false) }
+    var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var lrcEditorTrack by remember { mutableStateOf<Track?>(null) }
 
     val tracks by library.tracks.collectAsState()
@@ -147,6 +156,9 @@ fun RootScreen(
     val playerBlurEnabled by uiPreferences.playerBlurEnabled.collectAsState()
     val playlistOledMode by uiPreferences.playlistOledModeEnabled.collectAsState()
     val playerBackdropDarkness by uiPreferences.playerBackdropDarkness.collectAsState()
+    val playerBlurIntensity by uiPreferences.playerBlurIntensity.collectAsState()
+    val layoutMode by uiPreferences.layoutMode.collectAsState()
+    val layoutConfig = rememberPulseLayoutConfig(layoutMode, uiPreferences.detectedIsTablet)
     val screenBlurEnabled by uiPreferences.screenBlurEnabled.collectAsState()
     val screenBlurStyle by uiPreferences.screenBlurStyle.collectAsState()
     val oledMode = LocalOledMode.current
@@ -214,9 +226,41 @@ fun RootScreen(
         }
     }
 
+    val useSideNav = layoutConfig.isTabletLayout || layoutConfig.isLandscape
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomContentPadding = navBarBottom + if (currentTrack != null) 154.dp else 84.dp
+    val bottomContentPadding = navBarBottom + if (useSideNav) {
+        if (currentTrack != null) 88.dp else 20.dp
+    } else {
+        if (currentTrack != null) 154.dp else 84.dp
+    }
 
+    val selectTabAction: (AppTab) -> Unit = { tab ->
+        if (tab == AppTab.SETTINGS) {
+            isSettingsOpen = true
+        } else {
+            if (tab == AppTab.HOME) {
+                activeHomePlaylist = null
+                isHomeSearchOpen = false
+            }
+            if (tab == AppTab.LIBRARY) {
+                isHomeSearchOpen = false
+                selectedFolder = null
+                selectedAlbumKey = null
+                selectedArtistName = null
+                if (selectedTab == AppTab.LIBRARY) {
+                    activeCollection = LibraryCollection.NONE
+                }
+            } else {
+                selectedFolder = null
+                selectedAlbumKey = null
+                selectedArtistName = null
+                activeCollection = LibraryCollection.NONE
+            }
+            selectedTab = tab
+        }
+    }
+
+    CompositionLocalProvider(LocalLayoutConfig provides layoutConfig) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -227,13 +271,69 @@ fun RootScreen(
               library = library,
               track = currentTrack,
               style = screenBlurStyle,
-              oledMode = oledMode
+              oledMode = oledMode,
+              blurIntensity = playerBlurIntensity
           )
       }
       CompositionLocalProvider(LocalScreenBackdropActive provides screenBlurEnabled) {
-      Box(modifier = Modifier.fillMaxSize()) {
+      Row(modifier = Modifier.fillMaxSize()) {
+        if (useSideNav) {
+            NavigationRail(
+                containerColor = if (oledMode) Color.Black else Color(0xFF141418),
+                contentColor = Color.White,
+                modifier = Modifier.statusBarsPadding().navigationBarsPadding()
+            ) {
+                Spacer(Modifier.height(12.dp))
+                val railColors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = PulseTheme.Accent,
+                    selectedTextColor = PulseTheme.Accent,
+                    unselectedIconColor = Color.White.copy(alpha = 0.65f),
+                    unselectedTextColor = Color.White.copy(alpha = 0.65f),
+                    indicatorColor = PulseTheme.Accent.copy(alpha = 0.16f)
+                )
+                val activeTab = if (isSettingsOpen) AppTab.SETTINGS else selectedTab
+                NavigationRailItem(
+                    selected = activeTab == AppTab.HOME,
+                    onClick = { selectTabAction(AppTab.HOME) },
+                    icon = { Icon(Icons.Rounded.Home, contentDescription = s.tabHome) },
+                    label = { Text(s.tabHome, maxLines = 1) },
+                    colors = railColors
+                )
+                NavigationRailItem(
+                    selected = activeTab == AppTab.LIBRARY,
+                    onClick = { selectTabAction(AppTab.LIBRARY) },
+                    icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = s.tabLibrary) },
+                    label = { Text(s.tabLibrary, maxLines = 1) },
+                    colors = railColors
+                )
+                NavigationRailItem(
+                    selected = activeTab == AppTab.SETTINGS,
+                    onClick = { selectTabAction(AppTab.SETTINGS) },
+                    icon = { Icon(Icons.Rounded.Settings, contentDescription = s.tabSettings) },
+                    label = { Text(s.tabSettings, maxLines = 1) },
+                    colors = railColors
+                )
+            }
+        }
+      Box(modifier = Modifier.weight(1f).fillMaxSize()) {
         // Main Tab / Collection Content
         if (selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE) {
+            val onCollectionBack: () -> Unit = {
+                when (activeCollection) {
+                    LibraryCollection.FOLDERS -> if (selectedFolder != null) selectedFolder = null else activeCollection = LibraryCollection.NONE
+                    LibraryCollection.PLAYLISTS -> if (selectedPlaylistId != null) selectedPlaylistId = null else activeCollection = LibraryCollection.NONE
+                    LibraryCollection.ALBUMS -> if (selectedAlbumKey != null) selectedAlbumKey = null else activeCollection = LibraryCollection.NONE
+                    LibraryCollection.ARTIST -> {
+                        selectedArtistName = null
+                        activeCollection = LibraryCollection.NONE
+                    }
+                    else -> activeCollection = LibraryCollection.NONE
+                }
+            }
+            SwipeBackContainer(
+                enabled = !isPlayerOpen && !isDspOpen && !isSettingsOpen,
+                onBack = onCollectionBack
+            ) {
             when (activeCollection) {
                 LibraryCollection.FOLDERS -> {
                     val folderTarget = selectedFolder
@@ -373,6 +473,7 @@ fun RootScreen(
                 }
                 LibraryCollection.NONE -> Unit
             }
+            }
         } else if (isHomeSearchOpen) {
             SearchScreen(
                 library = library,
@@ -482,6 +583,7 @@ fun RootScreen(
 
       }
       }
+      }
         AnimatedVisibility(
             visible = importBannerMessage != null,
             enter = fadeIn() + slideInVertically { -it },
@@ -528,7 +630,9 @@ fun RootScreen(
         ) {
             currentTrack?.let { track ->
                 val totalDur = maxOf(0.1, if (duration > 0.0) duration else track.durationSec)
-                val progress: () -> Float = { (currentTimeState.value / totalDur).toFloat().coerceIn(0f, 1f) }
+                val progress: () -> Float = remember(currentTimeState, totalDur) {
+                    { (currentTimeState.value / totalDur).toFloat().coerceIn(0f, 1f) }
+                }
                 MiniPlayerCapsule(
                     library = library,
                     track = track,
@@ -541,34 +645,12 @@ fun RootScreen(
                 )
             }
 
-            CapsuleTabBar(
-                selectedTab = if (isSettingsOpen) AppTab.SETTINGS else selectedTab,
-                onSelectTab = { tab ->
-                    if (tab == AppTab.SETTINGS) {
-                        isSettingsOpen = true
-                        return@CapsuleTabBar
-                    }
-                    if (tab == AppTab.HOME) {
-                        activeHomePlaylist = null
-                        isHomeSearchOpen = false
-                    }
-                    if (tab == AppTab.LIBRARY) {
-                        isHomeSearchOpen = false
-                        selectedFolder = null
-                        selectedAlbumKey = null
-                        selectedArtistName = null
-                        if (selectedTab == AppTab.LIBRARY) {
-                            activeCollection = LibraryCollection.NONE
-                        }
-                    } else {
-                        selectedFolder = null
-                        selectedAlbumKey = null
-                        selectedArtistName = null
-                        activeCollection = LibraryCollection.NONE
-                    }
-                    selectedTab = tab
-                }
-            )
+            if (!useSideNav) {
+                CapsuleTabBar(
+                    selectedTab = if (isSettingsOpen) AppTab.SETTINGS else selectedTab,
+                    onSelectTab = selectTabAction
+                )
+            }
         }
 
         // Full-Screen Player Modal
@@ -587,6 +669,7 @@ fun RootScreen(
                 powerSavingMode = powerSavingMode,
                 playerBlurEnabled = playerBlurEnabled,
                 backdropDarkness = playerBackdropDarkness,
+                blurIntensity = playerBlurIntensity,
                 artworkCornerRadiusDp = artworkCornerRadiusDp,
                 lyricsFontOption = lyricsFontOption,
                 lyricsFontSizeSp = lyricsFontSizeSp,
@@ -640,6 +723,7 @@ fun RootScreen(
             onDismiss = { lrcEditorTrack = null }
         )
     }
+    }
 }
 
 @Composable
@@ -664,7 +748,6 @@ private fun MiniPlayerCapsule(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(14.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
             .background(Color.Black)
             .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
@@ -676,10 +759,12 @@ private fun MiniPlayerCapsule(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val miniArtSizePx = with(androidx.compose.ui.platform.LocalDensity.current) { 42.dp.roundToPx() }
             ArtworkImage(
                 library = library,
                 track = track,
                 cornerRadius = 8.dp,
+                targetSizePx = miniArtSizePx,
                 modifier = Modifier.size(42.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -747,8 +832,12 @@ private fun MiniPlayerCapsule(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(progress().coerceAtLeast(0.01f))
+                    .fillMaxWidth()
                     .height(2.5.dp)
+                    .graphicsLayer {
+                        scaleX = progress().coerceIn(0.01f, 1f)
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
                     .background(PulseTheme.Accent)
             )
         }
@@ -771,7 +860,6 @@ private fun CapsuleTabBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(14.dp, CircleShape)
             .clip(CircleShape)
             .background(Color.Black)
             .border(0.5.dp, Color.White.copy(alpha = 0.10f), CircleShape)

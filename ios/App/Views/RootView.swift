@@ -1,5 +1,19 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
+
+// Re-enable native interactive edge-swipe back gesture on NavigationStack destinations
+// even when `.toolbar(.hidden, for: .navigationBar)` is applied.
+extension UINavigationController: UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        return viewControllers.count > 1
+    }
+}
 
 enum AppTab: Int, CaseIterable, Sendable {
     case home = 0
@@ -27,12 +41,26 @@ struct RootView: View {
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var lyricsManager: LyricsManager
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @StateObject private var incomingImporter = IncomingImportHandler()
 
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
     @AppStorage(PulseSettingsKeys.importExternalLrcEnabled) private var importExternalLrcEnabled: Bool = false
+    @AppStorage(PulseSettingsKeys.layoutMode) private var layoutModeRaw: String = PulseLayoutMode.auto.rawValue
+
+    private var isTabletLayout: Bool {
+        switch PulseLayoutMode(rawValue: layoutModeRaw) ?? .auto {
+        case .tablet: return true
+        case .phone: return false
+        case .auto:
+            if UserDefaults.standard.object(forKey: PulseSettingsKeys.detectedIsTablet) != nil {
+                return UserDefaults.standard.bool(forKey: PulseSettingsKeys.detectedIsTablet)
+            }
+            return UIDevice.current.userInterfaceIdiom == .pad
+        }
+    }
 
     @State private var selectedTab: AppTab = .home
     @State private var libraryNavigationPath: [LibraryRoute] = []
@@ -80,13 +108,68 @@ struct RootView: View {
     }
 
     private var rootLayout: some View {
-        ZStack(alignment: .bottom) {
-            PulseTheme.background(oled: oledModeEnabled)
-                .ignoresSafeArea()
-            tabContent
-            statusBanner
-            bottomChrome
-            playerOverlay
+        GeometryReader { geo in
+            let useSideNav = isTabletLayout || geo.size.width > geo.size.height
+            ZStack(alignment: .bottom) {
+                PulseTheme.background(oled: oledModeEnabled)
+                    .ignoresSafeArea()
+                if useSideNav {
+                    HStack(spacing: 0) {
+                        tabletSidebarRail
+                        ZStack(alignment: .bottom) {
+                            tabContent
+                            statusBanner
+                            if playback.currentTrack != nil {
+                                miniPlayer
+                                    .padding(.bottom, 10)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else {
+                    ZStack(alignment: .bottom) {
+                        tabContent
+                        statusBanner
+                        bottomChrome
+                    }
+                }
+                playerOverlay
+            }
+        }
+    }
+
+    private var tabletSidebarRail: some View {
+        VStack(spacing: 14) {
+            Spacer().frame(height: 12)
+            ForEach(AppTab.allCases, id: \.rawValue) { tab in
+                let activeTab = isSettingsPresented ? .settings : selectedTab
+                let isSelected = activeTab == tab
+                Button {
+                    selectTab(tab)
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: tab.systemImage)
+                            .font(.system(size: 19, weight: .medium))
+                        Text(tab.localizedTitle(strings))
+                            .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(isSelected ? PulseTheme.accent : Color.white.opacity(0.68))
+                    .frame(width: 68, height: 56)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(isSelected ? PulseTheme.accent.opacity(0.18) : Color.clear)
+                    )
+                }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 6)
+        .background(oledModeEnabled ? Color.black : Color(red: 0.08, green: 0.08, blue: 0.10))
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(oledModeEnabled ? PulseTheme.oledBorderColor : Color.white.opacity(0.08))
+                .frame(width: 0.5)
         }
     }
 
@@ -338,16 +421,32 @@ struct RootView: View {
     }
 }
 
+struct MiniPlayerProgressBar: View {
+    @ObservedObject var progress: PlaybackProgressModel
+
+    private var ratio: Double {
+        guard progress.duration > 0 else { return 0 }
+        return min(1.0, max(0.0, progress.currentTime / progress.duration))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.white.opacity(0.12))
+                Rectangle()
+                    .fill(PulseTheme.accent)
+                    .frame(width: max(geo.size.width * 0.01, geo.size.width * ratio))
+            }
+        }
+        .frame(height: 2.5)
+    }
+}
+
 struct MiniPlayerView: View {
     @EnvironmentObject private var playback: PlaybackController
     let track: Track
     let oledModeEnabled: Bool
     let onTap: () -> Void
-
-    private var progress: Double {
-        guard playback.duration > 0 else { return 0 }
-        return min(1.0, max(0.0, playback.currentTime / playback.duration))
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -397,15 +496,7 @@ struct MiniPlayerView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(Color.white.opacity(0.12))
-                    Rectangle()
-                        .fill(PulseTheme.accent)
-                        .frame(width: max(geo.size.width * 0.01, geo.size.width * progress))
-                }
-            }
-            .frame(height: 2.5)
+            MiniPlayerProgressBar(progress: playback.progress)
         }
         .background(Color.black)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -413,7 +504,6 @@ struct MiniPlayerView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(oledModeEnabled ? PulseTheme.oledBorderColor : Color.white.opacity(0.10), lineWidth: 0.5)
         )
-        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
     }
@@ -455,6 +545,5 @@ struct CapsuleTabBar: View {
         .overlay(
             Capsule().stroke(oledModeEnabled ? PulseTheme.oledBorderColor : Color.white.opacity(0.10), lineWidth: 0.5)
         )
-        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
     }
 }

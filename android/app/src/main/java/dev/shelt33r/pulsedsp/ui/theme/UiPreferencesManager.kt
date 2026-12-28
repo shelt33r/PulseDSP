@@ -112,13 +112,31 @@ enum class ArtworkCornerOption(val radiusDp: Float) {
     }
 }
 
+enum class LayoutMode(val key: String) {
+    AUTO("auto"),
+    PHONE("phone"),
+    TABLET("tablet");
+
+    fun localizedTitle(language: AppLanguage): String = when (this) {
+        AUTO -> if (language == AppLanguage.EN) "Auto" else "Авто"
+        PHONE -> if (language == AppLanguage.EN) "Phone" else "Телефон"
+        TABLET -> if (language == AppLanguage.EN) "Tablet" else "Планшет"
+    }
+
+    companion object {
+        fun fromKey(key: String?): LayoutMode =
+            entries.firstOrNull { it.key == key } ?: AUTO
+    }
+}
+
 /**
  * Stores UI appearance & behavior preferences such as font, language,
  * custom Home header title, and Keep-Screen-On flags.
  */
 class UiPreferencesManager(context: Context) {
 
-    private val prefs = context.applicationContext
+    private val appContext = context.applicationContext
+    private val prefs = appContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _fontOption = MutableStateFlow(
@@ -190,6 +208,42 @@ class UiPreferencesManager(context: Context) {
         prefs.getFloat(KEY_PLAYER_BACKDROP_DARKNESS, 1.0f).coerceIn(0f, 2.5f)
     )
     val playerBackdropDarkness: StateFlow<Float> = _playerBackdropDarkness.asStateFlow()
+
+    private val _playerBlurIntensity = MutableStateFlow(
+        prefs.getFloat(KEY_PLAYER_BLUR_INTENSITY, 0.67f).coerceIn(0f, 1f)
+    )
+    val playerBlurIntensity: StateFlow<Float> = _playerBlurIntensity.asStateFlow()
+
+    val detectedIsTablet: Boolean = detectAndPersistTabletOnce(appContext)
+
+    private val _layoutMode = MutableStateFlow(
+        if (!prefs.contains(KEY_LAYOUT_MODE)) {
+            val initial = if (detectedIsTablet) LayoutMode.TABLET else LayoutMode.PHONE
+            prefs.edit().putString(KEY_LAYOUT_MODE, initial.key).apply()
+            initial
+        } else {
+            LayoutMode.fromKey(prefs.getString(KEY_LAYOUT_MODE, null))
+        }
+    )
+    val layoutMode: StateFlow<LayoutMode> = _layoutMode.asStateFlow()
+
+    private fun detectAndPersistTabletOnce(appContext: Context): Boolean {
+        if (prefs.contains(KEY_DETECTED_IS_TABLET)) {
+            return prefs.getBoolean(KEY_DETECTED_IS_TABLET, false)
+        }
+        val cfg = appContext.resources.configuration
+        val dm = appContext.resources.displayMetrics
+        val diagonalInches = if (dm.xdpi > 0f && dm.ydpi > 0f) {
+            val wIn = dm.widthPixels / dm.xdpi
+            val hIn = dm.heightPixels / dm.ydpi
+            kotlin.math.sqrt((wIn * wIn + hIn * hIn).toDouble())
+        } else {
+            0.0
+        }
+        val isTablet = cfg.smallestScreenWidthDp >= 600 || diagonalInches >= 7.0
+        prefs.edit().putBoolean(KEY_DETECTED_IS_TABLET, isTablet).apply()
+        return isTablet
+    }
 
     private val _screenBlurEnabled = MutableStateFlow(
         prefs.getBoolean(KEY_SCREEN_BLUR_ENABLED, false)
@@ -307,6 +361,19 @@ class UiPreferencesManager(context: Context) {
         prefs.edit().putFloat(KEY_PLAYER_BACKDROP_DARKNESS, clamped).apply()
     }
 
+    fun setPlayerBlurIntensity(intensity: Float) {
+        val clamped = intensity.coerceIn(0f, 1f)
+        if (_playerBlurIntensity.value == clamped) return
+        _playerBlurIntensity.value = clamped
+        prefs.edit().putFloat(KEY_PLAYER_BLUR_INTENSITY, clamped).apply()
+    }
+
+    fun setLayoutMode(mode: LayoutMode) {
+        if (_layoutMode.value == mode) return
+        _layoutMode.value = mode
+        prefs.edit().putString(KEY_LAYOUT_MODE, mode.key).apply()
+    }
+
     fun setScreenBlurEnabled(enabled: Boolean) {
         if (_screenBlurEnabled.value == enabled) return
         _screenBlurEnabled.value = enabled
@@ -361,6 +428,9 @@ class UiPreferencesManager(context: Context) {
         const val KEY_PLAYLIST_OLED_MODE = "playlist_oled_mode_enabled"
         const val KEY_PLAYER_BLUR = "player_blur_enabled"
         const val KEY_PLAYER_BACKDROP_DARKNESS = "player_backdrop_darkness"
+        const val KEY_PLAYER_BLUR_INTENSITY = "player_blur_intensity"
+        const val KEY_LAYOUT_MODE = "layout_mode"
+        const val KEY_DETECTED_IS_TABLET = "detected_is_tablet_v1"
         const val KEY_SCREEN_BLUR_ENABLED = "screen_blur_enabled"
         const val KEY_SCREEN_BLUR_STYLE = "screen_blur_style"
         const val KEY_ARTWORK_CORNER_RADIUS = "artwork_corner_radius_dp"

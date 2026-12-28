@@ -67,6 +67,7 @@ struct DecoderCommand {
     std::mutex _remoteIOMutex;
     std::atomic<uint64_t> _pauseGeneration;
     std::atomic<bool> _powerSavingMode;
+    std::atomic<bool> _shuttingDown;
     BOOL _isBackgroundMode;
 
     // Pre-allocated real-time scratch buffers (never resized in AURenderCallback)
@@ -152,6 +153,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         _requestedCompMode.store(PulseCompressorModeAUv3);
         _pauseGeneration.store(0);
         _powerSavingMode.store(false);
+        _shuttingDown.store(false);
         _isBackgroundMode = NO;
         _hasPendingCmd = false;
         _extFile = nullptr;
@@ -174,6 +176,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 }
 
 - (void)shutdown {
+    _shuttingDown.store(true, std::memory_order_release);
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 
     {
@@ -502,10 +505,13 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         }
     } guard(_inRenderCallback);
 
-    const UInt32 frames = std::min<UInt32>(inNumberFrames, kMaxFramesPerSlice);
     const UInt32 capL = ioData->mBuffers[0].mDataByteSize / sizeof(float);
     const UInt32 capR = ioData->mBuffers[1].mDataByteSize / sizeof(float);
     const UInt32 safeTailFrames = std::min<UInt32>(inNumberFrames, std::min<UInt32>(capL, capR));
+    const UInt32 frames = std::min<UInt32>(safeTailFrames, kMaxFramesPerSlice);
+    if (frames == 0) {
+        return noErr;
+    }
 
     if (!_isPlaying.load(std::memory_order_seq_cst) ||
         !_audioReady.load(std::memory_order_seq_cst)) {
@@ -647,11 +653,12 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 }
 
 - (void)decoderThreadMain {
-    const auto lowWatermark = [self]() {
-        return _powerSavingMode.load(std::memory_order_relaxed) ? kPowerSaveLowWatermarkFrames : kLowWatermarkFrames;
+    std::atomic<bool> *powerSavePtr = &_powerSavingMode;
+    const auto lowWatermark = [powerSavePtr]() {
+        return powerSavePtr->load(std::memory_order_relaxed) ? kPowerSaveLowWatermarkFrames : kLowWatermarkFrames;
     };
-    const auto highWatermark = [self]() {
-        return _powerSavingMode.load(std::memory_order_relaxed) ? kPowerSaveHighWatermarkFrames : kHighWatermarkFrames;
+    const auto highWatermark = [powerSavePtr]() {
+        return powerSavePtr->load(std::memory_order_relaxed) ? kPowerSaveHighWatermarkFrames : kHighWatermarkFrames;
     };
     std::vector<float> decodeScratch(kDecodeChunkFrames * 2, 0.0f);
 
@@ -778,9 +785,15 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                         _durationSeconds.store(duration);
 
                         NSString *label = FormatLabelFromAudioFileType(fileFmt.mFormatID, cmd.url.pathExtension);
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            self.sourceFormatLabel = label;
-                        });
+                        if (!_shuttingDown.load(std::memory_order_acquire)) {
+                            __weak PulseAudioEngine *weakSelf = self;
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                PulseAudioEngine *strongSelf = weakSelf;
+                                if (strongSelf) {
+                                    strongSelf.sourceFormatLabel = label;
+                                }
+                            });
+                        }
 
                         // Configure ExtAudioFile client format to interleaved stereo Float32 at hardware sample rate
                         AudioStreamBasicDescription clientFmt{};
@@ -906,11 +919,15 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                 _isPlaying.load(std::memory_order_relaxed) &&
                 _pipeline.ringBuffer().availableRead() < 256 &&
                 !_trackFinishedDispatched.exchange(true)) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if (self.onTrackFinished) {
-                        self.onTrackFinished();
-                    }
-                });
+                if (!_shuttingDown.load(std::memory_order_acquire)) {
+                    __weak PulseAudioEngine *weakSelf = self;
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        PulseAudioEngine *strongSelf = weakSelf;
+                        if (strongSelf && strongSelf.onTrackFinished) {
+                            strongSelf.onTrackFinished();
+                        }
+                    });
+                }
             }
         }
     }

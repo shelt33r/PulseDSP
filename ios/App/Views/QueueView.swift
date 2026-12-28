@@ -6,7 +6,7 @@ struct QueueView: View {
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                ForEach(Array(playback.queue.enumerated()), id: \.offset) { index, track in
+                ForEach(Array(playback.queue.enumerated()), id: \.element.id) { index, track in
                     let isActive = (index == playback.currentIndex)
                     HStack(spacing: 12) {
                         ArtworkImageView(track: track, cornerRadius: 8, size: 46)

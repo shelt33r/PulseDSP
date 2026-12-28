@@ -429,7 +429,11 @@ fun PlaylistDetailScreen(
                 }
             }
 
-            itemsIndexed(rawItems, key = { idx, it -> "${it.trackId}_$idx" }) { idx, item ->
+            itemsIndexed(
+                items = rawItems,
+                key = { idx, it -> "${it.trackId}_$idx" },
+                contentType = { _, _ -> "playlist_track" }
+            ) { idx, item ->
                 val resolved = byId[item.trackId]
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.weight(1f)) {
@@ -541,7 +545,11 @@ fun PlaylistDetailScreen(
                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                     contentPadding = PaddingValues(vertical = 2.dp)
                 ) {
-                    itemsIndexed(filtered.take(200), key = { _, t -> t.id }) { _, t ->
+                    itemsIndexed(
+                        items = filtered.take(200),
+                        key = { _, t -> t.id },
+                        contentType = { _, _ -> "picker_track" }
+                    ) { _, t ->
                         val picked = t.id in selectedTrackIds
                         Row(
                             modifier = Modifier

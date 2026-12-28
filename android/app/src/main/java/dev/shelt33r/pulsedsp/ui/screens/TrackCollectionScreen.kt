@@ -59,6 +59,8 @@ import dev.shelt33r.pulsedsp.ui.theme.LocalAppLanguage
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import dev.shelt33r.pulsedsp.ui.theme.localizedTitle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun TrackCollectionScreen(
@@ -77,6 +79,11 @@ fun TrackCollectionScreen(
     val s = LocalStrings.current
     val lang = LocalAppLanguage.current
     val sortOrder by library.sortOrder.collectAsState()
+    val currentTrackIdFlow = remember(playback) {
+        playback.currentTrack.map { it?.id }.distinctUntilChanged()
+    }
+    val currentTrackId by currentTrackIdFlow.collectAsState(initial = playback.currentTrack.value?.id)
+    val isPlaying by playback.isPlaying.collectAsState()
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val totalSec = remember(tracks) { tracks.sumOf { it.durationSec }.toInt() }
@@ -201,10 +208,13 @@ fun TrackCollectionScreen(
                 contentType = { "track" }
             ) { track ->
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    val isActive = track.id == currentTrackId
                     CollectionTrackRowItem(
                         library = library,
                         playback = playback,
                         track = track,
+                        isActive = isActive,
+                        isRowPlaying = isActive && isPlaying,
                         allTracks = tracks,
                         onEditLyrics = { onOpenLrcEditor(track) },
                         onOpenDSP = onOpenDSP
@@ -288,19 +298,17 @@ private fun CollectionTrackRowItem(
     library: LibraryManager,
     playback: PlaybackController,
     track: Track,
+    isActive: Boolean,
+    isRowPlaying: Boolean,
     allTracks: List<Track>,
     onEditLyrics: () -> Unit,
     onOpenDSP: () -> Unit
 ) {
-    val currentTrack by playback.currentTrack.collectAsState()
-    val isActive = currentTrack?.id == track.id
-    val isPlaying by playback.isPlaying.collectAsState()
-
     TrackRow(
         library = library,
         track = track,
         isActive = isActive,
-        isPlaying = isActive && isPlaying,
+        isPlaying = isRowPlaying,
         onTap = { playback.playTrack(track, allTracks) },
         onToggleFavorite = { library.toggleFavorite(track) },
         onEditLyrics = onEditLyrics,

@@ -115,7 +115,7 @@ bool measureMp3(FILE* fp, float& outLufs, float& outPeak) {
     }
     const uint32_t channels = mp3.channels;
     const uint32_t sr = mp3.sampleRate;
-    if (channels == 0 || sr < 8000) {
+    if (channels == 0 || channels > 32 || sr < 8000 || sr > 768000) {
         drmp3_uninit(&mp3);
         return false;
     }
@@ -140,7 +140,7 @@ bool measureFlac(FILE* fp, float& outLufs, float& outPeak) {
     if (!flac) return false;
     const uint32_t channels = flac->channels;
     const uint32_t sr = flac->sampleRate;
-    if (channels == 0 || sr < 8000) {
+    if (channels == 0 || channels > 32 || sr < 8000 || sr > 768000) {
         drflac_close(flac);
         return false;
     }
@@ -167,7 +167,7 @@ bool measureWav(FILE* fp, float& outLufs, float& outPeak) {
     }
     const uint32_t channels = wav.channels;
     const uint32_t sr = wav.sampleRate;
-    if (channels == 0 || sr < 8000) {
+    if (channels == 0 || channels > 32 || sr < 8000 || sr > 768000) {
         drwav_uninit(&wav);
         return false;
     }
@@ -207,11 +207,15 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeMeasureLoudnessFd(
     float lufs = -100.0f;
     float peak = 0.0f;
     bool ok = false;
-    switch (formatType) {
-        case 1: ok = measureMp3(fp, lufs, peak); break;
-        case 2: ok = measureFlac(fp, lufs, peak); break;
-        case 3: ok = measureWav(fp, lufs, peak); break;
-        default: ok = false; break;
+    try {
+        switch (formatType) {
+            case 1: ok = measureMp3(fp, lufs, peak); break;
+            case 2: ok = measureFlac(fp, lufs, peak); break;
+            case 3: ok = measureWav(fp, lufs, peak); break;
+            default: ok = false; break;
+        }
+    } catch (...) {
+        ok = false;
     }
     std::fclose(fp);
     if (!ok) return nullptr;

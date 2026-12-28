@@ -5,11 +5,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,10 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
@@ -39,6 +36,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,8 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +65,18 @@ import dev.shelt33r.pulsedsp.ui.theme.LocalOledMode
 import dev.shelt33r.pulsedsp.ui.theme.LocalScreenBackdropActive
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
+
+@Immutable
+private data class HomeTrackList(val items: List<Track>)
+
+@Immutable
+private data class ForYouCardModel(
+    val id: String,
+    val title: String,
+    val openTitle: String,
+    val subtitle: String,
+    val tracks: HomeTrackList
+)
 
 @Composable
 fun HomeScreen(
@@ -88,36 +100,49 @@ fun HomeScreen(
     val randomMix2 = remember(homeMixRevision, tracks.isEmpty()) { library.sessionFreshMix(tracks) }
     val forgotten = remember(homeMixRevision, tracks.isEmpty()) { library.sessionForgottenMix(tracks) }
     val topArtists = remember(tracks) { library.topArtistsList(tracks, maxCount = 12) }
-    val recent = remember(tracks) { library.recentlyAddedTracks(tracks).take(6) }
+    val recent = remember(tracks) { library.recentlyAddedTracks(tracks).take(8) }
     val totalPlays = remember(tracks) { tracks.sumOf { it.playCount } }
 
     var shuffleSeed by remember { mutableIntStateOf(0) }
     val quickStartTracks = remember(homeMixRevision, tracks.isEmpty()) {
-        library.sessionQuickStartTracks(tracks)
+        HomeTrackList(library.sessionQuickStartTracks(tracks))
     }
     val headerTitle = customHomeTitle.trim().ifEmpty { s.tabHome }
 
     val screenBackdropActive = LocalScreenBackdropActive.current
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(if (screenBackdropActive) Color.Transparent else PulseTheme.Background)
     ) {
-        // Subtle static crimson radial glow
+        val isWideGrid = maxWidth >= 600.dp
+        val recentCols = when {
+            maxWidth >= 840.dp -> 4
+            maxWidth >= 600.dp -> 3
+            else -> 2
+        }
+        val adaptedRecentRows = remember(recent, recentCols) { recent.chunked(recentCols) }
+        val accent = PulseTheme.Accent
+        val bg = PulseTheme.Background
+
+        // Subtle static crimson radial glow (cached brush — zero allocations on scroll)
         if (!LocalOledMode.current && !screenBackdropActive) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
+                    .drawWithCache {
+                        val radial = Brush.radialGradient(
                             colors = listOf(
-                                PulseTheme.Accent.copy(alpha = 0.16f),
-                                PulseTheme.Accent.copy(alpha = 0.05f),
-                                PulseTheme.Background
+                                accent.copy(alpha = 0.16f),
+                                accent.copy(alpha = 0.05f),
+                                bg
                             ),
                             radius = 950f
                         )
-                    )
+                        onDrawBehind {
+                            drawRect(radial)
+                        }
+                    }
             )
         }
 
@@ -211,58 +236,65 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             items(
-                                items = quickStartTracks,
+                                items = quickStartTracks.items,
                                 key = { it.id },
                                 contentType = { "track" }
                             ) { track ->
                                 QuickStartTrackCard(
                                     library = library,
                                     track = track,
-                                    onClick = { playback.playTrack(track, quickStartTracks) }
+                                    onClick = { playback.playTrack(track, quickStartTracks.items) }
                                 )
                             }
                         }
                     }
                 }
 
-                // 2. For You (4 cards, max 15 tracks each, opens full playlist view)
-                item(key = "for_you", contentType = "section") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // 2. For You (header + separate lazy rows so Compose recycles bitmaps smoothly)
+                item(key = "for_you_header", contentType = "section_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = s.forYou,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(PulseTheme.Accent.copy(alpha = 0.14f))
+                                .clickable { library.refreshHomeMixes(tracks) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text(
-                                text = s.forYou,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = s.refresh,
+                                tint = PulseTheme.Accent,
+                                modifier = Modifier.size(14.dp)
                             )
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(PulseTheme.Accent.copy(alpha = 0.14f))
-                                    .clickable { library.refreshHomeMixes(tracks) }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shuffle,
-                                    contentDescription = s.refresh,
-                                    tint = PulseTheme.Accent,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = s.refresh,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = PulseTheme.Accent
-                                )
-                            }
+                            Text(
+                                text = s.refresh,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PulseTheme.Accent
+                            )
                         }
+                    }
+                }
 
+                if (isWideGrid) {
+                    item(key = "for_you_row_wide", contentType = "for_you_row") {
+                        val fallback = remember(tracks, topArtist) {
+                            if (topArtist == null) library.randomMixTracks(tracks, maxTracks = 15) else emptyList()
+                        }
+                        val title2 = s.freshMix.replace('\n', ' ')
+                        val forgottenTitle = s.forgottenMix.replace('\n', ' ')
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -273,9 +305,61 @@ fun HomeScreen(
                                 subtitle = s.yourDaysSub(totalPlays),
                                 tracks = dailyMix,
                                 modifier = Modifier.weight(1f),
-                                onClick = {
-                                    onOpenPlaylist(s.yourDays, dailyMix)
-                                }
+                                onClick = { onOpenPlaylist(s.yourDays, dailyMix) }
+                            )
+                            if (topArtist != null) {
+                                val mixTitle = "${s.mixPrefix}\n${topArtist.artist}"
+                                val openTitle = "${s.mixPrefix} ${topArtist.artist}"
+                                ForYouCollageCard(
+                                    library = library,
+                                    title = mixTitle,
+                                    subtitle = s.mixArtistSub(topArtist.artist, topArtist.totalPlays),
+                                    tracks = topArtist.tracks,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onOpenPlaylist(openTitle, topArtist.tracks) }
+                                )
+                            } else {
+                                val cleanTitle = s.discoveryMix.replace('\n', ' ')
+                                ForYouCollageCard(
+                                    library = library,
+                                    title = s.discoveryMix,
+                                    subtitle = s.discoveryMixSub(fallback.size),
+                                    tracks = fallback,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onOpenPlaylist(cleanTitle, fallback) }
+                                )
+                            }
+                            ForYouCollageCard(
+                                library = library,
+                                title = s.freshMix,
+                                subtitle = s.freshMixSub(randomMix2.size),
+                                tracks = randomMix2,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onOpenPlaylist(title2, randomMix2) }
+                            )
+                            ForYouCollageCard(
+                                library = library,
+                                title = s.forgottenMix,
+                                subtitle = s.forgottenMixSub,
+                                tracks = forgotten,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onOpenPlaylist(forgottenTitle, forgotten) }
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "for_you_row_0", contentType = "for_you_row") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            ForYouCollageCard(
+                                library = library,
+                                title = s.yourDays,
+                                subtitle = s.yourDaysSub(totalPlays),
+                                tracks = dailyMix,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onOpenPlaylist(s.yourDays, dailyMix) }
                             )
 
                             if (topArtist != null) {
@@ -287,9 +371,7 @@ fun HomeScreen(
                                     subtitle = s.mixArtistSub(topArtist.artist, topArtist.totalPlays),
                                     tracks = topArtist.tracks,
                                     modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        onOpenPlaylist(openTitle, topArtist.tracks)
-                                    }
+                                    onClick = { onOpenPlaylist(openTitle, topArtist.tracks) }
                                 )
                             } else {
                                 val fallback = remember(tracks) { library.randomMixTracks(tracks, maxTracks = 15) }
@@ -300,29 +382,26 @@ fun HomeScreen(
                                     subtitle = s.discoveryMixSub(fallback.size),
                                     tracks = fallback,
                                     modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        onOpenPlaylist(cleanTitle, fallback)
-                                    }
+                                    onClick = { onOpenPlaylist(cleanTitle, fallback) }
                                 )
                             }
                         }
+                    }
 
+                    item(key = "for_you_row_1", contentType = "for_you_row") {
+                        val title2 = s.freshMix.replace('\n', ' ')
+                        val forgottenTitle = s.forgottenMix.replace('\n', ' ')
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            val title2 = s.freshMix.replace('\n', ' ')
-                            val forgottenTitle = s.forgottenMix.replace('\n', ' ')
-
                             ForYouCollageCard(
                                 library = library,
                                 title = s.freshMix,
                                 subtitle = s.freshMixSub(randomMix2.size),
                                 tracks = randomMix2,
                                 modifier = Modifier.weight(1f),
-                                onClick = {
-                                    onOpenPlaylist(title2, randomMix2)
-                                }
+                                onClick = { onOpenPlaylist(title2, randomMix2) }
                             )
 
                             ForYouCollageCard(
@@ -331,9 +410,7 @@ fun HomeScreen(
                                 subtitle = s.forgottenMixSub,
                                 tracks = forgotten,
                                 modifier = Modifier.weight(1f),
-                                onClick = {
-                                    onOpenPlaylist(forgottenTitle, forgotten)
-                                }
+                                onClick = { onOpenPlaylist(forgottenTitle, forgotten) }
                             )
                         }
                     }
@@ -371,62 +448,61 @@ fun HomeScreen(
                     }
                 }
 
-                // 4. Recently Added (always at the very bottom)
-                item(key = "recently_added", contentType = "section") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // 4. Recently Added (header + separate lazy rows for 120 Hz recycling)
+                item(key = "recently_added_header", contentType = "section_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = s.recentlyAdded,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenAllTracks)
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = s.recentlyAdded,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                text = s.showAll,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = PulseTheme.SecondaryText
                             )
-                            Spacer(modifier = Modifier.weight(1f))
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(onClick = onOpenAllTracks)
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = s.showAll,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = PulseTheme.SecondaryText
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = PulseTheme.SecondaryText,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = PulseTheme.SecondaryText,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
+                    }
+                }
 
-                        val rows = recent.chunked(2)
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            rows.forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    pair.forEach { track ->
-                                        RecentTrackCard(
-                                            library = library,
-                                            track = track,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = { playback.playTrack(track, recent) }
-                                        )
-                                    }
-                                    if (pair.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
-                            }
+                items(
+                    items = adaptedRecentRows,
+                    key = { row -> "recent_row_${row.joinToString("_") { it.id }}" },
+                    contentType = { "recent_row" }
+                ) { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        row.forEach { track ->
+                            RecentTrackCard(
+                                library = library,
+                                track = track,
+                                modifier = Modifier.weight(1f),
+                                onClick = { playback.playTrack(track, recent) }
+                            )
+                        }
+                        repeat(recentCols - row.size) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -442,6 +518,7 @@ private fun TopArtistCircleCard(
     artistMix: ArtistMix,
     onClick: () -> Unit
 ) {
+    val avatarSizePx = with(LocalDensity.current) { 92.dp.roundToPx() }
     Column(
         modifier = Modifier
             .width(96.dp)
@@ -453,6 +530,7 @@ private fun TopArtistCircleCard(
             library = library,
             track = artistMix.avatarTrack ?: artistMix.tracks.firstOrNull(),
             cornerRadius = 48.dp,
+            targetSizePx = avatarSizePx,
             modifier = Modifier
                 .size(92.dp)
                 .clip(CircleShape)
@@ -476,6 +554,7 @@ private fun QuickStartTrackCard(
     track: Track,
     onClick: () -> Unit
 ) {
+    val cardSizePx = with(LocalDensity.current) { 136.dp.roundToPx() }
     Column(
         modifier = Modifier
             .width(136.dp)
@@ -487,6 +566,7 @@ private fun QuickStartTrackCard(
                 library = library,
                 track = track,
                 cornerRadius = 12.dp,
+                targetSizePx = cardSizePx,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
@@ -544,25 +624,29 @@ private fun ForYouCollageCard(
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(14.dp))
         ) {
+            val tileSizePx = with(LocalDensity.current) { 110.dp.roundToPx() }.coerceIn(200, 320)
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(modifier = Modifier.weight(1f)) {
-                    ArtworkImage(library, tracks.getOrNull(0), cornerRadius = 0.dp, modifier = Modifier.weight(1f).fillMaxSize())
-                    ArtworkImage(library, tracks.getOrNull(1) ?: tracks.firstOrNull(), cornerRadius = 0.dp, modifier = Modifier.weight(1f).fillMaxSize())
+                    ArtworkImage(library, tracks.getOrNull(0), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
+                    ArtworkImage(library, tracks.getOrNull(1) ?: tracks.firstOrNull(), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
                 }
                 Row(modifier = Modifier.weight(1f)) {
-                    ArtworkImage(library, tracks.getOrNull(2) ?: tracks.firstOrNull(), cornerRadius = 0.dp, modifier = Modifier.weight(1f).fillMaxSize())
-                    ArtworkImage(library, tracks.getOrNull(3) ?: tracks.firstOrNull(), cornerRadius = 0.dp, modifier = Modifier.weight(1f).fillMaxSize())
+                    ArtworkImage(library, tracks.getOrNull(2) ?: tracks.firstOrNull(), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
+                    ArtworkImage(library, tracks.getOrNull(3) ?: tracks.firstOrNull(), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
                 }
             }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
+                    .drawWithCache {
+                        val gradient = Brush.verticalGradient(
                             listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))
                         )
-                    )
+                        onDrawBehind {
+                            drawRect(gradient)
+                        }
+                    }
             )
 
             Text(
@@ -600,6 +684,7 @@ private fun RecentTrackCard(
         modifier = modifier.clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        val recentArtSizePx = with(LocalDensity.current) { 180.dp.roundToPx() }.coerceIn(280, 420)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -609,6 +694,7 @@ private fun RecentTrackCard(
                 library = library,
                 track = track,
                 cornerRadius = 14.dp,
+                targetSizePx = recentArtSizePx,
                 modifier = Modifier.fillMaxSize()
             )
             Box(

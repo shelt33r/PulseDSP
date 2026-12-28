@@ -166,6 +166,15 @@ final class IncomingImportHandler: ObservableObject {
     private var coalesceTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
 
+    deinit {
+        coalesceTask?.cancel()
+        bannerDismissTask?.cancel()
+        for item in pendingItems where item.accessed {
+            item.url.stopAccessingSecurityScopedResource()
+        }
+        pendingItems.removeAll()
+    }
+
     func handleIncomingURL(
         _ url: URL,
         library: LibraryManager,
@@ -193,7 +202,16 @@ final class IncomingImportHandler: ObservableObject {
             } catch {
                 return
             }
-            guard let self, let library, let playback, let lyricsManager else { return }
+            guard let self else { return }
+            guard let library, let playback, let lyricsManager else {
+                let stale = self.pendingItems
+                self.pendingItems.removeAll()
+                self.coalesceTask = nil
+                for item in stale where item.accessed {
+                    item.url.stopAccessingSecurityScopedResource()
+                }
+                return
+            }
             await self.flushBatch(library: library, playback: playback, lyricsManager: lyricsManager)
         }
     }

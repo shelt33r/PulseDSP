@@ -8,7 +8,9 @@ final class OrientationLock {
 
     func setLandscape(_ landscape: Bool) {
         isLandscape = landscape
-        let mask: UIInterfaceOrientationMask = landscape ? .landscape : .portrait
+        let fallbackMask: UIInterfaceOrientationMask =
+            UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
+        let mask: UIInterfaceOrientationMask = landscape ? .landscape : fallbackMask
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene else { continue }
             for window in windowScene.windows {
@@ -28,15 +30,38 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         application.beginReceivingRemoteControlEvents()
         PlaybackController.registerRemoteCommandsIfNeeded()
         URLCache.shared = URLCache(memoryCapacity: 12 * 1024 * 1024, diskCapacity: 32 * 1024 * 1024)
+        Self.detectAndPersistTabletLayoutOnce()
         LibraryManager.ensureDocumentsFolderVisible()
         return true
+    }
+
+    /// Lightweight one-time device class check persisted permanently on first launch.
+    /// The user can still override Layout Mode manually in Settings at any time.
+    private static func detectAndPersistTabletLayoutOnce() {
+        let defaults = UserDefaults.standard
+        let isTablet: Bool
+        if defaults.object(forKey: PulseSettingsKeys.detectedIsTablet) != nil {
+            isTablet = defaults.bool(forKey: PulseSettingsKeys.detectedIsTablet)
+        } else {
+            isTablet = UIDevice.current.userInterfaceIdiom == .pad
+            defaults.set(isTablet, forKey: PulseSettingsKeys.detectedIsTablet)
+        }
+        if defaults.object(forKey: PulseSettingsKeys.layoutMode) == nil {
+            defaults.set(
+                (isTablet ? PulseLayoutMode.tablet : PulseLayoutMode.phone).rawValue,
+                forKey: PulseSettingsKeys.layoutMode
+            )
+        }
     }
 
     func application(
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
-        OrientationLock.shared.isLandscape ? .landscape : .portrait
+        if OrientationLock.shared.isLandscape {
+            return .landscape
+        }
+        return UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
     }
 }
 

@@ -306,6 +306,7 @@ struct StaticBlurredBackdropView: View {
     @EnvironmentObject private var library: LibraryManager
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
     @AppStorage(PulseSettingsKeys.playerBackdropDarkness) private var playerBackdropDarkness: Double = 1.0
+    @AppStorage(PulseSettingsKeys.playerBackdropBlurIntensity) private var playerBackdropBlurIntensity: Double = 0.67
     @AppStorage(PulseSettingsKeys.oledModeEnabled) private var oledModeEnabled: Bool = false
 
     let track: Track?
@@ -318,6 +319,7 @@ struct StaticBlurredBackdropView: View {
         let trackId: String?
         let artworkFileName: String?
         let blurEnabled: Bool
+        let blurRadius: Int
     }
 
     private var effectiveBlurEnabled: Bool {
@@ -328,7 +330,8 @@ struct StaticBlurredBackdropView: View {
         BackdropTaskID(
             trackId: track?.id,
             artworkFileName: track?.artworkFileName,
-            blurEnabled: effectiveBlurEnabled
+            blurEnabled: effectiveBlurEnabled,
+            blurRadius: ArtworkBackdropCache.quantizeRadius(for: playerBackdropBlurIntensity)
         )
     }
 
@@ -337,7 +340,10 @@ struct StaticBlurredBackdropView: View {
             guard effectiveBlurEnabled else { return nil }
             if let img = backdropImage { return img }
             guard let track = track else { return nil }
-            return ArtworkBackdropCache.shared.cachedBackdrop(for: track.artworkFileName ?? track.id)?.image
+            return ArtworkBackdropCache.shared.cachedBackdrop(
+                for: track.artworkFileName ?? track.id,
+                blurIntensity: playerBackdropBlurIntensity
+            )?.image
         }()
 
         GeometryReader { geo in
@@ -385,15 +391,16 @@ struct StaticBlurredBackdropView: View {
         }
 
         let key = track.artworkFileName ?? track.id
-        if let cached = ArtworkBackdropCache.shared.cachedBackdrop(for: key) {
+        if let cached = ArtworkBackdropCache.shared.cachedBackdrop(for: key, blurIntensity: playerBackdropBlurIntensity) {
             backdropImage = cached.image
             onAccentColor?(cached.accentColor)
             return
         }
 
         let art = await library.loadArtworkAsync(for: track)
+        let intensity = playerBackdropBlurIntensity
         let result: BackdropResult? = await withCheckedContinuation { continuation in
-            ArtworkBackdropCache.shared.backdrop(for: key, sourceImage: art) { res in
+            ArtworkBackdropCache.shared.backdrop(for: key, sourceImage: art, blurIntensity: intensity) { res in
                 continuation.resume(returning: res)
             }
         }

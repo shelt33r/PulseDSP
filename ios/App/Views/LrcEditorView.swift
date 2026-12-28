@@ -19,7 +19,7 @@ struct LrcEditorView: View {
     @State private var savedBannerText: String? = nil
 
     private var currentTimestampText: String {
-        let ms = Int(max(0, playback.currentTime) * 1000.0)
+        let ms = Int(max(0, playback.progress.currentTime) * 1000.0)
         let dummy = LyricLine(timeMs: ms, text: "")
         return dummy.formattedTimestamp
     }

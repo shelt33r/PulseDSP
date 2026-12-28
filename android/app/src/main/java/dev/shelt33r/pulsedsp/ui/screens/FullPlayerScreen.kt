@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -105,18 +106,22 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
@@ -151,6 +156,7 @@ import dev.shelt33r.pulsedsp.lyrics.LyricsState
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
 import dev.shelt33r.pulsedsp.ui.components.StaticBlurredBackdrop
 import dev.shelt33r.pulsedsp.ui.theme.DSPKnobIcon
+import dev.shelt33r.pulsedsp.ui.theme.LocalLayoutConfig
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.LyricsAlignmentOption
 import dev.shelt33r.pulsedsp.ui.theme.LyricsFontOption
@@ -181,6 +187,7 @@ fun FullPlayerScreen(
     powerSavingMode: Boolean = false,
     playerBlurEnabled: Boolean = true,
     backdropDarkness: Float = 1.0f,
+    blurIntensity: Float = 0.67f,
     artworkCornerRadiusDp: Float = 16f,
     lyricsFontOption: LyricsFontOption = LyricsFontOption.DEFAULT,
     lyricsFontSizeSp: Float = 27f,
@@ -197,9 +204,10 @@ fun FullPlayerScreen(
     val track by playback.currentTrack.collectAsState()
 
     val isPlaying by playback.isPlaying.collectAsState()
-    var displayMode by remember { mutableStateOf(PlayerDisplayMode.ARTWORK) }
+    var displayMode by rememberSaveable { mutableStateOf(PlayerDisplayMode.ARTWORK) }
     var accentColor by remember { mutableStateOf(PulseTheme.Accent) }
     var showOutputPicker by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
     var lyricsMenuExpanded by remember { mutableStateOf(false) }
     val sleepEndMs by playback.sleepTimerEndEpochMs.collectAsState()
     val sleepEndOfTrack by playback.sleepTimerEndOfTrack.collectAsState()
@@ -229,7 +237,7 @@ fun FullPlayerScreen(
         }
     }
 
-    val anyModalOpen = hasOpenModal || showOutputPicker
+    val anyModalOpen = hasOpenModal || showOutputPicker || showSleepTimerDialog
     val density = LocalDensity.current
     val playerDismissThresholdPx = with(density) { 150.dp.toPx() }
     val lyricsDismissThresholdPx = with(density) { 95.dp.toPx() }
@@ -261,8 +269,314 @@ fun FullPlayerScreen(
             track = track,
             blurEnabled = playerBlurEnabled,
             backdropDarkness = backdropDarkness,
+            blurIntensity = blurIntensity,
             onAccentColor = { accentColor = it }
         )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+        val useTwoPane = maxWidth > maxHeight
+        if (useTwoPane) {
+            val sleepTimerActive = sleepEndOfTrack || sleepEndMs != null
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Left pane (0.45f): Top-left dismiss button + centered high-res square artwork + swipe-down to close
+                Box(
+                    modifier = Modifier
+                        .weight(0.45f)
+                        .fillMaxHeight()
+                        .pointerInput(anyModalOpen) {
+                            if (anyModalOpen) return@pointerInput
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { _, dragAmount ->
+                                    val next = (playerDragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                                    scope.launch { playerDragOffsetY.snapTo(next) }
+                                },
+                                onDragEnd = {
+                                    scope.launch {
+                                        if (playerDragOffsetY.value > playerDismissThresholdPx) {
+                                            onDismiss()
+                                        } else {
+                                            playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch {
+                                        playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                    }
+                                }
+                            )
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.35f))
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = s.back,
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val artSize = minOf(maxWidth * 0.90f, maxHeight * 0.88f)
+                        ArtworkImage(
+                            library = library,
+                            track = track,
+                            cornerRadius = artworkCornerRadiusDp.dp,
+                            thumbnail = false,
+                            modifier = Modifier
+                                .size(artSize)
+                                .shadow(
+                                    elevation = if (isPlaying) 24.dp else 12.dp,
+                                    shape = RoundedCornerShape(artworkCornerRadiusDp.dp)
+                                )
+                        )
+                    }
+                }
+
+                // Right pane (0.55f): Centered controls by default; smooth toggle to Lyrics or Queue
+                Box(
+                    modifier = Modifier
+                        .weight(0.55f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedContent(
+                        targetState = displayMode,
+                        transitionSpec = {
+                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                        },
+                        label = "landscapeRightPaneMode",
+                        modifier = Modifier.fillMaxSize()
+                    ) { mode ->
+                        when (mode) {
+                            PlayerDisplayMode.ARTWORK -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 8.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    // Balanced header: symmetric left spacer keeps title/artist optically centered
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Spacer(modifier = Modifier.size(44.dp))
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = track?.title ?: s.noActiveTrack,
+                                                color = Color.White,
+                                                fontSize = 23.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 2,
+                                                lineHeight = 27.sp,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = track?.artist.orEmpty(),
+                                                color = Color.White.copy(alpha = 0.72f),
+                                                fontSize = 15.sp,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { track?.let { library.toggleFavorite(it) } },
+                                            modifier = Modifier.size(44.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (track?.isFavorite == true) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                contentDescription = s.favorites,
+                                                tint = if (track?.isFavorite == true) FavoriteCrimson else Color.White.copy(alpha = 0.85f),
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(18.dp))
+
+                                    PlayerControlsBar(
+                                        playback = playback,
+                                        accentColor = accentColor,
+                                        displayMode = displayMode,
+                                        onToggleLyrics = {
+                                            displayMode = if (displayMode == PlayerDisplayMode.LYRICS) PlayerDisplayMode.ARTWORK else PlayerDisplayMode.LYRICS
+                                        },
+                                        onOpenOutputPicker = { showOutputPicker = true },
+                                        onOpenDSP = onOpenDSP,
+                                        onToggleQueue = {
+                                            displayMode = if (displayMode == PlayerDisplayMode.QUEUE) PlayerDisplayMode.ARTWORK else PlayerDisplayMode.QUEUE
+                                        },
+                                        onOpenSleepTimer = { showSleepTimerDialog = true },
+                                        sleepTimerActive = sleepTimerActive
+                                    )
+                                }
+                            }
+
+                            PlayerDisplayMode.LYRICS -> {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Spacer(modifier = Modifier.size(44.dp))
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = track?.title ?: s.noActiveTrack,
+                                                color = Color.White,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = track?.artist.orEmpty(),
+                                                color = Color.White.copy(alpha = 0.68f),
+                                                fontSize = 13.5.sp,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { track?.let { library.toggleFavorite(it) } },
+                                            modifier = Modifier.size(44.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (track?.isFavorite == true) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                contentDescription = s.favorites,
+                                                tint = if (track?.isFavorite == true) FavoriteCrimson else Color.White.copy(alpha = 0.8f)
+                                            )
+                                        }
+                                    }
+
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        LyricsModeContent(
+                                            playback = playback,
+                                            lyricsManager = lyricsManager,
+                                            onlineLyricsEnabled = onlineLyricsEnabled,
+                                            lyricsFontOption = lyricsFontOption,
+                                            lyricsFontSizeSp = lyricsFontSizeSp,
+                                            lyricsAlignment = lyricsAlignment,
+                                            lyricsDragOffsetY = lyricsDragOffsetY,
+                                            lyricsDismissThresholdPx = lyricsDismissThresholdPx,
+                                            onCloseLyrics = { displayMode = PlayerDisplayMode.ARTWORK },
+                                            onOpenEditor = { track?.let(onOpenLrcEditor) },
+                                            onRetrySearch = { lyricsManager.loadLyrics(track, forceNetworkRetry = true) }
+                                        )
+                                    }
+
+                                    PlayerSecondaryActionsRow(
+                                        displayMode = displayMode,
+                                        onToggleLyrics = { displayMode = PlayerDisplayMode.ARTWORK },
+                                        onOpenOutputPicker = { showOutputPicker = true },
+                                        onOpenDSP = onOpenDSP,
+                                        onOpenSleepTimer = { showSleepTimerDialog = true },
+                                        sleepTimerActive = sleepTimerActive,
+                                        onToggleQueue = { displayMode = PlayerDisplayMode.QUEUE },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+
+                            PlayerDisplayMode.QUEUE -> {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = s.queueLabel,
+                                            color = Color.White,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        QueueModeContent(library = library, playback = playback)
+                                    }
+
+                                    PlayerSecondaryActionsRow(
+                                        displayMode = displayMode,
+                                        onToggleLyrics = { displayMode = PlayerDisplayMode.LYRICS },
+                                        onOpenOutputPicker = { showOutputPicker = true },
+                                        onOpenDSP = onOpenDSP,
+                                        onOpenSleepTimer = { showSleepTimerDialog = true },
+                                        sleepTimerActive = sleepTimerActive,
+                                        onToggleQueue = { displayMode = PlayerDisplayMode.ARTWORK },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showSleepTimerDialog) {
+                SleepTimerDialog(
+                    playback = playback,
+                    isActive = sleepTimerActive,
+                    onDismiss = { showSleepTimerDialog = false }
+                )
+            }
+        } else {
 
         Column(
             modifier = Modifier
@@ -290,13 +604,12 @@ fun FullPlayerScreen(
                         }
                     )
                 }
-                .statusBarsPadding()
-                .navigationBarsPadding()
         ) {
             // Top bar with mode-aware vertical swipe-down gesture & 40dp close button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .zIndex(10f)
                     .pointerInput(displayMode, anyModalOpen) {
                         if (anyModalOpen) return@pointerInput
                         detectVerticalDragGestures(
@@ -356,7 +669,7 @@ fun FullPlayerScreen(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
+                            .background(Color.Black.copy(alpha = 0.32f))
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
@@ -512,6 +825,7 @@ fun FullPlayerScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .clipToBounds()
             ) {
                 AnimatedContent(
                     targetState = displayMode,
@@ -617,6 +931,8 @@ fun FullPlayerScreen(
                 }
             )
         }
+        }
+        }
     }
 
     if (showOutputPicker) {
@@ -694,11 +1010,16 @@ private fun ArtworkModeContent(
 
         BoxWithConstraints(
             modifier = Modifier
-                .padding(top = 24.dp)
-                .widthIn(max = 420.dp)
+                .weight(1f)
                 .fillMaxWidth()
-                .aspectRatio(1f)
-                .pointerInput(swipeEnabled, nextTrackItem?.id, prevTrackItem?.id) {
+                .padding(vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val artSize = minOf(maxWidth, maxHeight, 630.dp)
+            Box(
+                modifier = Modifier
+                    .size(artSize)
+                    .pointerInput(swipeEnabled, nextTrackItem?.id, prevTrackItem?.id) {
                     if (!swipeEnabled) return@pointerInput
                     val pageWidthPx = size.width.toFloat()
                     val gapPx = 18.dp.toPx()
@@ -781,7 +1102,7 @@ private fun ArtworkModeContent(
                 }
         ) {
             val density = LocalDensity.current
-            val cardSizePx = with(density) { maxWidth.toPx() }
+            val cardSizePx = with(density) { artSize.toPx() }
             val gapPx = with(density) { 18.dp.toPx() }
             val stridePx = cardSizePx + gapPx
 
@@ -828,9 +1149,10 @@ private fun ArtworkModeContent(
                     }
                     .shadow(if (isPlaying) 24.dp else 10.dp, RoundedCornerShape(cornerRadiusDp.dp))
             )
+            }
         }
 
-        Spacer(modifier = Modifier.weight(1f).heightIn(min = 12.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         Row(
             modifier = Modifier
@@ -1480,17 +1802,17 @@ private fun SyncedLyricsList(
                 .fillMaxSize()
                 .nestedScroll(nestedConn)
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.00f to Color.Transparent,
-                            0.10f to Color.Black,
-                            0.88f to Color.Black,
-                            1.00f to Color.Transparent
-                        ),
-                        blendMode = BlendMode.DstIn
+                .drawWithCache {
+                    val maskBrush = Brush.verticalGradient(
+                        0.00f to Color.Transparent,
+                        0.10f to Color.Black,
+                        0.88f to Color.Black,
+                        1.00f to Color.Transparent
                     )
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
+                    }
                 },
             contentPadding = PaddingValues(top = topPad, bottom = bottomPad, start = 24.dp, end = 24.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
@@ -1833,7 +2155,11 @@ private fun QueueModeContent(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        itemsIndexed(queue, key = { idx, t -> "${idx}_${t.id}" }) { index, item ->
+        itemsIndexed(
+            items = queue,
+            key = { idx, t -> "${idx}_${t.id}" },
+            contentType = { _, _ -> "queue_track" }
+        ) { index, item ->
             val isActive = index == currentIndex
             var reorderMenu by remember { mutableStateOf(false) }
 
@@ -1981,8 +2307,12 @@ private fun PlayerProgressSection(
             )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(pct.coerceAtLeast(0.01f))
+                    .fillMaxWidth()
                     .height(barHeight)
+                    .graphicsLayer {
+                        scaleX = pct.coerceIn(0.01f, 1f)
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
                     .clip(CircleShape)
                     .background(accentColor.copy(alpha = 0.95f))
             )
@@ -2023,7 +2353,9 @@ private fun PlayerControlsBar(
     onToggleLyrics: () -> Unit,
     onOpenOutputPicker: () -> Unit,
     onOpenDSP: () -> Unit,
-    onToggleQueue: () -> Unit
+    onToggleQueue: () -> Unit,
+    onOpenSleepTimer: (() -> Unit)? = null,
+    sleepTimerActive: Boolean = false
 ) {
     val currentTrack by playback.currentTrack.collectAsState()
     val duration by playback.durationSec.collectAsState()
@@ -2100,70 +2432,251 @@ private fun PlayerControlsBar(
             }
         }
 
-        Row(
+        PlayerSecondaryActionsRow(
+            displayMode = displayMode,
+            onToggleLyrics = onToggleLyrics,
+            onOpenOutputPicker = onOpenOutputPicker,
+            onOpenDSP = onOpenDSP,
+            onOpenSleepTimer = onOpenSleepTimer,
+            sleepTimerActive = sleepTimerActive,
+            onToggleQueue = onToggleQueue,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 18.dp)
+        )
+    }
+}
+
+@Composable
+private fun PlayerSecondaryActionsRow(
+    displayMode: PlayerDisplayMode,
+    onToggleLyrics: () -> Unit,
+    onOpenOutputPicker: () -> Unit,
+    onOpenDSP: () -> Unit,
+    onToggleQueue: () -> Unit,
+    onOpenSleepTimer: (() -> Unit)? = null,
+    sleepTimerActive: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val s = LocalStrings.current
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val lyricsActive = displayMode == PlayerDisplayMode.LYRICS
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (lyricsActive) Color.White else Color.Transparent)
+                .clickable(onClick = onToggleLyrics),
+            contentAlignment = Alignment.Center
         ) {
-            val lyricsActive = displayMode == PlayerDisplayMode.LYRICS
+            Icon(
+                imageVector = Icons.Rounded.FormatQuote,
+                contentDescription = s.lyricsLabel,
+                tint = if (lyricsActive) Color.Black else Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenOutputPicker),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Headphones,
+                contentDescription = s.audioOutput,
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenDSP),
+            contentAlignment = Alignment.Center
+        ) {
+            DSPKnobIcon(size = 22.dp, color = Color.White.copy(alpha = 0.9f))
+        }
+
+        if (onOpenSleepTimer != null) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (lyricsActive) Color.White else Color.Transparent)
-                    .clickable(onClick = onToggleLyrics),
+                    .background(if (sleepTimerActive) PulseTheme.Accent.copy(alpha = 0.25f) else Color.Transparent)
+                    .clickable(onClick = onOpenSleepTimer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.FormatQuote,
-                    contentDescription = LocalStrings.current.lyricsLabel,
-                    tint = if (lyricsActive) Color.Black else Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(22.dp)
+                    imageVector = Icons.Rounded.Bedtime,
+                    contentDescription = if (s.isEnglish) "Sleep Timer" else "Таймер сна",
+                    tint = if (sleepTimerActive) PulseTheme.Accent else Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(21.dp)
                 )
             }
+        }
 
+        val queueActive = displayMode == PlayerDisplayMode.QUEUE
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (queueActive) Color.White else Color.Transparent)
+                .clickable(onClick = onToggleQueue),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                contentDescription = s.queueLabel,
+                tint = if (queueActive) Color.Black else Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SleepTimerDialog(
+    playback: PlaybackController,
+    isActive: Boolean,
+    onDismiss: () -> Unit
+) {
+    val s = LocalStrings.current
+    var customSleepText by remember { mutableStateOf("20") }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(PulseTheme.ElevatedSurface)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = if (s.isEnglish) "Sleep Timer" else "Таймер сна",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            val presets = listOf(5, 10, 15, 30, 45, 60)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets.take(3).forEach { mins ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.1f))
+                            .clickable {
+                                playback.startSleepTimer(mins)
+                                onDismiss()
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("$mins ${if (s.isEnglish) "m" else "м"}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets.drop(3).forEach { mins ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.1f))
+                            .clickable {
+                                playback.startSleepTimer(mins)
+                                onDismiss()
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("$mins ${if (s.isEnglish) "m" else "м"}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenOutputPicker),
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.1f))
+                    .clickable {
+                        playback.setSleepTimerEndOfTrack()
+                        onDismiss()
+                    }
+                    .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Headphones,
-                    contentDescription = LocalStrings.current.audioOutput,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(22.dp)
+                Text(
+                    text = if (s.isEnglish) "End of track" else "До конца трека",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
-
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenDSP),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                DSPKnobIcon(size = 22.dp, color = Color.White.copy(alpha = 0.9f))
-            }
-
-            val queueActive = displayMode == PlayerDisplayMode.QUEUE
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (queueActive) Color.White else Color.Transparent)
-                    .clickable(onClick = onToggleQueue),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                    contentDescription = LocalStrings.current.queueLabel,
-                    tint = if (queueActive) Color.Black else Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(22.dp)
+                androidx.compose.foundation.text.BasicTextField(
+                    value = customSleepText,
+                    onValueChange = { txt -> customSleepText = txt.filter { it.isDigit() }.take(3) },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(PulseTheme.Accent)
+                        .clickable {
+                            customSleepText.toIntOrNull()?.takeIf { it > 0 }?.let { mins ->
+                                playback.startSleepTimer(mins)
+                                onDismiss()
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(if (s.isEnglish) "Set" else "Задать", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFFF2D55).copy(alpha = 0.22f))
+                        .clickable {
+                            playback.cancelSleepTimer()
+                            onDismiss()
+                        }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (s.isEnglish) "Turn off" else "Выключить",
+                        color = Color(0xFFFF2D55),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }

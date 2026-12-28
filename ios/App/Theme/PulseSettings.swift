@@ -117,11 +117,30 @@ enum ScreenBlurStyle: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum PulseLayoutMode: String, CaseIterable, Identifiable {
+    case auto
+    case phone
+    case tablet
+
+    var id: String { rawValue }
+
+    func title(lang: AppLanguage) -> String {
+        switch self {
+        case .auto: return lang == .en ? "Auto" : "Авто"
+        case .phone: return lang == .en ? "Phone" : "Телефон"
+        case .tablet: return lang == .en ? "Tablet" : "Планшет"
+        }
+    }
+}
+
 enum PulseSettingsKeys {
     static let oledModeEnabled = "oledModeEnabled"
     static let playlistOledModeEnabled = "playlistOledModeEnabled"
     static let playerBlurEnabled = "playerBlurEnabled"
     static let playerBackdropDarkness = "playerBackdropDarkness"
+    static let playerBackdropBlurIntensity = "playerBackdropBlurIntensity"
+    static let layoutMode = "layoutMode"
+    static let detectedIsTablet = "detectedIsTablet_v1"
     static let screenBlurEnabled = "screenBlurEnabled"
     static let screenBlurStyle = "screenBlurStyle"
     static let powerSavingModeEnabled = "powerSavingModeEnabled"
@@ -280,6 +299,8 @@ struct PulseStrings: Sendable {
         isEnglish ? "Static cached texture generated per track" : "Статичная текстура из обложки (1 раз на трек)"
     }
     var settingsBackdropDarkness: String { isEnglish ? "Backdrop darkness" : "Затемнение фона" }
+    var settingsBlurIntensity: String { isEnglish ? "Backdrop blur intensity" : "Сила размытия фона" }
+    var settingsLayoutMode: String { isEnglish ? "Layout mode" : "Режим интерфейса" }
     var settingsScreenBlur: String { isEnglish ? "Static Blurred Backdrop" : "Статичный размытый фон экранов" }
     var settingsScreenBlurSub: String {
         isEnglish ? "Render low-res ambient blur behind screens" : "Мягкое статичное размытие за экранами"

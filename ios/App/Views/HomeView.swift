@@ -31,6 +31,19 @@ struct HomeView: View {
         GridItem(.flexible(), spacing: 14)
     ]
 
+    private let threeColumns = [
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14)
+    ]
+
+    private let fourColumns = [
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14)
+    ]
+
     private var strings: PulseStrings {
         PulseStrings(languageCode)
     }
@@ -90,45 +103,51 @@ struct HomeView: View {
                         showRescanAndAdd: false
                     )
 
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 22) {
-                            if library.isScanning {
-                                ScanProgressCardView(
-                                    title: strings.scanningProgress,
-                                    subtitle: library.scanProgress?.currentFileName,
-                                    processedCount: library.scanProgress?.processedCount ?? 0,
-                                    totalCount: library.scanProgress?.totalCount ?? 0
-                                )
-                            }
+                    GeometryReader { geo in
+                        let isWide = geo.size.width >= 600
+                        let forYouCols = isWide ? fourColumns : twoColumns
+                        let recentCols = geo.size.width >= 840 ? fourColumns : (isWide ? threeColumns : twoColumns)
 
-                            if library.tracks.isEmpty {
-                                EmptyLibraryCard(
-                                    strings: strings,
-                                    oledModeEnabled: oledModeEnabled,
-                                    onPickFolder: onOpenFolderPicker,
-                                    onImport: onOpenImport,
-                                    onOpenFiles: { library.openInFilesApp() }
-                                )
-                            } else {
-                                // 1. Начать слушать / Quick Picks
-                                quickStartSection
-
-                                // 2. Для вас / For You (4 cards opening full playlist screen)
-                                forYouSection
-
-                                // 3. Любимые исполнители / Top Artists
-                                let artists = library.topArtistsList(maxCount: 12)
-                                if !artists.isEmpty {
-                                    topArtistsSection(artists: artists)
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 22) {
+                                if library.isScanning {
+                                    ScanProgressCardView(
+                                        title: strings.scanningProgress,
+                                        subtitle: library.scanProgress?.currentFileName,
+                                        processedCount: library.scanProgress?.processedCount ?? 0,
+                                        totalCount: library.scanProgress?.totalCount ?? 0
+                                    )
                                 }
 
-                                // 4. Недавно добавленные / Recently Added
-                                recentlyAddedSection
+                                if library.tracks.isEmpty {
+                                    EmptyLibraryCard(
+                                        strings: strings,
+                                        oledModeEnabled: oledModeEnabled,
+                                        onPickFolder: onOpenFolderPicker,
+                                        onImport: onOpenImport,
+                                        onOpenFiles: { library.openInFilesApp() }
+                                    )
+                                } else {
+                                    // 1. Начать слушать / Quick Picks
+                                    quickStartSection
+
+                                    // 2. Для вас / For You (4 cards opening full playlist screen)
+                                    forYouSection(columns: forYouCols)
+
+                                    // 3. Любимые исполнители / Top Artists
+                                    let artists = library.topArtistsList(maxCount: 12)
+                                    if !artists.isEmpty {
+                                        topArtistsSection(artists: artists)
+                                    }
+
+                                    // 4. Недавно добавленные / Recently Added
+                                    recentlyAddedSection(columns: recentCols)
+                                }
                             }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 16)
+                            .padding(.bottom, bottomScrollPadding)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 16)
-                        .padding(.bottom, bottomScrollPadding)
                     }
                 }
             }
@@ -187,7 +206,7 @@ struct HomeView: View {
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                LazyHStack(spacing: 12) {
                     ForEach(quickStartTracks) { track in
                         QuickStartTrackCard(track: track) {
                             playback.playTrack(track, in: quickStartTracks)
@@ -198,7 +217,7 @@ struct HomeView: View {
         }
     }
 
-    private var forYouSection: some View {
+    private func forYouSection(columns: [GridItem]) -> some View {
         let dailyTracks = library.dailyMixTracks
         let topArtist = library.topArtistMix
         let mix2 = library.cachedFreshMixTracks.isEmpty ? library.randomMixTracks(maxTracks: 15) : library.cachedFreshMixTracks
@@ -229,7 +248,7 @@ struct HomeView: View {
                 }
             }
 
-            LazyVGrid(columns: twoColumns, spacing: 14) {
+            LazyVGrid(columns: columns, spacing: 14) {
                 ForYouCollageCard(
                     title: strings.yourDays,
                     subtitle: strings.yourDaysSub(library.totalPlayCount),
@@ -288,7 +307,7 @@ struct HomeView: View {
                 .foregroundColor(.white)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(artists) { artistMix in
                         TopArtistCircleCard(artistMix: artistMix) {
                             navigationPath.append(
@@ -304,8 +323,8 @@ struct HomeView: View {
         }
     }
 
-    private var recentlyAddedSection: some View {
-        let recent = Array(library.recentlyAddedTracks.prefix(6))
+    private func recentlyAddedSection(columns: [GridItem]) -> some View {
+        let recent = Array(library.recentlyAddedTracks.prefix(8))
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(strings.recentlyAdded)
@@ -325,7 +344,7 @@ struct HomeView: View {
                 }
             }
 
-            LazyVGrid(columns: twoColumns, spacing: 16) {
+            LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(recent) { track in
                     RecentTrackCard(track: track) {
                         playback.playTrack(track, in: recent)

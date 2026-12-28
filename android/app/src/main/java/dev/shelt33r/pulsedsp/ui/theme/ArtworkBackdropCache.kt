@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 data class BackdropResult(
     val bitmap: Bitmap,
@@ -23,18 +24,29 @@ data class BackdropResult(
 object ArtworkBackdropCache {
     private val cache = object : LruCache<String, BackdropResult>(16) {}
 
-    suspend fun getOrCreate(key: String, source: Bitmap?): BackdropResult? {
-        cache.get(key)?.let { return it }
+    fun quantizeRadius(blurIntensity: Float): Int {
+        val raw = (blurIntensity.coerceIn(0f, 1f) * 30f).roundToInt()
+        return ((raw / 2) * 2).coerceIn(0, 30)
+    }
+
+    suspend fun getOrCreate(
+        key: String,
+        source: Bitmap?,
+        blurIntensity: Float = 0.67f
+    ): BackdropResult? {
+        val radius = quantizeRadius(blurIntensity)
+        val cacheKey = "${key}_r$radius"
+        cache.get(cacheKey)?.let { return it }
         if (source == null || source.isRecycled) return null
 
         return withContext(Dispatchers.Default) {
-            cache.get(key)?.let { return@withContext it }
+            cache.get(cacheKey)?.let { return@withContext it }
             if (source.isRecycled) return@withContext null
             try {
-                val blurred = renderBlurredBackdrop(source)
+                val blurred = renderBlurredBackdrop(source, radius)
                 val accent = extractAccentColor(blurred)
                 val result = BackdropResult(blurred, accent)
-                cache.put(key, result)
+                cache.put(cacheKey, result)
                 result
             } catch (e: CancellationException) {
                 throw e
@@ -100,7 +112,7 @@ object ArtworkBackdropCache {
         }
     }
 
-    private fun renderBlurredBackdrop(source: Bitmap): Bitmap {
+    private fun renderBlurredBackdrop(source: Bitmap, radius: Int): Bitmap {
         val targetSize = 160
         // Crop ~12.5% from each edge before scaling/blurring (matches insetBy(dx: 20, dy: 20) on 160x160)
         // so album borders or white frames do not bleed into the backdrop.
@@ -118,7 +130,9 @@ object ArtworkBackdropCache {
         val working = scaled.copy(Bitmap.Config.ARGB_8888, true)
 
         // StackBlur clamps sampling coordinates at bitmap edges (TileMode.CLAMP behavior).
-        stackBlurInPlace(working, 20)
+        if (radius > 0) {
+            stackBlurInPlace(working, radius)
+        }
 
         // Color grading: saturation = 1.22, contrast = 1.04, brightness = -0.04.
         val output = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)

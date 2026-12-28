@@ -26,12 +26,26 @@ final class ArtworkBackdropCache: @unchecked Sendable {
         cache.countLimit = 16
     }
 
-    func cachedBackdrop(for key: String) -> BackdropResult? {
-        cache.object(forKey: key as NSString)
+    static func quantizeRadius(for intensity: Double) -> Int {
+        let clamped = max(0.0, min(1.0, intensity))
+        let raw = Int((clamped * 30.0).rounded())
+        return max(0, min(30, (raw / 2) * 2))
     }
 
-    func backdrop(for key: String, sourceImage: UIImage?, completion: @escaping (BackdropResult?) -> Void) {
-        let nsKey = key as NSString
+    func cachedBackdrop(for key: String, blurIntensity: Double = 0.67) -> BackdropResult? {
+        let radius = Self.quantizeRadius(for: blurIntensity)
+        let cacheKey = "\(key)_r\(radius)" as NSString
+        return cache.object(forKey: cacheKey)
+    }
+
+    func backdrop(
+        for key: String,
+        sourceImage: UIImage?,
+        blurIntensity: Double = 0.67,
+        completion: @escaping (BackdropResult?) -> Void
+    ) {
+        let radius = Self.quantizeRadius(for: blurIntensity)
+        let nsKey = "\(key)_r\(radius)" as NSString
         if let cached = cache.object(forKey: nsKey) {
             completion(cached)
             return
@@ -50,7 +64,7 @@ final class ArtworkBackdropCache: @unchecked Sendable {
                 }
                 return
             }
-            let generated = self.renderBlurredBackdrop(from: source)
+            let generated = self.renderBlurredBackdrop(from: source, radius: radius)
             if let res = generated {
                 self.cache.setObject(res, forKey: nsKey)
             }
@@ -64,7 +78,7 @@ final class ArtworkBackdropCache: @unchecked Sendable {
         cache.removeAllObjects()
     }
 
-    private func renderBlurredBackdrop(from image: UIImage) -> BackdropResult? {
+    private func renderBlurredBackdrop(from image: UIImage, radius: Int) -> BackdropResult? {
         // Downscale to 160x160 (matching Android ArtworkBackdropCache.kt) for fast, low-power blur
         let targetSize = CGSize(width: 160, height: 160)
         let format = UIGraphicsImageRendererFormat()
@@ -99,12 +113,18 @@ final class ArtworkBackdropCache: @unchecked Sendable {
 
         guard let graded = colorControls.outputImage else { return nil }
 
-        let blurFilter = CIFilter.gaussianBlur()
-        blurFilter.inputImage = graded
-        blurFilter.radius = 20.0
+        let outputImage: CIImage
+        if radius > 0 {
+            let blurFilter = CIFilter.gaussianBlur()
+            blurFilter.inputImage = graded
+            blurFilter.radius = Float(radius)
+            guard let blurred = blurFilter.outputImage else { return nil }
+            outputImage = blurred
+        } else {
+            outputImage = graded
+        }
 
-        guard let blurred = blurFilter.outputImage?.cropped(to: targetExtent),
-              let cgImage = ciContext.createCGImage(blurred, from: targetExtent) else {
+        guard let cgImage = ciContext.createCGImage(outputImage.cropped(to: targetExtent), from: targetExtent) else {
             return nil
         }
 

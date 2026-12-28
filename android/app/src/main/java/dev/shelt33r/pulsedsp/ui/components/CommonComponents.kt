@@ -1,7 +1,18 @@
 ﻿package dev.shelt33r.pulsedsp.ui.components
 
 import android.graphics.Bitmap
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,24 +98,25 @@ fun ArtworkImage(
     track: Track?,
     cornerRadius: Dp = 8.dp,
     thumbnail: Boolean = true,
+    targetSizePx: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val artworkName = track?.artworkFileName
-    var bmp by remember(artworkName, thumbnail) {
+    var bmp by remember(artworkName, thumbnail, targetSizePx) {
         mutableStateOf(
-            if (thumbnail) library.cachedThumbnail(artworkName)
+            if (thumbnail) library.cachedThumbnail(artworkName, targetSizePx)
             else library.cachedArtwork(artworkName)
         )
     }
 
-    LaunchedEffect(artworkName, thumbnail) {
+    LaunchedEffect(artworkName, thumbnail, targetSizePx) {
         if (artworkName == null) {
             bmp = null
             return@LaunchedEffect
         }
         if (bmp == null) {
             bmp = if (thumbnail) {
-                library.loadThumbnail128(artworkName)
+                library.loadSizedArtwork(artworkName, targetSizePx)
             } else {
                 library.loadFullArtwork(artworkName)
             }
@@ -124,7 +136,7 @@ fun ArtworkImage(
                 bitmap = imageBitmap,
                 contentDescription = track?.title,
                 contentScale = ContentScale.Crop,
-                filterQuality = if (thumbnail) FilterQuality.Low else FilterQuality.Medium,
+                filterQuality = if (thumbnail) FilterQuality.Medium else FilterQuality.High,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -144,22 +156,29 @@ fun StaticBlurredBackdrop(
     track: Track?,
     blurEnabled: Boolean = true,
     backdropDarkness: Float = 1.0f,
+    blurIntensity: Float = 0.67f,
     onAccentColor: (Color) -> Unit = {}
 ) {
     var backdrop by remember { mutableStateOf<BackdropResult?>(null) }
+    val quantizedRadius = remember(blurIntensity) { ArtworkBackdropCache.quantizeRadius(blurIntensity) }
 
-    LaunchedEffect(track?.id, track?.artworkFileName, blurEnabled) {
+    LaunchedEffect(track?.id, track?.artworkFileName, blurEnabled, quantizedRadius) {
         if (track == null || !blurEnabled) {
             backdrop = null
             onAccentColor(PulseTheme.Accent)
             return@LaunchedEffect
         }
-        val source = library.loadFullArtwork(track.artworkFileName)
+        val source = library.loadBackdropSource(track.artworkFileName)
         val key = track.artworkFileName ?: track.id
-        val res = ArtworkBackdropCache.getOrCreate(key, source)
+        val res = ArtworkBackdropCache.getOrCreate(key, source, blurIntensity)
         backdrop = res
         onAccentColor(res?.accentColor ?: PulseTheme.Accent)
     }
+
+    val imageBitmap = remember(backdrop) {
+        backdrop?.takeIf { !it.bitmap.isRecycled }?.bitmap?.asImageBitmap()
+    }
+    val darkness = backdropDarkness.coerceIn(0f, 2.5f)
 
     Box(
         modifier = Modifier
@@ -167,30 +186,140 @@ fun StaticBlurredBackdrop(
             .background(if (blurEnabled) Color(0xFF101014) else PulseTheme.PlayerBackground)
     ) {
         if (blurEnabled) {
-            backdrop?.takeIf { !it.bitmap.isRecycled }?.let {
+            if (imageBitmap != null) {
                 Image(
-                    bitmap = it.bitmap.asImageBitmap(),
+                    bitmap = imageBitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     filterQuality = FilterQuality.Low,
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            val darkness = backdropDarkness.coerceIn(0f, 2.5f)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
+                    .drawWithCache {
+                        val gradient = Brush.verticalGradient(
                             listOf(
                                 Color.Black.copy(alpha = (0.21f * darkness).coerceAtMost(1f)),
                                 Color.Black.copy(alpha = (0.35f * darkness).coerceAtMost(1f)),
                                 Color.Black.copy(alpha = (0.62f * darkness).coerceAtMost(1f))
                             )
                         )
-                    )
+                        onDrawBehind {
+                            drawRect(gradient)
+                        }
+                    }
             )
         }
+    }
+}
+
+/**
+ * Combines Android Predictive Back (`PredictiveBackHandler`) and a horizontal right-swipe gesture
+ * with GPU-only `graphicsLayer { translationX }` animation (zero relayout at 120 Hz).
+ */
+@Composable
+fun SwipeBackContainer(
+    enabled: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val offsetX = remember { Animatable(0f) }
+    var widthPx by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+
+    LaunchedEffect(enabled) {
+        if (!enabled && offsetX.value != 0f) {
+            offsetX.snapTo(0f)
+        }
+    }
+
+    PredictiveBackHandler(enabled = enabled) { progress ->
+        try {
+            progress.collect { event ->
+                val target = event.progress * widthPx * 0.35f
+                offsetX.snapTo(target)
+            }
+            offsetX.animateTo(
+                targetValue = widthPx,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+            )
+            onBack()
+            offsetX.snapTo(0f)
+        } catch (_: CancellationException) {
+            offsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(stiffness = Spring.StiffnessMedium)
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1).toFloat() }
+            .then(
+                if (!enabled) Modifier
+                else Modifier.pointerInput(onBack) {
+                    var startFromEdge = false
+                    detectHorizontalDragGestures(
+                        onDragStart = { start ->
+                            // Trigger from left half so inner horizontal scrolls aren't disrupted
+                            startFromEdge = start.x < size.width * 0.35f
+                        },
+                        onDragEnd = {
+                            if (startFromEdge) {
+                                val current = offsetX.value
+                                val threshold = widthPx * 0.25f
+                                if (current > threshold) {
+                                    scope.launch {
+                                        offsetX.animateTo(
+                                            targetValue = widthPx,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                        onBack()
+                                        offsetX.snapTo(0f)
+                                    }
+                                } else {
+                                    scope.launch {
+                                        offsetX.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                                        )
+                                    }
+                                }
+                            }
+                            startFromEdge = false
+                        },
+                        onDragCancel = {
+                            if (startFromEdge) {
+                                scope.launch {
+                                    offsetX.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                                    )
+                                }
+                            }
+                            startFromEdge = false
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            if (startFromEdge && (dragAmount > 0f || offsetX.value > 0f)) {
+                                change.consume()
+                                val next = (offsetX.value + dragAmount).coerceIn(0f, widthPx)
+                                scope.launch { offsetX.snapTo(next) }
+                            }
+                        }
+                    )
+                }
+            )
+            .graphicsLayer {
+                translationX = offsetX.value
+                alpha = (1f - (offsetX.value / (widthPx * 1.4f))).coerceIn(0.65f, 1f)
+            }
+    ) {
+        content()
     }
 }
 
@@ -199,14 +328,16 @@ fun ScreenAmbientBackdrop(
     library: LibraryManager,
     track: Track?,
     style: ScreenBlurStyle,
-    oledMode: Boolean
+    oledMode: Boolean,
+    blurIntensity: Float = 0.67f
 ) {
     if (style == ScreenBlurStyle.ARTWORK && track != null) {
         StaticBlurredBackdrop(
             library = library,
             track = track,
             blurEnabled = true,
-            backdropDarkness = if (oledMode) 1.95f else 1.65f
+            backdropDarkness = if (oledMode) 1.95f else 1.65f,
+            blurIntensity = blurIntensity
         )
     } else {
         val baseBg = PulseTheme.Background

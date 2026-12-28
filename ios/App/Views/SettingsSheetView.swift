@@ -10,6 +10,8 @@ struct SettingsSheetView: View {
     @AppStorage(PulseSettingsKeys.playlistOledModeEnabled) private var playlistOledModeEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.playerBlurEnabled) private var playerBlurEnabled: Bool = true
     @AppStorage(PulseSettingsKeys.playerBackdropDarkness) private var playerBackdropDarkness: Double = 1.0
+    @AppStorage(PulseSettingsKeys.playerBackdropBlurIntensity) private var playerBackdropBlurIntensity: Double = 0.67
+    @AppStorage(PulseSettingsKeys.layoutMode) private var layoutModeRaw: String = PulseLayoutMode.auto.rawValue
     @AppStorage(PulseSettingsKeys.screenBlurEnabled) private var screenBlurEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.screenBlurStyle) private var screenBlurStyleRaw: String = ScreenBlurStyle.artwork.rawValue
     @AppStorage(PulseSettingsKeys.powerSavingModeEnabled) private var powerSavingModeEnabled: Bool = false
@@ -132,7 +134,54 @@ struct SettingsSheetView: View {
                                     }
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 12)
+
+                                    Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
+
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack {
+                                            Text(strings.settingsBlurIntensity)
+                                                .font(.system(size: 15, weight: .bold))
+                                                .foregroundColor(.white)
+                                            Spacer()
+                                            Text("\(Int((playerBackdropBlurIntensity * 100).rounded()))%")
+                                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                                                .foregroundColor(.white.opacity(0.65))
+                                        }
+                                        Slider(value: $playerBackdropBlurIntensity, in: 0.0...1.0, step: 0.05)
+                                            .tint(PulseTheme.accent)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 12)
                                 }
+
+                                Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
+
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(strings.settingsLayoutMode)
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundColor(.white)
+                                    HStack(spacing: 4) {
+                                        ForEach(PulseLayoutMode.allCases) { mode in
+                                            let selected = (layoutModeRaw == mode.rawValue)
+                                            Button {
+                                                layoutModeRaw = mode.rawValue
+                                            } label: {
+                                                Text(mode.title(lang: language))
+                                                    .font(.system(size: 13, weight: selected ? .bold : .medium))
+                                                    .foregroundColor(selected ? .white : .white.opacity(0.7))
+                                                    .frame(maxWidth: .infinity)
+                                                    .padding(.vertical, 8)
+                                                    .background(selected ? PulseTheme.accent : Color.clear)
+                                                    .cornerRadius(9)
+                                            }
+                                        }
+                                    }
+                                    .padding(4)
+                                    .background(Color.white.opacity(0.06))
+                                    .cornerRadius(12)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
 
                                 Divider().background(PulseTheme.dividerColor).padding(.leading, 16)
 
@@ -596,6 +645,8 @@ struct SettingsSheetView: View {
             let playlistOledModeEnabled: Bool
             let playerBlurEnabled: Bool
             let playerBackdropDarkness: Double
+            let playerBackdropBlurIntensity: Double?
+            let layoutMode: String?
             let screenBlurEnabled: Bool?
             let screenBlurStyle: String?
             let powerSavingModeEnabled: Bool
@@ -625,6 +676,8 @@ struct SettingsSheetView: View {
                 playlistOledModeEnabled: playlistOledModeEnabled,
                 playerBlurEnabled: playerBlurEnabled,
                 playerBackdropDarkness: playerBackdropDarkness,
+                playerBackdropBlurIntensity: playerBackdropBlurIntensity,
+                layoutMode: layoutModeRaw,
                 screenBlurEnabled: screenBlurEnabled,
                 screenBlurStyle: screenBlurStyleRaw,
                 powerSavingModeEnabled: powerSavingModeEnabled,
@@ -669,6 +722,12 @@ struct SettingsSheetView: View {
         playlistOledModeEnabled = backup.appSettings.playlistOledModeEnabled
         playerBlurEnabled = backup.appSettings.playerBlurEnabled
         playerBackdropDarkness = backup.appSettings.playerBackdropDarkness
+        if let bi = backup.appSettings.playerBackdropBlurIntensity {
+            playerBackdropBlurIntensity = max(0.0, min(1.0, bi))
+        }
+        if let lm = backup.appSettings.layoutMode, let parsed = PulseLayoutMode(rawValue: lm) {
+            layoutModeRaw = parsed.rawValue
+        }
         if let sb = backup.appSettings.screenBlurEnabled {
             screenBlurEnabled = sb
         }

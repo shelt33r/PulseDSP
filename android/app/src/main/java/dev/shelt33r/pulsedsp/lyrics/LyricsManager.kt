@@ -33,7 +33,8 @@ class LyricsManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val localCacheDir = File(context.filesDir, "lyrics_cache").apply { mkdirs() }
-    private val notFoundTrackIds = mutableSetOf<String>()
+    private val notFoundTrackIds: MutableSet<String> =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
     private val _state = MutableStateFlow<LyricsState>(LyricsState.Idle)
     val state: StateFlow<LyricsState> = _state.asStateFlow()
@@ -199,8 +200,8 @@ class LyricsManager(
 
         val cachedLrc = cachedLyricsFile(track, "lrc")
         if (cachedLrc.exists()) {
-            val raw = cachedLrc.readText(Charsets.UTF_8)
-            if (raw.isNotBlank()) {
+            val raw = runCatching { cachedLrc.readText(Charsets.UTF_8) }.getOrNull()
+            if (!raw.isNullOrBlank()) {
                 val parsed = parseLrcWithCoreDSP(raw)
                 if (parsed.any { it.timeMs != null }) return LyricsState.Synced(parsed)
                 return LyricsState.Plain(raw)
@@ -209,8 +210,8 @@ class LyricsManager(
 
         val cachedTxt = cachedLyricsFile(track, "txt")
         if (cachedTxt.exists()) {
-            val raw = cachedTxt.readText(Charsets.UTF_8)
-            if (raw.isNotBlank()) return LyricsState.Plain(raw)
+            val raw = runCatching { cachedTxt.readText(Charsets.UTF_8) }.getOrNull()
+            if (!raw.isNullOrBlank()) return LyricsState.Plain(raw)
         }
 
         val ext = track.fileName.substringAfterLast('.', "")

@@ -64,6 +64,8 @@ import dev.shelt33r.pulsedsp.ui.components.PulseMainTopBar
 import dev.shelt33r.pulsedsp.ui.components.ScanProgressCard
 import dev.shelt33r.pulsedsp.ui.components.TrackRow
 import dev.shelt33r.pulsedsp.ui.theme.LocalAppLanguage
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseBaseTextStyle
 import dev.shelt33r.pulsedsp.ui.theme.LocalScreenBackdropActive
@@ -93,6 +95,11 @@ fun LibraryScreen(
     val folders by library.folders.collectAsState()
     val scanProgress by library.scanProgress.collectAsState()
     val sortOrder by library.sortOrder.collectAsState()
+    val currentTrackIdFlow = remember(playback) {
+        playback.currentTrack.map { it?.id }.distinctUntilChanged()
+    }
+    val currentTrackId by currentTrackIdFlow.collectAsState(initial = playback.currentTrack.value?.id)
+    val isPlaying by playback.isPlaying.collectAsState()
     val favorites = remember(tracks) { library.favoriteTracks(tracks) }
     val albumsVersion by library.albumsVersion.collectAsState()
     val albums = remember(albumsVersion) { library.albumGroups(tracks) }
@@ -327,10 +334,13 @@ fun LibraryScreen(
                 key = { it.id },
                 contentType = { "track" }
             ) { track ->
+                val isActive = track.id == currentTrackId
                 LibraryTrackRowItem(
                     library = library,
                     playback = playback,
                     track = track,
+                    isActive = isActive,
+                    isRowPlaying = isActive && isPlaying,
                     displayedTracks = displayedTracks,
                     onEditLyrics = { onOpenLrcEditor(track) },
                     onOpenDSP = onOpenDSP
@@ -350,21 +360,17 @@ private fun LibraryTrackRowItem(
     library: LibraryManager,
     playback: PlaybackController,
     track: Track,
+    isActive: Boolean,
+    isRowPlaying: Boolean,
     displayedTracks: List<Track>,
     onEditLyrics: () -> Unit,
     onOpenDSP: () -> Unit
 ) {
-    // Scope playback state collection to each row so Play/Pause and track switches
-    // do not recompose the entire LibraryScreen (header, search, categories, sort bar).
-    val currentTrack by playback.currentTrack.collectAsState()
-    val isActive = currentTrack?.id == track.id
-    val isPlaying by playback.isPlaying.collectAsState()
-
     TrackRow(
         library = library,
         track = track,
         isActive = isActive,
-        isPlaying = isActive && isPlaying,
+        isPlaying = isRowPlaying,
         onTap = { playback.playTrack(track, displayedTracks) },
         onToggleFavorite = { library.toggleFavorite(track) },
         onEditLyrics = onEditLyrics,

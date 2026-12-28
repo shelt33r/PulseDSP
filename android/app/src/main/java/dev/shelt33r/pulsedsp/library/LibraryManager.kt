@@ -18,6 +18,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.LruCache
 import android.webkit.MimeTypeMap
+import androidx.compose.runtime.Immutable
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -38,6 +39,7 @@ import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 
+@Immutable
 data class ArtistMix(
     val artist: String,
     val tracks: List<Track>,
@@ -83,16 +85,20 @@ class LibraryManager(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val artworkDir = File(context.cacheDir, "pulsedsp/artwork").apply { mkdirs() }
     private val importedMusicDir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir, "PulseDSP").apply { mkdirs() }
-    private val artworkMemCache = object : LruCache<String, Bitmap>(10 * 1024 * 1024) {
+    private val artworkMemCache = object : LruCache<String, Bitmap>(20 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
-    private val thumbnailMemCache = object : LruCache<String, Bitmap>(6 * 1024 * 1024) {
+    private val thumbnailMemCache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+    private val backdropSourceCache = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
 
     fun clearMemoryCaches() {
         artworkMemCache.evictAll()
         thumbnailMemCache.evictAll()
+        backdropSourceCache.evictAll()
     }
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
@@ -1007,14 +1013,18 @@ class LibraryManager(private val context: Context) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
             val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            val targetMax = 1024
             var sampleSize = 1
-            while ((maxDim / (sampleSize * 2)) >= 600) {
+            while ((maxDim / (sampleSize * 2)) >= targetMax) {
                 sampleSize *= 2
             }
 
-            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
             val bmp = BitmapFactory.decodeByteArray(data, 0, data.size, opts) ?: return null
-            val scale = minOf(1f, 600f / maxOf(bmp.width, bmp.height).toFloat())
+            val scale = minOf(1f, targetMax.toFloat() / maxOf(bmp.width, bmp.height).toFloat())
             val finalBmp = if (scale < 1f) {
                 Bitmap.createScaledBitmap(
                     bmp,
@@ -1030,7 +1040,7 @@ class LibraryManager(private val context: Context) {
             val fileName = "art_$hash.jpg"
             val outFile = File(artworkDir, fileName)
             FileOutputStream(outFile).use { fos ->
-                finalBmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                finalBmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
             }
             finalBmp.recycle()
             fileName
@@ -1496,46 +1506,87 @@ class LibraryManager(private val context: Context) {
         }
     }
 
-    fun cachedThumbnail(artworkFileName: String?): Bitmap? =
-        artworkFileName?.let { thumbnailMemCache.get(it) }
+    fun cachedThumbnail(artworkFileName: String?, targetSizePx: Int = DEFAULT_THUMBNAIL_PX): Bitmap? {
+        val name = artworkFileName ?: return null
+        val bucket = normalizeSizeBucket(targetSizePx)
+        return thumbnailMemCache.get("${name}_$bucket") ?: artworkMemCache.get(name)
+    }
 
     fun cachedArtwork(artworkFileName: String?): Bitmap? =
         artworkFileName?.let { artworkMemCache.get(it) }
 
-    suspend fun loadThumbnail128(artworkFileName: String?): Bitmap? {
+    /**
+     * Loads a crisp ARGB_8888 thumbnail sized for cards/lists/mini-player.
+     * Uses normalized size buckets so similar UI elements share cached bitmaps.
+     */
+    suspend fun loadSizedArtwork(artworkFileName: String?, targetSizePx: Int): Bitmap? {
         val name = artworkFileName ?: return null
-        thumbnailMemCache.get(name)?.let { return it }
+        val bucket = normalizeSizeBucket(targetSizePx)
+        val cacheKey = "${name}_$bucket"
+        thumbnailMemCache.get(cacheKey)?.let { return it }
+        artworkMemCache.get(name)?.let { return it }
         return withContext(Dispatchers.IO) {
-            thumbnailMemCache.get(name)?.let { return@withContext it }
+            thumbnailMemCache.get(cacheKey)?.let { return@withContext it }
+            artworkMemCache.get(name)?.let { return@withContext it }
             val file = File(artworkDir, name)
             if (!file.exists()) return@withContext null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-            var sampleSize = 1
-            while ((maxDim / (sampleSize * 2)) >= 128) {
-                sampleSize *= 2
-            }
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.RGB_565
-            }
-            val decoded = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return@withContext null
-            val bmp = if (maxOf(decoded.width, decoded.height) > 128) {
-                val scale = 128f / maxOf(decoded.width, decoded.height).toFloat()
-                Bitmap.createScaledBitmap(
-                    decoded,
-                    (decoded.width * scale).toInt().coerceAtLeast(1),
-                    (decoded.height * scale).toInt().coerceAtLeast(1),
-                    true
-                ).also { decoded.recycle() }
-            } else {
-                decoded
-            }
-            thumbnailMemCache.put(name, bmp)
+            val bmp = decodeBitmapCapped(file, bucket, Bitmap.Config.ARGB_8888) ?: return@withContext null
+            bmp.prepareToDraw()
+            thumbnailMemCache.put(cacheKey, bmp)
             bmp
         }
     }
+
+    suspend fun loadThumbnail128(artworkFileName: String?): Bitmap? =
+        loadSizedArtwork(artworkFileName, DEFAULT_THUMBNAIL_PX)
+
+    /**
+     * Low-resolution bitmap strictly for generating static blurred backdrops (never for foreground covers).
+     */
+    suspend fun loadBackdropSource(artworkFileName: String?): Bitmap? {
+        val name = artworkFileName ?: return null
+        backdropSourceCache.get(name)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            backdropSourceCache.get(name)?.let { return@withContext it }
+            val file = File(artworkDir, name)
+            if (!file.exists()) return@withContext null
+            val bmp = decodeBitmapCapped(file, 160, Bitmap.Config.ARGB_8888) ?: return@withContext null
+            backdropSourceCache.put(name, bmp)
+            bmp
+        }
+    }
+
+    private fun decodeBitmapCapped(file: File, maxSizePx: Int, config: Bitmap.Config): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        if (maxDim <= 0) return null
+        var sampleSize = 1
+        while ((maxDim / (sampleSize * 2)) >= maxSizePx) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = config
+        }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+        val decodedMax = maxOf(decoded.width, decoded.height)
+        return if (decodedMax > maxSizePx) {
+            val scale = maxSizePx.toFloat() / decodedMax.toFloat()
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * scale).toInt().coerceAtLeast(1),
+                (decoded.height * scale).toInt().coerceAtLeast(1),
+                true
+            ).also { decoded.recycle() }
+        } else {
+            decoded
+        }
+    }
+
+    // Single shared crisp bucket (360 px) so every card, collage, avatar, and mini-player
+    // reuses the exact same decoded & GPU-prepared bitmap instead of re-decoding 3x while scrolling.
+    private fun normalizeSizeBucket(targetSizePx: Int): Int = DEFAULT_THUMBNAIL_PX
 
     suspend fun loadFullArtwork(artworkFileName: String?): Bitmap? {
         val name = artworkFileName ?: return null
@@ -1544,7 +1595,11 @@ class LibraryManager(private val context: Context) {
             artworkMemCache.get(name)?.let { return@withContext it }
             val file = File(artworkDir, name)
             if (!file.exists()) return@withContext null
-            val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return@withContext null
+            val opts = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return@withContext null
+            bmp.prepareToDraw()
             artworkMemCache.put(name, bmp)
             bmp
         }
@@ -1563,6 +1618,7 @@ class LibraryManager(private val context: Context) {
     fun clearArtworkCache() {
         artworkMemCache.evictAll()
         thumbnailMemCache.evictAll()
+        backdropSourceCache.evictAll()
         scope.launch {
             artworkDir.listFiles()?.forEach { it.delete() }
             trackDao.deleteAll()
@@ -1766,6 +1822,7 @@ class LibraryManager(private val context: Context) {
         private const val PREFS_NAME = "pulsedsp_library_prefs"
         private const val KEY_SORT_ORDER = "sort_order_v1"
         private const val KEY_ARTWORK_CACHE_VER = "artwork_cache_version"
+        private const val DEFAULT_THUMBNAIL_PX = 360
         const val UNKNOWN_ARTIST = "Неизвестный исполнитель"
         const val UNKNOWN_ALBUM = "Неизвестный альбом"
         val SUPPORTED_EXTENSIONS = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "aiff", "aif", "alac")
