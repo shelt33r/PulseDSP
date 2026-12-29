@@ -1,136 +1,136 @@
 <p align="center">
-  <b>Русский</b> | <a href="README.en.md">English</a>
+  <b>English</b> | <a href="README.ru.md">Русский</a>
 </p>
 
 # PulseDSP
 ![PulseDSP](assets/header.png)
 
-Кроссплатформенный энергоэффективный нативный локальный аудиоплеер для **iOS 16.0+** (`dev.shelt33r.PulseDSP`, SwiftUI + Core Audio) и **Android 9.0+ / API 28+** (`dev.shelt33r.pulsedsp`, Jetpack Compose + Oboe) на базе единого чистого **C++17 DSP-ядра (`CoreDSP`)**.
+A cross-platform, power-efficient native local audio player for **iOS 16.0+** (`dev.shelt33r.PulseDSP`, SwiftUI + Core Audio) and **Android 9.0+ / API 28+** (`dev.shelt33r.pulsedsp`, Jetpack Compose + Oboe), powered by a shared pure **C++17 DSP core (`CoreDSP`)**.
 
-Полностью автономный по умолчанию (без облачных зависимостей, аналитики и сторонних SDK; опциональный онлайн-поиск текстов отключён по умолчанию в Настройках) — с полной поддержкой sideloading на iOS (AltStore / SideStore / GBox) и прямой установкой APK на Android (`arm64-v8a` + `armeabi-v7a`).
+Strictly offline-first by default (no cloud dependencies, analytics, or third-party SDKs; optional online lyrics lookup is disabled by default in Settings) — fully compatible with iOS sideloading (AltStore / SideStore / GBox) and direct Android APK installation (`arm64-v8a` + `armeabi-v7a`).
 
 ---
-## Скриншоты
+## Screenshots
 
 <p align="center">
-  <img src="assets/1.jpg" width="31%" alt="PulseDSP — экран 1" />
-  <img src="assets/2.jpg" width="31%" alt="PulseDSP — экран 2" />
-  <img src="assets/3.jpg" width="31%" alt="PulseDSP — экран 3" />
+  <img src="assets/1.jpg" width="31%" alt="PulseDSP — screen 1" />
+  <img src="assets/2.jpg" width="31%" alt="PulseDSP — screen 2" />
+  <img src="assets/3.jpg" width="31%" alt="PulseDSP — screen 3" />
 </p>
 <p align="center">
-  <img src="assets/4.jpg" width="31%" alt="PulseDSP — экран 4" />
-  <img src="assets/5.jpg" width="31%" alt="PulseDSP — экран 5" />
+  <img src="assets/4.jpg" width="31%" alt="PulseDSP — screen 4" />
+  <img src="assets/5.jpg" width="31%" alt="PulseDSP — screen 5" />
 </p>
 
 
-## Ключевые возможности
+## Key Features
 
-### Аудиотракт и DSP (`CoreDSP`, `Float32` PCM)
+### Audio Pipeline & DSP (`CoreDSP`, `Float32` PCM)
 ```text
 RingBuffer -> Varispeed Resampler -> ReplayGain (pre-compressor) -> Compressor -> 10-Band Biquad EQ -> Stereo Width (Mid/Side) -> Peak Limiter (-0.5 dB) -> Output
 ```
 
-- **Varispeed (скорость + питч):** кубическая интерполяция Эрмита (Hermite) в диапазоне `0.50x – 2.00x` с шагом `0.01x` и режимом **Zero-CPU Bypass** на `1.00x`.
-- **ReplayGain 2.0 (в Настройках):** встроенный C++17 `LoudnessMeter` (ITU-R BS.1770-4 / EBU R128), чтение готовых тегов `REPLAYGAIN_*` / `R128_*` без декодирования, быстрый многопоточный скан на Android через `dr_mp3` / `dr_flac` / `dr_wav` (без Binder IPC) и `AVAssetReader` на iOS, режимы **Выкл / Трек / Альбом**, предусиление `-12..+12 dB`, нормализация **до компрессора** для одинакового срабатывания на `Threshold`. Аудиофайлы не изменяются.
-- **Компрессор:** встроенный C++17 компрессор (плотный панч в стиле RoughRider3, sidechain HPF, пресеты, ручные параметры `Threshold`, `Ratio`, `Attack`, `Release`, `Mix`, индикатор подавления **GR Meter**, кнопка **Bypass**, глобальный **A/B Bypass** и **Output Level** `-18.0 dB` .. `+12.0 dB`).
-  - **iOS:** по умолчанию используется **Audio Damage RoughRider3 (AUv3)** в режиме `LoadOutOfProcess` (с сохранением полного состояния и окном плагина в Landscape-режиме); встроенный C++ компрессор доступен как резервный режим (**Fallback**).
-  - **Android:** привязка `AudioSessionId` + `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` и переключатель бэкенда `AAudio` / `OpenSL ES` для совместимости с root DSP-модулями (JamesDSP, ViPER4Android, Dolby Atmos).
-- **10-полосный биквадратный эквалайзер (`32 Hz – 16 kHz`):** с кнопкой **Bypass** и **Zero-CPU Bypass** при плоской АЧХ.
-- **Стерео ширина (Mid/Side):** коэффициент `0.00x – 2.00x` (моно → Zero-CPU Bypass на `1.00x` → расширение сцены) перед защитным лимитером.
-- **Peak Limiter (`-0.5 dB`):** отключаемый защитный антиклип-лимитер.
-- **Энергоэффективность:** адаптивный размер аудиобуфера (`~23 мс` при активном экране / `~150 мс` `PowerSaving` в фоне), полная остановка UI-таймеров в фоне, fast-path и denormal flush в `CoreDSP`, генерация статичной размытой обложки 1 раз при смене трека.
+- **Varispeed (speed + pitch):** Hermite cubic interpolation in the `0.50x – 2.00x` range (`0.01x` step) with **Zero-CPU Bypass** at `1.00x`.
+- **ReplayGain 2.0 (Settings-only):** built-in pure C++17 `LoudnessMeter` (ITU-R BS.1770-4 / EBU R128), reads existing `REPLAYGAIN_*` / `R128_*` tags without decoding, fast parallel Android scanning via `dr_mp3` / `dr_flac` / `dr_wav` (no Binder IPC) and `AVAssetReader` on iOS, **Off / Track / Album** modes, `-12..+12 dB` preamp, normalized **before the compressor** for consistent threshold drive. Never modifies audio files.
+- **Compressor:** Built-in C++17 compressor (RoughRider3-style punch, sidechain HPF, presets, manual `Threshold`, `Ratio`, `Attack`, `Release`, `Mix`, zero-idle-cost **GR Meter**, **Bypass**, global **A/B Bypass**, and **Output Level** `-18.0 dB` .. `+12.0 dB`).
+  - **iOS:** Uses **Audio Damage RoughRider3 (AUv3)** by default (`LoadOutOfProcess`, full state persistence, landscape plugin window); the built-in C++ compressor is available as a **Fallback** mode.
+  - **Android:** `AudioSessionId` binding + `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` and an `AAudio` / `OpenSL ES` backend switch for compatibility with root DSP modules (JamesDSP, ViPER4Android, Dolby Atmos).
+- **10-Band Biquad EQ (`32 Hz – 16 kHz`):** Includes **Bypass** and **Zero-CPU Bypass** when flat.
+- **Stereo Width (Mid/Side):** `0.00x – 2.00x` width factor (mono → Zero-CPU Bypass at `1.00x` → wider soundstage) placed before the limiter.
+- **Peak Limiter (`-0.5 dB`):** Toggleable anti-clipping limiter.
+- **Power Efficiency:** Adaptive audio buffer (`~23 ms` with screen active / `~150 ms` `PowerSaving` in background), UI timers stopped in background, `CoreDSP` fast paths & denormal flushing, and static blurred artwork generated once per track change.
 
-### Медиатека, альбомы и плейлисты
-- Локальное сканирование папок (`Documents` + UIKit-выбор папок / `securityScopedBookmark` на iOS; папки SAF и `Music/PulseDSP` на Android) с инкрементальным кэшированием метаданных и обложек до `800×800 px` (миниатюры `256 px`, LRU-кэши по `48 МБ`).
-- **Альбомы:** автоматическая группировка только подписанных альбомов (от 2 треков, без синглов и без фейковых имён папок `MediaStore` вроде `Telegram`/`Download`), отображение 1–2 основных исполнителей и виртуализованный список с фиксированной шапкой.
-- **Постоянные плейлисты и M3U / M3U8:** раздел «Плейлисты» (Room `MIGRATION_4_5` на Android / JSON на iOS), создание, переименование, удаление, добавление треков из полного плеера, меню трека и через массовый выбор с поиском, режим редактирования порядка/удаления (`↑ / ↓ / ×`), импорт/экспорт `.m3u/.m3u8` (UTF-8 / BOM, `#EXTM3U`, `#EXTINF`).
-- **Навигация из полного плеера:** тап по названию трека открывает его альбом (если ≥ 2 треков), тап по исполнителю — все его треки.
-- Встроенный поиск по названию, артисту и альбому, сортировка **«По номеру трека»** (`discNumber -> trackNumber -> натуральная сортировка`), по дате добавления, названию, исполнителю и размеру файла.
+### Library, Albums & Playlists
+- Local folder scanning (`Documents` + direct UIKit folder picker / `securityScopedBookmark` on iOS; SAF folders and `Music/PulseDSP` on Android) with incremental metadata caching and cover art up to `800×800 px` (`256 px` thumbnails, `48 MB` LRU caches).
+- **Albums:** automatic grouping of tagged albums with 2+ tracks (excludes singles and Android `MediaStore` folder fallbacks like `Telegram`/`Download`), 1–2 primary artists, virtualized list with fixed top bar.
+- **Persistent Playlists & M3U / M3U8:** dedicated *Playlists* section (Room `MIGRATION_4_5` on Android / JSON on iOS), create/rename/delete, add tracks from Full Player, track row menu, or searchable multi-select, edit order/remove mode (`↑ / ↓ / ×`), `.m3u/.m3u8` import/export (UTF-8 / BOM, `#EXTM3U`, `#EXTINF`).
+- **Full-Player Navigation:** tap the track title to open its album (if 2+ tracks), tap the artist to view all tracks by that artist.
+- Built-in search across title, artist, and album; sorting **by track number** (`discNumber -> trackNumber -> natural filename sort`), date added, title, artist, and file size.
 
-### Тексты песен (120 FPS) и редактор `.lrc`
-- Приоритет источников: локальный `[ИмяТрека].lrc` / `.txt` и потоковое чтение встроенных тегов (FLAC `VORBIS_COMMENT`, MP3 ID3v2 `USLT`/`TXXX` — без обрезания большими обложками) -> опциональный онлайн-поиск (выключен по умолчанию в **Настройках**): **LRCLIB** (`lrclib.net`) -> **NetEase** (`music.163.com`).
-- Пословная синхронизация **Enhanced LRC** (`<mm:ss.xx>слово`): сохраняется и сдвигается вместе со строкой при записи смещения тайминга в `.lrc` и вставке таймкода (при ручной правке текста строки word-sync сбрасывается для записи нового текста).
-- Точное сохранение `.lrc` рядом с треком на Android через SAF (`application/octet-stream`, без `.txt` и дублей `(1)/(2)`) и надёжное атомарное/последовательное сохранение сдвигов (`lyrics_offsets.json`).
-- Синхронизированный вывод на 120 FPS: бинарный поиск активной строки (`O(log N)`), пружинная анимация, перемотка по тапу, кнопка **«К текущей строке»**, **«Сохранить в .lrc»** и живой предпросмотр в редакторе `.lrc`.
+### 120 FPS Synced Lyrics & `.lrc` Editor
+- Source priority: local `[TrackName].lrc` / `.txt` and streaming embedded tag readers (FLAC `VORBIS_COMMENT`, MP3 ID3v2 `USLT`/`TXXX` — unaffected by large cover art) -> optional online search (disabled by default in **Settings**): **LRCLIB** (`lrclib.net`) -> **NetEase** (`music.163.com`).
+- **Enhanced LRC** word-by-word sync (`<mm:ss.xx>word`): preserved and shifted together with the line when baking timing offset into `.lrc` or stamping timecodes (cleared on manual line text edits so edited text saves properly).
+- Exact `.lrc` saving via Android SAF (`application/octet-stream`, preventing `.lrc.txt` and `(1)/(2)` duplicates) and atomic/serialized `lyrics_offsets.json` persistence on both platforms.
+- 120 FPS synced lyrics: `O(log N)` binary search, spring animation, tap-to-seek, *Jump to current line* button, *Save to `.lrc`*, and live active-line preview in the `.lrc` editor.
 
-### Единый нативный интерфейс
-- Нижний капсульный таб-бар с 3 вкладками: **Главная**, **Медиатека**, **Настройки** (плюс автоопределение системного языка RU/EN при первом запуске, настройка силы размытия фона и JSON-бэкап настроек).
-- **Адаптивный альбомный / планшетный режим:** двухпанельный полноэкранный плеер на iOS и Android (`compactVertical` для невысоких экранов, выравнивание сердечка по названию, закрытие свайпом вниз с обеих сторон) и `NavigationRail` на Android.
-- **Плавные переходы и жесты:** push/pop анимации навигации на Android в стиле iOS `NavigationStack` (GPU-дружелюбный `AnimatedContent` без чёрных вспышек) и быстрые последовательные свайпы обложки на iOS без блокировки во время анимации.
-- **Таймер сна:** `5–60 мин`, «До конца трека», «Свой», плавное затухание громкости `6 с` (`fadeMultiplier` вне `CoreDSP/`), авто-отмена на ручной паузе и смене очереди, минималистичный бейдж `🌙 Nм` в шапке плеера.
-- Надёжное запоминание очереди, активного трека, позиции воспроизведения (включая отдельные позиции для треков `> 10 мин`), Shuffle и Repeat между перезапусками приложения.
+### Unified Native UI
+- Bottom capsule tab bar with 3 tabs: **Home**, **Library**, **Settings** (automatic system language detection RU/EN on first launch, configurable backdrop blur intensity, and JSON settings backup/restore).
+- **Adaptive Landscape / Tablet Layout:** two-pane full player on iOS and Android (adaptive `compactVertical` controls for short screens, title-centered heart alignment, swipe-down dismiss on both panes) and `NavigationRail` on Android.
+- **Smooth Navigation & Gestures:** iOS `NavigationStack`-style push/pop transitions on Android (`AnimatedContent`, single alpha layer, zero black flashes) and rapid non-blocking artwork swipes on iOS.
+- **Sleep Timer:** `5–60 min`, *End of track*, *Custom*, smooth `6 s` fade-out (`fadeMultiplier` outside `CoreDSP/`), auto-cancel on manual pause/queue change, and minimalist `🌙 Nm` header badge.
+- Reliable persistence of playback queue, active track, playback position (plus per-track positions for long tracks `> 10 min`), Shuffle, and Repeat across full app restarts.
 
 ---
 
-## Архитектура монорепозитория
+## Monorepo Architecture
 
 ```text
 PulseDSP/
-├── CoreDSP/                                      # Чистый C++17 (без платформенных заголовков Apple/Android)
+├── CoreDSP/                                      # Pure C++17 (no Apple or Android platform headers)
 │   ├── include/PulseDSP/                         # RingBuffer, VarispeedResampler, Compressor, BiquadEQ, PeakLimiter, LoudnessMeter, LrcParser, DSPPipeline, C API
-│   ├── src/                                      # Реализация DSP-пайплайна, EBU R128 / BS.1770-4 метра и LRC-парсера
-│   └── tests/                                    # Standalone C++17 unit-тесты
+│   ├── src/                                      # DSP pipeline, EBU R128 / BS.1770-4 meter, and LRC parser implementation
+│   └── tests/                                    # Standalone C++17 unit tests
 ├── ios/
 │   ├── PlatformAudio/                            # ExtAudioFile, AudioUnit RemoteIO, AUv3HostViewController (RoughRider3)
-│   ├── App/                                      # SwiftUI UI, медиатека, альбомы, плейлисты, ReplayGain, M3uCodec, тексты и редактор .lrc
-│   └── project.yml                               # Конфигурация XcodeGen
+│   ├── App/                                      # SwiftUI UI, library, albums, playlists, ReplayGain, M3uCodec, lyrics & .lrc editor
+│   └── project.yml                               # XcodeGen configuration
 ├── android/
 │   ├── app/src/main/cpp/                         # OboeAudioEngine, FastLoudnessScanner (dr_libs), MediaCodecDecoder, JNI, CMakeLists.txt
-│   ├── app/src/main/java/dev/shelt33r/pulsedsp/  # Jetpack Compose UI, Media3, Room (v5), SAF, ReplayGain, плейлисты, M3uCodec, тексты
-│   ├── build.gradle.kts / app/build.gradle.kts   # Конфигурация Gradle (API 35, minSdk 28)
+│   ├── app/src/main/java/dev/shelt33r/pulsedsp/  # Jetpack Compose UI, Media3, Room (v5), SAF, ReplayGain, playlists, M3uCodec, lyrics
+│   ├── build.gradle.kts / app/build.gradle.kts   # Gradle configuration (API 35, minSdk 28)
 ├── .github/workflows/
-│   ├── build-ios.yml                             # Сборка PulseDSP.ipa на macOS (ручной запуск)
-│   └── build-android.yml                         # Сборка PulseDSP.apk на Ubuntu
-└── SPEC.md                                       # Единая продуктовая и техническая спецификация
+│   ├── build-ios.yml                             # macOS cloud build for PulseDSP.ipa (manual trigger)
+│   └── build-android.yml                         # Ubuntu cloud build for PulseDSP.apk
+└── SPEC.md                                       # Single-source-of-truth specification (in Russian)
 ```
 
 ---
 
-## Облачная сборка в GitHub Actions
+## Cloud Builds (GitHub Actions)
 
-### iOS (`.ipa`, без Mac)
-1. Откройте вкладку **Actions** -> выберите **Build iOS IPA** и нажмите **Run workflow** (запускается вручную).
-2. Workflow прогонит C++17 тесты `CoreDSP`, сгенерирует `.xcodeproj` через `xcodegen` и соберёт `PulseDSP.ipa` (артефакт **`PulseDSP-ipa`**).
-3. Подпишите и установите `.ipa` через **AltStore** / **SideStore** / **GBox**.
+### iOS (`.ipa`, without a Mac)
+1. Open the **Actions** tab -> select **Build iOS IPA** and click **Run workflow** (manual trigger).
+2. The workflow runs `CoreDSP` C++17 unit tests, generates `.xcodeproj` via `xcodegen`, and packages `PulseDSP.ipa` (artifact **`PulseDSP-ipa`**).
+3. Sign and install `.ipa` via **AltStore** / **SideStore** / **GBox**.
 
 ### Android (`.apk`)
-1. Запустите сборку вручную на GitHub: **Actions -> Build Android APK -> Run workflow**.
-2. Workflow прогонит C++17 тесты `CoreDSP` и соберёт release APK для `arm64-v8a` и `armeabi-v7a` (артефакт **`PulseDSP-apk`**, файл `PulseDSP.apk`).
-3. Установите `PulseDSP.apk` напрямую на устройство с Android 9.0+.
+1. Trigger manually on GitHub: **Actions -> Build Android APK -> Run workflow**.
+2. The workflow runs `CoreDSP` C++17 unit tests and builds a release APK for `arm64-v8a` and `armeabi-v7a` (artifact **`PulseDSP-apk`**, file `PulseDSP.apk`).
+3. Install `PulseDSP.apk` directly on any Android 9.0+ device.
 
 ---
 
-## Локальная разработка и тесты
+## Local Development & Testing
 
-### C++17 unit-тесты `CoreDSP` (macOS / Linux)
+### `CoreDSP` C++17 Unit Tests (macOS / Linux)
 ```bash
 clang++ -std=c++17 -Wall -Wextra -Werror -ICoreDSP/include CoreDSP/src/*.cpp CoreDSP/tests/test_coredsp.cpp -o test_coredsp
 ./test_coredsp
 ```
 
-### Сборка Android APK локально
-Требуются JDK 17, Android SDK (API 35), NDK `27.1.12297006`, CMake `3.22.1`:
+### Local Android Release Build
+Requires JDK 17, Android SDK (API 35), NDK `27.1.12297006`, and CMake `3.22.1`:
 ```bash
 gradle -p android assembleRelease
 ```
 
-### Генерация Xcode-проекта для iOS (macOS)
-Требуется [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+### Generate iOS Xcode Project (macOS)
+Requires [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 ```bash
 cd ios && xcodegen generate
 ```
 
 ---
 
-## Благодарности и сторонние лицензии
+## Credits, Third-Party Licenses & Trademarks
 
-- **Cosmos Music Player** — спасибо автору проекта за вдохновение в подходе к чистому, минималистичному и удобному интерфейсу локального аудиоплеера.
-- **[`dr_libs`](https://github.com/mackron/dr_libs) (`dr_mp3.h`, `dr_flac.h`, `dr_wav.h`)** — однофайловые аудиодекодеры David Reid (`mackron`), используемые для быстрого внутрипроцессного сканирования ReplayGain на Android. Лицензия: **Public Domain / MIT-0**.
-- **[Google Oboe](https://github.com/google/oboe)** — нативный низколатентный аудиовывод на Android (`AAudio` / `OpenSL ES`). Лицензия: **Apache License 2.0**.
-- **Audio Damage RoughRider3** — опциональный внешний AUv3-плагин на iOS, устанавливаемый пользователем отдельно (в репозиторий и сборку приложения не входит). Название и товарный знак принадлежат **Audio Damage, Inc.**
-- **LRCLIB (`lrclib.net`)** и **NetEase (`music.163.com`)** — опциональные сторонние источники текстов песен, **отключённые по умолчанию**; все права на тексты песен принадлежат их правообладателям.
-- **Отказ от ответственности:** PulseDSP является независимым локальным аудиоплеером, не распространяет и не содержит защищённый авторским правом аудиоконтент. Все упомянутые торговые марки принадлежат их соответствующим владельцам.
+- **Cosmos Music Player** — special thanks for the inspiration behind a clean, minimal, and thoughtfully crafted local music player UX.
+- **[`dr_libs`](https://github.com/mackron/dr_libs) (`dr_mp3.h`, `dr_flac.h`, `dr_wav.h`)** — single-header audio decoders by David Reid (`mackron`), used for fast in-process ReplayGain scanning on Android. License: **Public Domain / MIT-0**.
+- **[Google Oboe](https://github.com/google/oboe)** — low-latency native audio output for Android (`AAudio` / `OpenSL ES`). License: **Apache License 2.0**.
+- **Audio Damage RoughRider3** — optional external AUv3 plug-in installed separately by the user on iOS (not bundled in this repository or app). Name and trademark belong to **Audio Damage, Inc.**
+- **LRCLIB (`lrclib.net`)** and **NetEase (`music.163.com`)** — optional third-party lyrics sources, **disabled by default**; all lyrics rights belong to their respective copyright holders.
+- **Disclaimer:** PulseDSP is an independent local audio player and does not include or distribute copyrighted audio content. All mentioned trademarks are the property of their respective owners.
 
 ---
 
-Подробная продуктовая и техническая спецификация доступна в [SPEC.md](SPEC.md).
+For the full product and technical specification (written in Russian), see [SPEC.md](SPEC.md).
