@@ -9,7 +9,7 @@ namespace pulsedsp {
 /// Designed for background (non-realtime) analysis of interleaved stereo Float32 PCM.
 class LoudnessMeter {
 public:
-    static constexpr double kTargetLufs = -18.0;
+    static constexpr double kTargetLufs = -14.0;
     static constexpr double kAbsoluteGateLufs = -70.0;
     static constexpr double kRelativeGateLu = -10.0;
     static constexpr float kMinValidLufs = -100.0f;

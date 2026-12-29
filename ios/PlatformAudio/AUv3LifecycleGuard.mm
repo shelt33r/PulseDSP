@@ -3,8 +3,10 @@
 
 #import <UIKit/UIKit.h>
 #import <algorithm>
+#import <chrono>
 #import <cmath>
 #import <cstring>
+#import <thread>
 #import <unistd.h>
 #import <vector>
 
@@ -435,9 +437,20 @@ constexpr int kProbeRenderBlockCount = 3;
     _parameterObserverToken = nullptr;
 }
 
+- (void)waitForInFlightRenderCallsLocked {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+    while (_rtState.activeRenderCalls.load(std::memory_order_acquire) != 0) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            break;
+        }
+        std::this_thread::yield();
+    }
+}
+
 - (void)teardownActiveUnitLocked {
-    _rtState.auReady.store(false, std::memory_order_release);
-    _rtState.activeRenderBlockPtr.store(nullptr, std::memory_order_release);
+    _rtState.auReady.store(false, std::memory_order_seq_cst);
+    _rtState.activeRenderBlockPtr.store(nullptr, std::memory_order_seq_cst);
+    [self waitForInFlightRenderCallsLocked];
     [self detachParameterObserverLocked];
 
     AUAudioUnit *oldUnit = _activeUnit;
@@ -446,21 +459,10 @@ constexpr int kProbeRenderBlockCount = 3;
     _activeRenderBlock = nil;
 
     if (oldUnit) {
-        if (_isShuttingDown) {
-            (void)oldBlock;
-            @try {
-                [oldUnit deallocateRenderResources];
-            } @catch (NSException * /*ex*/) {
-            }
-        } else {
-            // Allow any in-flight AURenderCallback invocation to finish before deallocating resources
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(50 * NSEC_PER_MSEC)), _controlQueue, ^{
-                (void)oldBlock;
-                @try {
-                    [oldUnit deallocateRenderResources];
-                } @catch (NSException * /*ex*/) {
-                }
-            });
+        (void)oldBlock;
+        @try {
+            [oldUnit deallocateRenderResources];
+        } @catch (NSException * /*ex*/) {
         }
     }
 }
@@ -486,11 +488,11 @@ constexpr int kProbeRenderBlockCount = 3;
         return;
     }
 
-    // Pause AUv3 usage briefly during deallocate -> format -> allocate so RT thread stays on CoreDSP C++
-    _rtState.auReady.store(false, std::memory_order_release);
-    _rtState.activeRenderBlockPtr.store(nullptr, std::memory_order_release);
-    // Allow any in-flight AURenderCallback invocation to finish before deallocating render resources.
-    usleep(20000);
+    // Pause AUv3 usage during deallocate -> format -> allocate so RT thread stays on CoreDSP C++
+    _rtState.auReady.store(false, std::memory_order_seq_cst);
+    _rtState.activeRenderBlockPtr.store(nullptr, std::memory_order_seq_cst);
+    // Wait for any in-flight AURenderCallback invocation to exit before deallocating render resources.
+    [self waitForInFlightRenderCallsLocked];
     [self captureFullStateLocked];
 
     AUAudioUnit *unit = _activeUnit;

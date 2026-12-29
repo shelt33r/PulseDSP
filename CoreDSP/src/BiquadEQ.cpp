@@ -143,23 +143,31 @@ void BiquadEQ::process(float* interleaved, size_t frames) noexcept {
         return;
     }
 
+    size_t activeBands[kNumBands];
+    size_t activeCount = 0;
+    for (size_t b = 0; b < kNumBands; ++b) {
+        if (std::fabs(gainsDb_[b]) >= 0.05f) {
+            activeBands[activeCount++] = b;
+        }
+    }
+    if (activeCount == 0) {
+        return;
+    }
+
     auto flush = [](double& v) noexcept {
         if (!std::isfinite(v) || std::fabs(v) < 1e-25) v = 0.0;
     };
 
-    for (size_t b = 0; b < kNumBands; ++b) {
-        if (std::fabs(gainsDb_[b]) < 0.05f) {
-            continue;
-        }
+    for (size_t i = 0; i < frames; ++i) {
+        const float rawL = interleaved[i * 2];
+        const float rawR = interleaved[i * 2 + 1];
+        double xL = std::isfinite(rawL) ? static_cast<double>(rawL) : 0.0;
+        double xR = std::isfinite(rawR) ? static_cast<double>(rawR) : 0.0;
 
-        const Coeffs c = coeffs_[b];
-        State& s = state_[b];
-
-        for (size_t i = 0; i < frames; ++i) {
-            const float rawL = interleaved[i * 2];
-            const float rawR = interleaved[i * 2 + 1];
-            const double xL = std::isfinite(rawL) ? static_cast<double>(rawL) : 0.0;
-            const double xR = std::isfinite(rawR) ? static_cast<double>(rawR) : 0.0;
+        for (size_t k = 0; k < activeCount; ++k) {
+            const size_t b = activeBands[k];
+            const Coeffs& c = coeffs_[b];
+            State& s = state_[b];
 
             const double yL = c.b0 * xL + s.z1L;
             s.z1L = c.b1 * xL - c.a1 * yL + s.z2L;
@@ -169,15 +177,24 @@ void BiquadEQ::process(float* interleaved, size_t frames) noexcept {
             s.z1R = c.b1 * xR - c.a1 * yR + s.z2R;
             s.z2R = c.b2 * xR - c.a2 * yR;
 
-            interleaved[i * 2] = static_cast<float>(yL);
-            interleaved[i * 2 + 1] = static_cast<float>(yR);
+            xL = yL;
+            xR = yR;
+        }
 
-            if ((i & 255u) == 255u) {
+        interleaved[i * 2] = static_cast<float>(xL);
+        interleaved[i * 2 + 1] = static_cast<float>(xR);
+
+        if ((i & 255u) == 255u) {
+            for (size_t k = 0; k < activeCount; ++k) {
+                State& s = state_[activeBands[k]];
                 flush(s.z1L); flush(s.z2L); flush(s.z1R); flush(s.z2R);
             }
         }
+    }
 
-        // Avoid denormal state (very slow on many ARM cores) during silence/tails.
+    // Avoid denormal state (very slow on many ARM cores) during silence/tails.
+    for (size_t k = 0; k < activeCount; ++k) {
+        State& s = state_[activeBands[k]];
         flush(s.z1L); flush(s.z2L); flush(s.z1R); flush(s.z2R);
     }
 }

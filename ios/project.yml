@@ -153,6 +153,7 @@ targets:
           - $(inherited)
           - $(SRCROOT)/../CoreDSP/include
           - $(SRCROOT)/PlatformAudio
+          - $(SRCROOT)/../android/app/src/main/cpp
           - $(SRCROOT)/../android/app/src/main/cpp/third_party
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

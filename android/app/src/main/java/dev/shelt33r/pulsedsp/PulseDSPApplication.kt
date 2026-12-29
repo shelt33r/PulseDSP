@@ -8,6 +8,7 @@ import dev.shelt33r.pulsedsp.audio.AudioEffectSessionManager
 import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.lyrics.LyricsManager
+import dev.shelt33r.pulsedsp.ui.theme.ArtworkBackdropCache
 import dev.shelt33r.pulsedsp.ui.theme.UiPreferencesManager
 
 class PulseDSPApplication : Application() {
@@ -59,8 +60,11 @@ class PulseDSPApplication : Application() {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_RUNNING_LOW && ::libraryManager.isInitialized) {
-            libraryManager.clearMemoryCaches()
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            ArtworkBackdropCache.clear()
+            if (::libraryManager.isInitialized) {
+                libraryManager.clearMemoryCaches()
+            }
         }
     }
 }

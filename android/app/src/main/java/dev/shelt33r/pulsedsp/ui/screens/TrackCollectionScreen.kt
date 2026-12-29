@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -115,8 +116,8 @@ fun TrackCollectionScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
+                                    .drawWithCache {
+                                        val gradient = Brush.verticalGradient(
                                             colorStops = arrayOf(
                                                 0.0f to Color.Transparent,
                                                 0.62f to Color.Transparent,
@@ -124,7 +125,10 @@ fun TrackCollectionScreen(
                                                 1.0f to bgColor
                                             )
                                         )
-                                    )
+                                        onDrawBehind {
+                                            drawRect(gradient)
+                                        }
+                                    }
                             )
                         }
                     }

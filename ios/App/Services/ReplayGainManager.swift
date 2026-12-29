@@ -40,6 +40,10 @@ final class ReplayGainManager: ObservableObject {
         loadRecords()
     }
 
+    static let targetLufs: Float = -14.0
+    // Standard ReplayGain tags (and R128 tags converted on read) are referenced to -18 LUFS.
+    static let tagReferenceOffsetDb: Float = targetLufs - (-18.0)
+
     func computeGainDb(for track: Track?, settings: DSPSettings) -> Float {
         guard let track = track,
               !settings.globalBypass,
@@ -56,24 +60,24 @@ final class ReplayGainManager: ObservableObject {
             return 0.0
         case .track:
             if let tag = rec.trackGainTagDb {
-                return min(24.0, max(-24.0, tag + preamp))
+                return min(24.0, max(-24.0, tag + Self.tagReferenceOffsetDb + preamp))
             }
             if let lufs = rec.trackLufs {
-                return pulse_loudness_compute_gain_db(lufs, rec.trackPeak ?? 0.0, -18.0, preamp)
+                return pulse_loudness_compute_gain_db(lufs, rec.trackPeak ?? 0.0, Self.targetLufs, preamp)
             }
             return 0.0
         case .album:
             if let tag = rec.albumGainTagDb {
-                return min(24.0, max(-24.0, tag + preamp))
+                return min(24.0, max(-24.0, tag + Self.tagReferenceOffsetDb + preamp))
             }
             if let lufs = rec.albumLufs {
-                return pulse_loudness_compute_gain_db(lufs, rec.albumPeak ?? rec.trackPeak ?? 0.0, -18.0, preamp)
+                return pulse_loudness_compute_gain_db(lufs, rec.albumPeak ?? rec.trackPeak ?? 0.0, Self.targetLufs, preamp)
             }
             if let tag = rec.trackGainTagDb {
-                return min(24.0, max(-24.0, tag + preamp))
+                return min(24.0, max(-24.0, tag + Self.tagReferenceOffsetDb + preamp))
             }
             if let lufs = rec.trackLufs {
-                return pulse_loudness_compute_gain_db(lufs, rec.trackPeak ?? 0.0, -18.0, preamp)
+                return pulse_loudness_compute_gain_db(lufs, rec.trackPeak ?? 0.0, Self.targetLufs, preamp)
             }
             return 0.0
         }

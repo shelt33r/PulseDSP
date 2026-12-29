@@ -244,11 +244,6 @@ fun FullPlayerScreen(
     val playerDragOffsetY = remember { Animatable(0f) }
     val lyricsDragOffsetY = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val dragCornerRadius = if (playerDragOffsetY.value > 0f) {
-        (playerDragOffsetY.value * 0.10f).coerceIn(0f, 36f).dp
-    } else {
-        0.dp
-    }
 
     LaunchedEffect(displayMode) {
         lyricsDragOffsetY.snapTo(0f)
@@ -260,8 +255,16 @@ fun FullPlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .offset { IntOffset(0, playerDragOffsetY.value.roundToInt()) }
-            .clip(RoundedCornerShape(dragCornerRadius))
+            .graphicsLayer {
+                val dragY = playerDragOffsetY.value
+                translationY = dragY
+                if (dragY > 0f) {
+                    clip = true
+                    shape = RoundedCornerShape((dragY * 0.10f).coerceIn(0f, 36f).dp)
+                } else {
+                    clip = false
+                }
+            }
             .background(PulseTheme.PlayerBackground)
     ) {
         StaticBlurredBackdrop(
@@ -1741,7 +1744,6 @@ private fun SyncedLyricsList(
     LaunchedEffect(isLifecycleActive, anchor, lines, offsetMs) {
         if (!isLifecycleActive) return@LaunchedEffect
 
-        var cachedLatencyMs = anchor.outputLatencyMs
         while (isActive) {
             val varispeedRate = anchor.playbackRate.coerceIn(0.50f, 2.00f)
             val elapsedSourceMs = if (anchor.isPlaying) {
@@ -1772,8 +1774,6 @@ private fun SyncedLyricsList(
             val nextTimeMs = nextLineTimeMs ?: break
             val delayWallClockMs = (((nextTimeMs - audibleMs).coerceAtLeast(16L)) / varispeedRate).toLong()
             delay(delayWallClockMs)
-
-            cachedLatencyMs = playback.refreshOutputLatencyOnLyricTransition()
         }
     }
 
@@ -2342,15 +2342,17 @@ private fun PlayerProgressSection(
                 style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
                 color = Color.White.copy(alpha = 0.75f)
             )
-            Spacer(modifier = Modifier.weight(1f))
             Text(
                 text = techLabel,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
                 style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
                 color = Color.White.copy(alpha = 0.65f),
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.weight(1f))
             Text(
                 text = Track.formatRemaining(totalDuration - shownTime),
                 style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),

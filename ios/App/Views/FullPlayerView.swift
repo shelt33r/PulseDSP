@@ -146,11 +146,14 @@ struct FullPlayerView: View {
         let corner = CGFloat(artworkCornerRadius)
         let shadowRadius: CGFloat = playback.isPlaying ? 24 : 12
         let shadowOpacity: Double = playback.isPlaying ? 0.55 : 0.30
+        let coverSize: CGFloat = availableHeight < 380
+            ? min(size.width * 0.34, max(120, availableHeight - 44))
+            : min(size.width * 0.36, availableHeight * 0.88)
 
         return ArtworkImageView(
             track: track,
             cornerRadius: corner,
-            size: min(size.width * 0.36, availableHeight * 0.88)
+            size: coverSize
         )
         .background(
             RoundedRectangle(cornerRadius: corner, style: .continuous)

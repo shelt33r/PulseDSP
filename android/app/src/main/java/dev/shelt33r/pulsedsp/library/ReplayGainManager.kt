@@ -70,6 +70,12 @@ class ReplayGainManager(
         }
     }
 
+    companion object {
+        const val TARGET_LUFS = -14f
+        // Standard ReplayGain tags (and R128 tags converted in EmbeddedTagReader) are referenced to -18 LUFS.
+        const val TAG_REFERENCE_OFFSET_DB = TARGET_LUFS - (-18f)
+    }
+
     fun computeGainDbForTrack(track: Track?, settings: DSPSettings): Float {
         if (track == null || settings.globalBypass || settings.replayGainMode == ReplayGainMode.OFF) {
             return 0f
@@ -82,20 +88,20 @@ class ReplayGainManager(
         return when (settings.replayGainMode) {
             ReplayGainMode.OFF -> 0f
             ReplayGainMode.TRACK -> {
-                rec.trackGainTagDb?.let { (it + preamp).coerceIn(-24f, 24f) }
+                rec.trackGainTagDb?.let { (it + TAG_REFERENCE_OFFSET_DB + preamp).coerceIn(-24f, 24f) }
                     ?: rec.trackLufs?.let { lufs ->
-                        engine.loudnessComputeGainDb(lufs, rec.trackPeak ?: 0f, -18f, preamp)
+                        engine.loudnessComputeGainDb(lufs, rec.trackPeak ?: 0f, TARGET_LUFS, preamp)
                     }
                     ?: 0f
             }
             ReplayGainMode.ALBUM -> {
-                rec.albumGainTagDb?.let { (it + preamp).coerceIn(-24f, 24f) }
+                rec.albumGainTagDb?.let { (it + TAG_REFERENCE_OFFSET_DB + preamp).coerceIn(-24f, 24f) }
                     ?: rec.albumLufs?.let { lufs ->
-                        engine.loudnessComputeGainDb(lufs, rec.albumPeak ?: rec.trackPeak ?: 0f, -18f, preamp)
+                        engine.loudnessComputeGainDb(lufs, rec.albumPeak ?: rec.trackPeak ?: 0f, TARGET_LUFS, preamp)
                     }
-                    ?: rec.trackGainTagDb?.let { (it + preamp).coerceIn(-24f, 24f) }
+                    ?: rec.trackGainTagDb?.let { (it + TAG_REFERENCE_OFFSET_DB + preamp).coerceIn(-24f, 24f) }
                     ?: rec.trackLufs?.let { lufs ->
-                        engine.loudnessComputeGainDb(lufs, rec.trackPeak ?: 0f, -18f, preamp)
+                        engine.loudnessComputeGainDb(lufs, rec.trackPeak ?: 0f, TARGET_LUFS, preamp)
                     }
                     ?: 0f
             }

@@ -168,20 +168,22 @@ fun HomeScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
-                item(key = "scan_progress", contentType = "scan_progress") {
-                AnimatedVisibility(
-                    visible = scanProgress != null,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    scanProgress?.let { progress ->
-                        ScanProgressCard(
-                            progress = progress,
-                            onCancel = { library.cancelScan() }
-                        )
+                if (scanProgress != null) {
+                    item(key = "scan_progress", contentType = "scan_progress") {
+                        AnimatedVisibility(
+                            visible = true,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            scanProgress?.let { progress ->
+                                ScanProgressCard(
+                                    progress = progress,
+                                    onCancel = { library.cancelScan() }
+                                )
+                            }
+                        }
                     }
                 }
-            }
 
             if (tracks.isEmpty()) {
                 item(key = "empty_library", contentType = "empty") {

@@ -74,6 +74,8 @@ struct DecoderCommand {
     std::vector<float> _rtInterleaved;
     std::vector<float> _rtLeft;
     std::vector<float> _rtRight;
+    AURenderPullInputBlock _rtPullBlock;
+    UInt32 _rtPullFrames;
 
     // Atomic playback & DSP state read by AURenderCallback
     std::atomic<bool> _isPlaying;
@@ -109,12 +111,14 @@ struct DecoderCommand {
 @property (nonatomic, copy, readwrite) NSString *sourceFormatLabel;
 @property (nonatomic, readwrite) PulseAUv3Status auv3Status;
 
-- (OSStatus)renderFrames:(UInt32)inNumberFrames
-              timeStamp:(const AudioTimeStamp *)inTimeStamp
-                 ioData:(AudioBufferList *)ioData;
 - (void)decoderThreadMain;
 
 @end
+
+static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained engine,
+                                         UInt32 inNumberFrames,
+                                         const AudioTimeStamp *inTimeStamp,
+                                         AudioBufferList *ioData);
 
 static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                                             AudioUnitRenderActionFlags *ioActionFlags,
@@ -124,8 +128,8 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                                             AudioBufferList *ioData) {
     (void)ioActionFlags;
     (void)inBusNumber;
-    PulseAudioEngine *engine = (__bridge PulseAudioEngine *)inRefCon;
-    return [engine renderFrames:inNumberFrames timeStamp:inTimeStamp ioData:ioData];
+    __unsafe_unretained PulseAudioEngine *engine = (__bridge PulseAudioEngine *)inRefCon;
+    return PulseAudioEngineRenderRT(engine, inNumberFrames, inTimeStamp, ioData);
 }
 
 @implementation PulseAudioEngine
@@ -136,6 +140,31 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         _rtInterleaved.assign(kMaxFramesPerSlice * 2, 0.0f);
         _rtLeft.assign(kMaxFramesPerSlice, 0.0f);
         _rtRight.assign(kMaxFramesPerSlice, 0.0f);
+        _rtPullFrames = 0;
+        {
+            // Capture raw pointers only (no self capture -> no retain cycle, zero per-callback allocation).
+            float *const inL = _rtLeft.data();
+            float *const inR = _rtRight.data();
+            UInt32 *const pullFramesPtr = &_rtPullFrames;
+            _rtPullBlock = [^OSStatus(AudioUnitRenderActionFlags *actionFlags,
+                                      const AudioTimeStamp *timestamp,
+                                      AUAudioFrameCount frameCount,
+                                      NSInteger inputBusNumber,
+                                      AudioBufferList *inputData) {
+                (void)actionFlags;
+                (void)timestamp;
+                (void)inputBusNumber;
+                if (!inputData || inputData->mNumberBuffers < 2) return noErr;
+                const UInt32 n = std::min<UInt32>(frameCount, *pullFramesPtr);
+                if (inputData->mBuffers[0].mData) {
+                    std::memcpy(inputData->mBuffers[0].mData, inL, n * sizeof(float));
+                }
+                if (inputData->mBuffers[1].mData) {
+                    std::memcpy(inputData->mBuffers[1].mData, inR, n * sizeof(float));
+                }
+                return noErr;
+            } copy];
+        }
 
         _isPlaying.store(false);
         _audioReady.store(false);
@@ -482,10 +511,11 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     }
 }
 
-- (OSStatus)renderFrames:(UInt32)inNumberFrames
-              timeStamp:(const AudioTimeStamp *)inTimeStamp
-                 ioData:(AudioBufferList *)ioData {
-    if (!ioData || ioData->mNumberBuffers < 2) {
+static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained engine,
+                                         UInt32 inNumberFrames,
+                                         const AudioTimeStamp *inTimeStamp,
+                                         AudioBufferList *ioData) {
+    if (!engine || !ioData || ioData->mNumberBuffers < 2) {
         return noErr;
     }
 
@@ -503,7 +533,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         ~CallbackGuard() {
             flag.store(false, std::memory_order_release);
         }
-    } guard(_inRenderCallback);
+    } guard(engine->_inRenderCallback);
 
     const UInt32 capL = ioData->mBuffers[0].mDataByteSize / sizeof(float);
     const UInt32 capR = ioData->mBuffers[1].mDataByteSize / sizeof(float);
@@ -513,8 +543,8 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         return noErr;
     }
 
-    if (!_isPlaying.load(std::memory_order_seq_cst) ||
-        !_audioReady.load(std::memory_order_seq_cst)) {
+    if (!engine->_isPlaying.load(std::memory_order_seq_cst) ||
+        !engine->_audioReady.load(std::memory_order_seq_cst)) {
         if (safeTailFrames > 0) {
             std::memset(outL, 0, safeTailFrames * sizeof(float));
             std::memset(outR, 0, safeTailFrames * sizeof(float));
@@ -523,114 +553,108 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     }
 
     double consumedSourceFrames = 0.0;
-    const size_t produced = _pipeline.renderPreCompressor(_rtInterleaved.data(), frames, consumedSourceFrames);
+    const size_t produced = engine->_pipeline.renderPreCompressor(engine->_rtInterleaved.data(), frames, consumedSourceFrames);
 
     if (consumedSourceFrames > 0.0) {
-        double prev = _consumedFramesAccum.load(std::memory_order_relaxed);
-        _consumedFramesAccum.store(prev + consumedSourceFrames, std::memory_order_relaxed);
+        double prev = engine->_consumedFramesAccum.load(std::memory_order_relaxed);
+        engine->_consumedFramesAccum.store(prev + consumedSourceFrames, std::memory_order_relaxed);
     }
 
-    if (produced == 0 && _eofReached.load(std::memory_order_acquire)) {
+    if (produced == 0 && engine->_eofReached.load(std::memory_order_acquire)) {
         std::memset(outL, 0, frames * sizeof(float));
         std::memset(outR, 0, frames * sizeof(float));
         return noErr;
     }
 
-    pulsedsp_ios::AUv3RTState *rt = _rtState;
-    const bool wantAUv3 = (_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3);
+    pulsedsp_ios::AUv3RTState *rt = engine->_rtState;
+    const bool wantAUv3 = (engine->_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3);
     const bool fallbackActive = (rt == nullptr) || rt->useFallbackCompressor.load(std::memory_order_acquire);
-    const bool auReady = (rt != nullptr) && rt->auReady.load(std::memory_order_acquire);
-    const void *rawBlockPtr = auReady ? rt->activeRenderBlockPtr.load(std::memory_order_acquire) : nullptr;
-    __unsafe_unretained AURenderBlock activeBlock = (__bridge AURenderBlock)rawBlockPtr;
+    const bool canTryAUv3 = (rt != nullptr) &&
+                            wantAUv3 &&
+                            !fallbackActive &&
+                            (engine->_rtPullBlock != nil) &&
+                            !engine->_pipeline.compressorBypass();
 
-    const bool useAUv3 = wantAUv3 &&
-                         !fallbackActive &&
-                         auReady &&
-                         (activeBlock != nil) &&
-                         !_pipeline.compressorBypass();
-
-    if (useAUv3) {
-        // De-interleave into pre-allocated L/R buffers
-        for (UInt32 i = 0; i < frames; ++i) {
-            _rtLeft[i] = _rtInterleaved[i * 2];
-            _rtRight[i] = _rtInterleaved[i * 2 + 1];
-        }
-
-        float *inL = _rtLeft.data();
-        float *inR = _rtRight.data();
-
-        struct StereoAudioBufferList {
-            UInt32 mNumberBuffers;
-            AudioBuffer mBuffers[2];
-        };
-        static_assert(offsetof(StereoAudioBufferList, mBuffers) == offsetof(AudioBufferList, mBuffers),
-                      "StereoAudioBufferList layout must match AudioBufferList");
-        StereoAudioBufferList stereoOut{};
-        stereoOut.mNumberBuffers = 2;
-        stereoOut.mBuffers[0].mNumberChannels = 1;
-        stereoOut.mBuffers[0].mDataByteSize = frames * sizeof(float);
-        stereoOut.mBuffers[0].mData = outL;
-        stereoOut.mBuffers[1].mNumberChannels = 1;
-        stereoOut.mBuffers[1].mDataByteSize = frames * sizeof(float);
-        stereoOut.mBuffers[1].mData = outR;
-
-        AURenderPullInputBlock pullBlock = ^OSStatus(AudioUnitRenderActionFlags *actionFlags,
-                                                     const AudioTimeStamp *timestamp,
-                                                     AUAudioFrameCount frameCount,
-                                                     NSInteger inputBusNumber,
-                                                     AudioBufferList *inputData) {
-            (void)actionFlags;
-            (void)timestamp;
-            (void)inputBusNumber;
-            if (!inputData || inputData->mNumberBuffers < 2) return noErr;
-            const UInt32 n = std::min<UInt32>(frameCount, frames);
-            if (inputData->mBuffers[0].mData) {
-                std::memcpy(inputData->mBuffers[0].mData, inL, n * sizeof(float));
+    bool usedAUv3 = false;
+    if (canTryAUv3) {
+        struct AUv3RenderGuard {
+            std::atomic<uint32_t>& counter;
+            explicit AUv3RenderGuard(std::atomic<uint32_t>& c) noexcept : counter(c) {
+                counter.fetch_add(1, std::memory_order_seq_cst);
             }
-            if (inputData->mBuffers[1].mData) {
-                std::memcpy(inputData->mBuffers[1].mData, inR, n * sizeof(float));
+            ~AUv3RenderGuard() {
+                counter.fetch_sub(1, std::memory_order_release);
             }
-            return noErr;
-        };
+        } renderGuard(rt->activeRenderCalls);
 
-        AudioUnitRenderActionFlags flags = 0;
-        OSStatus auErr = activeBlock(&flags, inTimeStamp, frames, 0, reinterpret_cast<AudioBufferList *>(&stereoOut), pullBlock);
-        if (auErr == noErr) {
-            rt->auFailureCount.store(0, std::memory_order_relaxed);
-            rt->auCleanRenderCount.fetch_add(1, std::memory_order_relaxed);
-            // Re-interleave AUv3 output back to _rtInterleaved
+        const bool auReady = rt->auReady.load(std::memory_order_seq_cst);
+        const void *rawBlockPtr = auReady ? rt->activeRenderBlockPtr.load(std::memory_order_acquire) : nullptr;
+        __unsafe_unretained AURenderBlock activeBlock = (__bridge AURenderBlock)rawBlockPtr;
+
+        if (activeBlock != nil) {
+            usedAUv3 = true;
+            // De-interleave into pre-allocated L/R buffers
             for (UInt32 i = 0; i < frames; ++i) {
-                _rtInterleaved[i * 2] = outL[i];
-                _rtInterleaved[i * 2 + 1] = outR[i];
+                engine->_rtLeft[i] = engine->_rtInterleaved[i * 2];
+                engine->_rtRight[i] = engine->_rtInterleaved[i * 2 + 1];
             }
-        } else {
-            // Immediate zero-glitch fallback for this buffer, plus async restart after 3 consecutive failures
-            _pipeline.processBuiltInCompressor(_rtInterleaved.data(), frames);
-            const uint32_t failures = rt->auFailureCount.fetch_add(1, std::memory_order_relaxed) + 1;
-            if (failures >= 3) {
-                rt->useFallbackCompressor.store(true, std::memory_order_release);
-                if (!rt->restartRequested.exchange(true, std::memory_order_acq_rel) && rt->restartTrigger != nullptr) {
-                    dispatch_source_merge_data(rt->restartTrigger, 1);
+
+            struct StereoAudioBufferList {
+                UInt32 mNumberBuffers;
+                AudioBuffer mBuffers[2];
+            };
+            static_assert(offsetof(StereoAudioBufferList, mBuffers) == offsetof(AudioBufferList, mBuffers),
+                          "StereoAudioBufferList layout must match AudioBufferList");
+            StereoAudioBufferList stereoOut{};
+            stereoOut.mNumberBuffers = 2;
+            stereoOut.mBuffers[0].mNumberChannels = 1;
+            stereoOut.mBuffers[0].mDataByteSize = frames * sizeof(float);
+            stereoOut.mBuffers[0].mData = outL;
+            stereoOut.mBuffers[1].mNumberChannels = 1;
+            stereoOut.mBuffers[1].mDataByteSize = frames * sizeof(float);
+            stereoOut.mBuffers[1].mData = outR;
+
+            engine->_rtPullFrames = frames;
+            AudioUnitRenderActionFlags flags = 0;
+            OSStatus auErr = activeBlock(&flags, inTimeStamp, frames, 0, reinterpret_cast<AudioBufferList *>(&stereoOut), engine->_rtPullBlock);
+            if (auErr == noErr) {
+                rt->auFailureCount.store(0, std::memory_order_relaxed);
+                rt->auCleanRenderCount.fetch_add(1, std::memory_order_relaxed);
+                // Re-interleave AUv3 output back to _rtInterleaved
+                for (UInt32 i = 0; i < frames; ++i) {
+                    engine->_rtInterleaved[i * 2] = outL[i];
+                    engine->_rtInterleaved[i * 2 + 1] = outR[i];
+                }
+            } else {
+                // Immediate zero-glitch fallback for this buffer, plus async restart after 3 consecutive failures
+                engine->_pipeline.processBuiltInCompressor(engine->_rtInterleaved.data(), frames);
+                const uint32_t failures = rt->auFailureCount.fetch_add(1, std::memory_order_relaxed) + 1;
+                if (failures >= 3) {
+                    rt->useFallbackCompressor.store(true, std::memory_order_release);
+                    if (!rt->restartRequested.exchange(true, std::memory_order_acq_rel) && rt->restartTrigger != nullptr) {
+                        dispatch_source_merge_data(rt->restartTrigger, 1);
+                    }
                 }
             }
         }
-    } else {
-        _pipeline.processBuiltInCompressor(_rtInterleaved.data(), frames);
+    }
+    if (!usedAUv3) {
+        engine->_pipeline.processBuiltInCompressor(engine->_rtInterleaved.data(), frames);
     }
 
-    _pipeline.processPostCompressor(_rtInterleaved.data(), frames);
+    engine->_pipeline.processPostCompressor(engine->_rtInterleaved.data(), frames);
 
-    const float fadeMul = _fadeMultiplier.load(std::memory_order_relaxed);
+    const float fadeMul = engine->_fadeMultiplier.load(std::memory_order_relaxed);
     if (fadeMul != 1.0f) {
         for (UInt32 i = 0; i < frames * 2; ++i) {
-            _rtInterleaved[i] *= fadeMul;
+            engine->_rtInterleaved[i] *= fadeMul;
         }
     }
 
     // De-interleave final DSP output to RemoteIO non-interleaved buffers
     for (UInt32 i = 0; i < frames; ++i) {
-        outL[i] = _rtInterleaved[i * 2];
-        outR[i] = _rtInterleaved[i * 2 + 1];
+        outL[i] = engine->_rtInterleaved[i * 2];
+        outR[i] = engine->_rtInterleaved[i * 2 + 1];
     }
     if (safeTailFrames > frames) {
         const UInt32 rem = safeTailFrames - frames;
@@ -806,10 +830,14 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                         clientFmt.mChannelsPerFrame = 2;
                         clientFmt.mBitsPerChannel = 32;
 
-                        ExtAudioFileSetProperty(openedFile,
-                                                kExtAudioFileProperty_ClientDataFormat,
-                                                sizeof(clientFmt),
-                                                &clientFmt);
+                        OSStatus setFmtErr = ExtAudioFileSetProperty(openedFile,
+                                                                     kExtAudioFileProperty_ClientDataFormat,
+                                                                     sizeof(clientFmt),
+                                                                     &clientFmt);
+                        if (setFmtErr != noErr) {
+                            ExtAudioFileDispose(openedFile);
+                            continue;
+                        }
                         _extFile = openedFile;
                         _currentURL = cmd.url;
 
@@ -936,6 +964,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 - (void)refillRingBufferWithScratch:(std::vector<float> &)scratch targetFrames:(size_t)targetFrames {
     if (!_extFile) return;
 
+    int consecutiveReadErrors = 0;
     while (_pipeline.ringBuffer().availableRead() < targetFrames && !_eofReached.load(std::memory_order_relaxed)) {
         const size_t space = _pipeline.ringBuffer().availableWrite();
         if (space < kDecodeChunkFrames) break;
@@ -948,7 +977,15 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         abl.mBuffers[0].mData = scratch.data();
 
         OSStatus err = ExtAudioFileRead(_extFile, &framesToRead, &abl);
-        if (err != noErr || framesToRead == 0) {
+        if (err != noErr) {
+            if (++consecutiveReadErrors >= 3) {
+                _eofReached.store(true, std::memory_order_release);
+                break;
+            }
+            continue;
+        }
+        consecutiveReadErrors = 0;
+        if (framesToRead == 0) {
             _eofReached.store(true, std::memory_order_release);
             break;
         }
@@ -1150,6 +1187,14 @@ initialPositionSeconds:(double)initialPositionSeconds
 
 - (float)compressorGainReductionDb {
     return _pipeline.getCompressorGainReductionDb();
+}
+
+- (void)setPeakMeterEnabled:(BOOL)enabled {
+    _pipeline.setPeakMeterEnabled(enabled != NO);
+}
+
+- (float)outputPeakDb {
+    return _pipeline.getOutputPeakDb();
 }
 
 - (void)setPostEqOutputGainDb:(float)gainDb {

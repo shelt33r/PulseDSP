@@ -82,7 +82,8 @@ object EmbeddedTagReader {
                     val end = blockLen
                     if (pos + 4 <= end) {
                         val vendorLen = ByteBuffer.wrap(data, pos, 4).order(ByteOrder.LITTLE_ENDIAN).int
-                        pos += 4 + vendorLen.coerceAtLeast(0)
+                        if (vendorLen < 0 || vendorLen > end - pos - 4) break
+                        pos += 4 + vendorLen
                     }
                     if (pos + 4 <= end) {
                         val commentCount = ByteBuffer.wrap(data, pos, 4).order(ByteOrder.LITTLE_ENDIAN).int
@@ -314,7 +315,8 @@ object EmbeddedTagReader {
                     if (pos + 4 <= end) {
                         val vendorLen = ByteBuffer.wrap(data, pos, 4)
                             .order(ByteOrder.LITTLE_ENDIAN).int
-                        pos += 4 + vendorLen.coerceAtLeast(0)
+                        if (vendorLen < 0 || vendorLen > end - pos - 4) break
+                        pos += 4 + vendorLen
                     }
                     if (pos + 4 <= end) {
                         val commentCount = ByteBuffer.wrap(data, pos, 4)
@@ -387,38 +389,43 @@ object EmbeddedTagReader {
 
     fun readMp4LyricsAtom(input: InputStream): String? {
         return try {
-            val buf = ByteArray(512 * 1024)
-            var total = 0
-            while (total < buf.size) {
-                val r = input.read(buf, total, buf.size - total)
-                if (r <= 0) break
-                total += r
-            }
-            if (total <= 16) return null
-
-            // Search for ©lyr (0xA9 'l' 'y' 'r') atom followed by 'data' sub-atom
-            for (i in 0 until total - 24) {
-                if (buf[i] == 0xA9.toByte() &&
-                    buf[i + 1] == 'l'.code.toByte() &&
-                    buf[i + 2] == 'y'.code.toByte() &&
-                    buf[i + 3] == 'r'.code.toByte()
-                ) {
-                    val dataIdx = i + 8
-                    if (dataIdx + 12 < total &&
-                        buf[dataIdx] == 'd'.code.toByte() &&
-                        buf[dataIdx + 1] == 'a'.code.toByte() &&
-                        buf[dataIdx + 2] == 't'.code.toByte() &&
-                        buf[dataIdx + 3] == 'a'.code.toByte()
-                    ) {
-                        val dataSize = ByteBuffer.wrap(buf, i + 4, 4).order(ByteOrder.BIG_ENDIAN).int
-                        val textStart = dataIdx + 12
-                        val textLen = (dataSize - 16).coerceIn(0, total - textStart)
-                        if (textLen > 0) {
-                            val text = String(buf, textStart, textLen, Charsets.UTF_8).trim()
-                            if (text.isNotEmpty()) return text
+            val chunk = ByteArray(64 * 1024)
+            val overlap = 32
+            var carry = 0
+            while (true) {
+                val read = input.read(chunk, carry, chunk.size - carry)
+                if (read <= 0) break
+                val total = carry + read
+                if (total > 24) {
+                    // Search for ©lyr (0xA9 'l' 'y' 'r') atom followed by 'data' sub-atom
+                    for (i in 0 until total - 24) {
+                        if (chunk[i] == 0xA9.toByte() &&
+                            chunk[i + 1] == 'l'.code.toByte() &&
+                            chunk[i + 2] == 'y'.code.toByte() &&
+                            chunk[i + 3] == 'r'.code.toByte()
+                        ) {
+                            val dataIdx = i + 8
+                            if (dataIdx + 12 < total &&
+                                chunk[dataIdx] == 'd'.code.toByte() &&
+                                chunk[dataIdx + 1] == 'a'.code.toByte() &&
+                                chunk[dataIdx + 2] == 't'.code.toByte() &&
+                                chunk[dataIdx + 3] == 'a'.code.toByte()
+                            ) {
+                                val dataSize = ByteBuffer.wrap(chunk, i + 4, 4).order(ByteOrder.BIG_ENDIAN).int
+                                if (dataSize >= 16) {
+                                    val textStart = dataIdx + 12
+                                    val textLen = (dataSize - 16).coerceIn(0, total - textStart)
+                                    if (textLen > 0) {
+                                        val text = String(chunk, textStart, textLen, Charsets.UTF_8).trim()
+                                        if (text.isNotEmpty()) return text
+                                    }
+                                }
+                            }
                         }
                     }
                 }
+                carry = minOf(overlap, total)
+                System.arraycopy(chunk, total - carry, chunk, 0, carry)
             }
             null
         } catch (_: Throwable) {

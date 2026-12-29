@@ -80,6 +80,7 @@ struct DSPSettings: Codable, Equatable, Sendable {
     var compressorOutputDb: Float = -2.5
     var postEqOutputDb: Float = 0.0
     var eqBypass: Bool = false
+    var eqAutoPreamp: Bool = false
     var eqBands: [Float] = Array(repeating: 0.0, count: 10)
     var limiterEnabled: Bool = false
     var stereoWidth: Float = 1.00
@@ -93,6 +94,11 @@ struct DSPSettings: Codable, Equatable, Sendable {
 
     var isEQFlat: Bool {
         eqBands.allSatisfy { abs($0) < 0.05 }
+    }
+
+    var eqAutoPreampDb: Float {
+        guard eqAutoPreamp && !eqBypass else { return 0.0 }
+        return -(eqBands.max().map { max(0.0, $0) } ?? 0.0)
     }
 
     init() {}
@@ -114,6 +120,7 @@ struct DSPSettings: Codable, Equatable, Sendable {
         compressorOutputDb = try c.decodeIfPresent(Float.self, forKey: .compressorOutputDb) ?? -2.5
         postEqOutputDb = try c.decodeIfPresent(Float.self, forKey: .postEqOutputDb) ?? 0.0
         eqBypass = try c.decodeIfPresent(Bool.self, forKey: .eqBypass) ?? false
+        eqAutoPreamp = try c.decodeIfPresent(Bool.self, forKey: .eqAutoPreamp) ?? false
         let decodedBands = try c.decodeIfPresent([Float].self, forKey: .eqBands) ?? Array(repeating: 0.0, count: 10)
         eqBands = decodedBands.count == 10 ? decodedBands : Array(repeating: 0.0, count: 10)
         limiterEnabled = try c.decodeIfPresent(Bool.self, forKey: .limiterEnabled) ?? false

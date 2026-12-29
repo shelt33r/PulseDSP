@@ -51,6 +51,8 @@ void pulse_dsp_set_eq_bypass(PulseDSPHandle handle, int32_t bypass);
 void pulse_dsp_set_eq_band(PulseDSPHandle handle, size_t band_index, float gain_db);
 void pulse_dsp_set_limiter_enabled(PulseDSPHandle handle, int32_t enabled);
 void pulse_dsp_set_stereo_width(PulseDSPHandle handle, float width);
+void pulse_dsp_set_peak_meter_enabled(PulseDSPHandle handle, int32_t enabled);
+float pulse_dsp_get_output_peak_db(PulseDSPHandle handle);
 
 size_t pulse_dsp_process_full(PulseDSPHandle handle,
                               float* interleaved_out,

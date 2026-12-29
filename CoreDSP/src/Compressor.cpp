@@ -1,6 +1,8 @@
 #include "PulseDSP/Compressor.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 
 namespace pulsedsp {
 
@@ -8,14 +10,48 @@ namespace {
 constexpr float kEpsilon = 1e-9f;
 constexpr double kPi = 3.14159265358979323846;
 
-// 20*log10(x) == (20/ln10)*ln(x); std::log is cheaper than std::log10 on bionic/libm.
-inline float linToDb(float x) noexcept {
-    return 8.685889638f * std::log(std::max(x, kEpsilon));
+// Fast IEEE-754 log2(x) for positive finite x (max error ~2e-4, ~0.001 dB).
+inline float fastLog2f(float x) noexcept {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &x, sizeof(bits));
+    const float exp = static_cast<float>(static_cast<int32_t>((bits >> 23) & 0xFFu) - 127);
+    bits = (bits & 0x007FFFFFu) | 0x3F800000u;
+    float m = 0.0f;
+    std::memcpy(&m, &bits, sizeof(m));
+    // Cubic Chebyshev fit for log2(m) on [1, 2) (max error ~0.005 dB).
+    const float log2m = (((0.15270028f * m - 1.02680491f) * m + 3.01116215f) * m) - 2.13623207f;
+    return exp + log2m;
 }
 
-// 10^(db/20) == exp(db * ln10/20); std::exp is cheaper than std::pow(10, x).
+// Fast IEEE-754 2^x (max relative error ~2e-4).
+inline float fastExp2f(float x) noexcept {
+    const float clamped = std::clamp(x, -126.0f, 126.0f);
+    const float xi = std::floor(clamped);
+    const float f = clamped - xi;
+    // Cubic minimax fit for 2^f on [0, 1)
+    const float p = ((0.07944154168f * f + 0.22741127776f) * f + 0.69314718056f) * f + 1.0f;
+    uint32_t expBits = static_cast<uint32_t>(static_cast<int32_t>(xi) + 127) << 23;
+    float scale = 0.0f;
+    std::memcpy(&scale, &expBits, sizeof(scale));
+    return p * scale;
+}
+
+// Fast smooth Padé [3/2] approximation for tanh(x), exact saturation outside [-3, 3].
+inline float fastTanhf(float x) noexcept {
+    if (x <= -3.0f) return -1.0f;
+    if (x >= 3.0f) return 1.0f;
+    const float x2 = x * x;
+    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+}
+
+// 20*log10(x) = (20 / log2(10)) * log2(x)
+inline float linToDb(float x) noexcept {
+    return 6.020599913f * fastLog2f(std::max(x, kEpsilon));
+}
+
+// 10^(db/20) = 2^(db * log2(10) / 20)
 inline float dbToLin(float db) noexcept {
-    return std::exp(db * 0.115129255f);
+    return fastExp2f(db * 0.166096405f);
 }
 
 // Flush values that would decay into the denormal range (slow on many ARM cores) or are non-finite.
@@ -145,10 +181,10 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
     const float warmth = params_.warmth;
     const float mix = params_.mix;
 
-    // Loop-invariant saturation constants (previously std::tanh(drive) was evaluated per sample).
+    // Loop-invariant saturation constants.
     const bool useWarmth = warmth > 0.001f;
     const float drive = 1.0f + warmth * 0.9f;
-    const float invNorm = useWarmth ? 1.0f / std::tanh(drive) : 1.0f;
+    const float invNorm = useWarmth ? 1.0f / fastTanhf(drive) : 1.0f;
     const float dryWarm = 1.0f - warmth;
     const float invTwoKnee = knee > 0.0f ? 1.0f / (2.0f * knee) : 0.0f;
 
@@ -225,8 +261,8 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
 
         // Subtle analog-style soft saturation for RoughRider-like warmth.
         if (useWarmth) {
-            wetL = dryWarm * wetL + warmth * (std::tanh(wetL * drive) * invNorm);
-            wetR = dryWarm * wetR + warmth * (std::tanh(wetR * drive) * invNorm);
+            wetL = dryWarm * wetL + warmth * (fastTanhf(wetL * drive) * invNorm);
+            wetR = dryWarm * wetR + warmth * (fastTanhf(wetR * drive) * invNorm);
         }
 
         interleaved[i * 2] = l + mix * (wetL - l);

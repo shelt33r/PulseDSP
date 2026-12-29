@@ -418,15 +418,39 @@ private struct SyncedLyricsScrollView: View {
 
         while low <= high {
             let mid = (low + high) >> 1
-            if let t = lines[mid].timeMs {
-                if t <= currentMs {
-                    best = mid
-                    low = mid + 1
-                } else {
-                    high = mid - 1
+            var probe = mid
+            if lines[probe].timeMs == nil {
+                var left = mid - 1
+                var found = -1
+                while left >= low {
+                    if lines[left].timeMs != nil {
+                        found = left
+                        break
+                    }
+                    left -= 1
                 }
-            } else {
-                low = mid + 1
+                if found < 0 {
+                    var right = mid + 1
+                    while right <= high {
+                        if lines[right].timeMs != nil {
+                            found = right
+                            break
+                        }
+                        right += 1
+                    }
+                }
+                if found < 0 {
+                    break
+                }
+                probe = found
+            }
+            if let t = lines[probe].timeMs {
+                if t <= currentMs {
+                    best = probe
+                    low = probe + 1
+                } else {
+                    high = probe - 1
+                }
             }
         }
         return best

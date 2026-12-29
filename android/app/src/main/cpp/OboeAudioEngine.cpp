@@ -196,11 +196,11 @@ bool OboeAudioEngine::openAndStartStreamIfNeeded() {
 
     const bool bg = isBackground_.load(std::memory_order_relaxed);
     const bool useDeepBuffer = deepBufferInBackground_.load(std::memory_order_relaxed) &&
-                               bg &&
                                powerSavingMode_.load(std::memory_order_relaxed) &&
                                !useOpenSLES_.load(std::memory_order_relaxed);
     // Default is PerformanceMode::None so AudioFlinger supports dynamic buffer resizing
-    // without reopening the stream. Deep buffer (PowerSaving) is opt-in behind a flag.
+    // without reopening the stream. Deep buffer (PowerSaving) is opt-in and kept for the
+    // whole session when enabled so screen off/on and foreground transitions never glitch.
     builder.setPerformanceMode(useDeepBuffer ? oboe::PerformanceMode::PowerSaving
                                              : oboe::PerformanceMode::None);
     builder.setBufferCapacityInFrames(16384);
@@ -221,6 +221,7 @@ bool OboeAudioEngine::openAndStartStreamIfNeeded() {
     stream_->setBufferSizeInFrames(targetFrames);
 
     hardwareSampleRate_.store(hwSr, std::memory_order_relaxed);
+    quiesceAudioCallback();
     pipeline_.setSampleRate(hwSr);
 
     const int32_t bufFrames = stream_->getBufferSizeInFrames();
@@ -498,8 +499,7 @@ void OboeAudioEngine::decoderThreadMain() {
 
                     refillRingBuffer(decodeScratch, kInitialPreloadFrames);
                     audioReady_.store(true, std::memory_order_release);
-                    if (cmd.autoPlay) {
-                        isPlaying_.store(true, std::memory_order_release);
+                    if (cmd.autoPlay && isPlaying_.load(std::memory_order_acquire)) {
                         openAndStartStreamIfNeeded();
                         refreshOutputLatency();
                     }
@@ -719,26 +719,9 @@ void OboeAudioEngine::setBackgroundMode(bool isBackground) {
     const bool prev = isBackground_.exchange(isBackground, std::memory_order_relaxed);
     if (prev == isBackground) return;
 
-    const bool wantDeep = deepBufferInBackground_.load(std::memory_order_relaxed) &&
-                          isBackground &&
-                          powerSavingMode_.load(std::memory_order_relaxed) &&
-                          !useOpenSLES_.load(std::memory_order_relaxed);
-    if (wantDeep != streamOpenedDeepBuffer_.load(std::memory_order_relaxed)) {
-        const double resumePos = currentPositionSeconds();
-        {
-            std::lock_guard<std::mutex> lock(cmdMutex_);
-            if (pendingCmd_.type == DecoderCommand::Type::LoadFd && pendingCmd_.fd >= 0) {
-                ::close(pendingCmd_.fd);
-            }
-            pendingCmd_ = DecoderCommand{};
-            pendingCmd_.type = DecoderCommand::Type::ReconnectStream;
-            pendingCmd_.seekSeconds = resumePos;
-            hasPendingCmd_ = true;
-        }
-        cmdCV_.notify_one();
-        return;
-    }
-
+    // Never reopen the stream on screen off/on or foreground transitions to avoid any audio dropout.
+    // PerformanceMode::PowerSaving stays active for the whole session while both opt-in toggles are on;
+    // here we only resize the buffer dynamically and refresh output latency.
     std::lock_guard<std::mutex> lock(streamMutex_);
     if (stream_) {
         const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
@@ -755,7 +738,6 @@ void OboeAudioEngine::setBackgroundMode(bool isBackground) {
 void OboeAudioEngine::setPowerSavingMode(bool enabled) {
     const bool prev = powerSavingMode_.exchange(enabled, std::memory_order_relaxed);
     if (prev == enabled) return;
-    if (!isBackground_.load(std::memory_order_relaxed)) return;
 
     const bool wantDeep = deepBufferInBackground_.load(std::memory_order_relaxed) &&
                           enabled &&
@@ -776,6 +758,8 @@ void OboeAudioEngine::setPowerSavingMode(bool enabled) {
         return;
     }
 
+    if (!isBackground_.load(std::memory_order_relaxed)) return;
+
     std::lock_guard<std::mutex> lock(streamMutex_);
     if (stream_) {
         const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
@@ -791,7 +775,7 @@ void OboeAudioEngine::setPowerSavingMode(bool enabled) {
 void OboeAudioEngine::setDeepBufferInBackground(bool enabled) {
     const bool prev = deepBufferInBackground_.exchange(enabled, std::memory_order_relaxed);
     if (prev == enabled) return;
-    if (!isBackground_.load(std::memory_order_relaxed) || !powerSavingMode_.load(std::memory_order_relaxed)) return;
+    if (!powerSavingMode_.load(std::memory_order_relaxed)) return;
 
     const bool wantDeep = enabled && !useOpenSLES_.load(std::memory_order_relaxed);
     if (wantDeep != streamOpenedDeepBuffer_.load(std::memory_order_relaxed)) {
@@ -868,6 +852,14 @@ void OboeAudioEngine::setCompressorSidechainHpfHz(float hz) {
 
 float OboeAudioEngine::getCompressorGainReductionDb() const {
     return pipeline_.getCompressorGainReductionDb();
+}
+
+void OboeAudioEngine::setPeakMeterEnabled(bool enabled) {
+    pipeline_.setPeakMeterEnabled(enabled);
+}
+
+float OboeAudioEngine::getOutputPeakDb() const {
+    return pipeline_.getOutputPeakDb();
 }
 
 void OboeAudioEngine::setPostEqOutputGainDb(float gainDb) {

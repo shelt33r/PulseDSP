@@ -35,6 +35,7 @@ add_library(pulsedsp_native SHARED
 target_include_directories(pulsedsp_native PRIVATE
     "${COREDSP_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
 )
 
 target_compile_options(pulsedsp_native PRIVATE

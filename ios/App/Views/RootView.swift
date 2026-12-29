@@ -11,7 +11,10 @@ extension UINavigationController: UIGestureRecognizerDelegate {
     }
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        return viewControllers.count > 1
+        guard gestureRecognizer === interactivePopGestureRecognizer else {
+            return true
+        }
+        return viewControllers.count > 1 && transitionCoordinator == nil
     }
 }
 
@@ -55,6 +58,9 @@ struct RootView: View {
         case .tablet: return true
         case .phone: return false
         case .auto:
+            if horizontalSizeClass == .compact {
+                return false
+            }
             if UserDefaults.standard.object(forKey: PulseSettingsKeys.detectedIsTablet) != nil {
                 return UserDefaults.standard.bool(forKey: PulseSettingsKeys.detectedIsTablet)
             }
@@ -84,9 +90,6 @@ struct RootView: View {
             }
             .sheet(item: $lrcEditorTrack) { track in
                 lrcEditorSheet(track)
-            }
-            .onChange(of: playback.currentTrack?.id) { _ in
-                lyricsManager.loadLyrics(for: playback.currentTrack)
             }
             .onChange(of: isPlayerPresented) { _ in
                 updateHighFrequencyProgress()

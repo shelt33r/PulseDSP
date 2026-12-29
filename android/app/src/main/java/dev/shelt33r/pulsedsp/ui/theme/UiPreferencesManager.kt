@@ -33,11 +33,6 @@ enum class PulseFontOption(
         title = "Onest",
         subtitle = "Сбалансированный современный UI-гротеск под русский и латиницу"
     ),
-    NUNITO(
-        id = "nunito",
-        title = "Nunito",
-        subtitle = "Округлый гротеск с полной кириллицей"
-    ),
     NUNITO_QUICKSAND(
         id = "nunito_quicksand",
         title = "Nunito + Quicksand",
@@ -47,11 +42,6 @@ enum class PulseFontOption(
         id = "google_sans_flex",
         title = "Google Sans Flex Plus",
         subtitle = "Современный геометрический шрифт Google"
-    ),
-    INTER(
-        id = "inter",
-        title = "Inter",
-        subtitle = "Чёткий UI-гротеск в духе Apple SF Pro"
     ),
     SYSTEM(
         id = "system",

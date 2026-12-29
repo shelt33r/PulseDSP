@@ -24,6 +24,10 @@ data class BackdropResult(
 object ArtworkBackdropCache {
     private val cache = object : LruCache<String, BackdropResult>(16) {}
 
+    fun clear() {
+        cache.evictAll()
+    }
+
     fun quantizeRadius(blurIntensity: Float): Int {
         val raw = (blurIntensity.coerceIn(0f, 1f) * 30f).roundToInt()
         return ((raw / 2) * 2).coerceIn(0, 30)
@@ -125,36 +129,52 @@ object ArtworkBackdropCache {
         } else {
             source
         }
-
-        val scaled = Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
-        val working = scaled.copy(Bitmap.Config.ARGB_8888, true)
+        val scaled = try {
+            Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
+        } finally {
+            if (cropped !== source) {
+                cropped.recycle()
+            }
+        }
+        val working = try {
+            scaled.copy(Bitmap.Config.ARGB_8888, true)
+        } finally {
+            if (scaled !== source && scaled !== cropped) {
+                scaled.recycle()
+            }
+        }
 
         // StackBlur clamps sampling coordinates at bitmap edges (TileMode.CLAMP behavior).
-        if (radius > 0) {
-            stackBlurInPlace(working, radius)
-        }
+        val output = try {
+            if (radius > 0) {
+                stackBlurInPlace(working, radius)
+            }
 
-        // Color grading: saturation = 1.22, contrast = 1.04, brightness = -0.04.
-        val output = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(output)
-        val cm = ColorMatrix().apply {
-            setSaturation(1.22f)
-            val c = 1.04f
-            val t = (1f - c) * 127.5f + (-0.04f * 255f)
-            val grade = ColorMatrix(
-                floatArrayOf(
-                    c, 0f, 0f, 0f, t,
-                    0f, c, 0f, 0f, t,
-                    0f, 0f, c, 0f, t,
-                    0f, 0f, 0f, 1f, 0f
+            // Color grading: saturation = 1.22, contrast = 1.04, brightness = -0.04.
+            val result = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.RGB_565)
+            val canvas = Canvas(result)
+            val cm = ColorMatrix().apply {
+                setSaturation(1.22f)
+                val c = 1.04f
+                val t = (1f - c) * 127.5f + (-0.04f * 255f)
+                val grade = ColorMatrix(
+                    floatArrayOf(
+                        c, 0f, 0f, 0f, t,
+                        0f, c, 0f, 0f, t,
+                        0f, 0f, c, 0f, t,
+                        0f, 0f, 0f, 1f, 0f
+                    )
                 )
-            )
-            postConcat(grade)
+                postConcat(grade)
+            }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(cm)
+            }
+            canvas.drawBitmap(working, 0f, 0f, paint)
+            result
+        } finally {
+            working.recycle()
         }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(cm)
-        }
-        canvas.drawBitmap(working, 0f, 0f, paint)
         return output
     }
 

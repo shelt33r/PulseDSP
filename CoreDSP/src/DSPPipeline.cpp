@@ -31,6 +31,7 @@ void DSPPipeline::resetDSPState() noexcept {
     smoothedOutputGainLin_ = compressorOutputGainLin_.load(std::memory_order_relaxed);
     smoothedPostEqGainLin_ = postEqOutputGainLin_.load(std::memory_order_relaxed);
     smoothedStereoWidth_ = stereoWidth_.load(std::memory_order_relaxed);
+    outputPeakLin_.store(0.0f, std::memory_order_relaxed);
     fadeInSamplesRemaining_ = 64;
     compParamsDirty_.store(true, std::memory_order_release);
     eqDirty_.store(true, std::memory_order_release);
@@ -132,6 +133,21 @@ void DSPPipeline::setLimiterEnabled(bool enabled) noexcept {
     limiterEnabled_.store(enabled, std::memory_order_relaxed);
 }
 
+void DSPPipeline::setPeakMeterEnabled(bool enabled) noexcept {
+    peakMeterEnabled_.store(enabled, std::memory_order_relaxed);
+    if (!enabled) {
+        outputPeakLin_.store(0.0f, std::memory_order_relaxed);
+    }
+}
+
+float DSPPipeline::getOutputPeakDb() const noexcept {
+    const float peak = outputPeakLin_.load(std::memory_order_relaxed);
+    if (peak <= 1e-5f) {
+        return -96.0f;
+    }
+    return 20.0f * std::log10(peak);
+}
+
 void DSPPipeline::setStereoWidth(float width) noexcept {
     const float safe = std::isfinite(width) ? width : 1.0f;
     float clamped = std::clamp(safe, 0.0f, 2.0f);
@@ -230,25 +246,40 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
         } else {
             smoothedOutputGainLin_ = targetLin;
         }
+    } else {
+        smoothedOutputGainLin_ = compressorOutputGainLin_.load(std::memory_order_relaxed);
     }
 
     syncEQParamsRT();
     eq_.process(interleaved, frames);
 
     const float targetPostEqLin = postEqOutputGainLin_.load(std::memory_order_relaxed);
-    if (std::fabs(targetPostEqLin - smoothedPostEqGainLin_) > 1e-4f || std::fabs(targetPostEqLin - 1.0f) > 1e-4f) {
+    const bool postEqActive = std::fabs(targetPostEqLin - smoothedPostEqGainLin_) > 1e-4f || std::fabs(targetPostEqLin - 1.0f) > 1e-4f;
+    const float targetWidth = stereoWidth_.load(std::memory_order_relaxed);
+    const bool widthActive = std::fabs(targetWidth - smoothedStereoWidth_) > 1e-4f || std::fabs(targetWidth - 1.0f) > 1e-4f;
+
+    if (postEqActive && widthActive) {
+        constexpr float kSmooth = 0.005f;
+        for (size_t i = 0; i < frames; ++i) {
+            smoothedPostEqGainLin_ += (targetPostEqLin - smoothedPostEqGainLin_) * kSmooth;
+            smoothedStereoWidth_ += (targetWidth - smoothedStereoWidth_) * kSmooth;
+            const float l = interleaved[i * 2] * smoothedPostEqGainLin_;
+            const float r = interleaved[i * 2 + 1] * smoothedPostEqGainLin_;
+            const float mid = 0.5f * (l + r);
+            const float side = 0.5f * (l - r) * smoothedStereoWidth_;
+            interleaved[i * 2] = mid + side;
+            interleaved[i * 2 + 1] = mid - side;
+        }
+    } else if (postEqActive) {
         constexpr float kSmooth = 0.005f;
         for (size_t i = 0; i < frames; ++i) {
             smoothedPostEqGainLin_ += (targetPostEqLin - smoothedPostEqGainLin_) * kSmooth;
             interleaved[i * 2] *= smoothedPostEqGainLin_;
             interleaved[i * 2 + 1] *= smoothedPostEqGainLin_;
         }
-    } else {
+        smoothedStereoWidth_ = targetWidth;
+    } else if (widthActive) {
         smoothedPostEqGainLin_ = targetPostEqLin;
-    }
-
-    const float targetWidth = stereoWidth_.load(std::memory_order_relaxed);
-    if (std::fabs(targetWidth - smoothedStereoWidth_) > 1e-4f || std::fabs(targetWidth - 1.0f) > 1e-4f) {
         constexpr float kSmooth = 0.005f;
         for (size_t i = 0; i < frames; ++i) {
             smoothedStereoWidth_ += (targetWidth - smoothedStereoWidth_) * kSmooth;
@@ -260,11 +291,22 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
             interleaved[i * 2 + 1] = mid - side;
         }
     } else {
+        smoothedPostEqGainLin_ = targetPostEqLin;
         smoothedStereoWidth_ = targetWidth;
     }
 
     limiter_.setEnabled(limiterEnabled_.load(std::memory_order_relaxed));
     limiter_.process(interleaved, frames);
+
+    if (peakMeterEnabled_.load(std::memory_order_relaxed)) {
+        float blockPeak = 0.0f;
+        const size_t totalSamples = frames * 2;
+        for (size_t i = 0; i < totalSamples; ++i) {
+            const float a = std::fabs(interleaved[i]);
+            if (a > blockPeak) blockPeak = a;
+        }
+        outputPeakLin_.store(blockPeak, std::memory_order_relaxed);
+    }
 }
 
 size_t DSPPipeline::processFull(float* interleavedOut,

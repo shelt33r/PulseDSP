@@ -174,7 +174,7 @@ struct DSPSheetView: View {
                                 Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
 
                                 Toggle(isOn: $playback.dspSettings.compressorBypass) {
-                                    Text("Bypass")
+                                    Text(strings.isEnglish ? "Bypass" : "Обход")
                                         .font(.system(size: 16, weight: .medium))
                                         .foregroundColor(.white)
                                 }
@@ -186,7 +186,7 @@ struct DSPSheetView: View {
 
                                 VStack(spacing: 8) {
                                     HStack {
-                                        Text("Output Level")
+                                        Text(strings.isEnglish ? "Output Level" : "Уровень выхода")
                                             .font(.system(size: 16, weight: .medium))
                                             .foregroundColor(.white)
                                         Spacer()
@@ -288,6 +288,7 @@ struct DSPSheetView: View {
 
                                         VStack(spacing: 12) {
                                             CompressorGainReductionMeterView(
+                                                label: strings.isEnglish ? "Gain Reduction" : "Снижение усиления",
                                                 active: scenePhase == .active
                                                     && playback.isPlaying
                                                     && !playback.dspSettings.compressorBypass
@@ -395,16 +396,38 @@ struct DSPSheetView: View {
                             VStack(spacing: 0) {
                                 Toggle(isOn: $playback.dspSettings.eqBypass) {
                                     HStack(spacing: 8) {
-                                        Text("EQ Bypass")
+                                        Text(strings.isEnglish ? "EQ Bypass" : "Обход EQ")
                                             .font(.system(size: 16, weight: .medium))
                                             .foregroundColor(.white)
                                         if playback.dspSettings.eqBypass || playback.dspSettings.isEQFlat {
-                                            Text("Zero-CPU")
+                                            Text(strings.isEnglish ? "Zero-CPU" : "0% CPU")
                                                 .font(.system(size: 11, weight: .semibold))
                                                 .foregroundColor(.green)
                                                 .padding(.horizontal, 7)
                                                 .padding(.vertical, 2)
                                                 .background(Color.green.opacity(0.15))
+                                                .clipShape(Capsule())
+                                        }
+                                    }
+                                }
+                                .tint(PulseTheme.accent)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 11)
+
+                                Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                Toggle(isOn: $playback.dspSettings.eqAutoPreamp) {
+                                    HStack(spacing: 8) {
+                                        Text(isEnglish ? "Auto-Preamp" : "Авто-преамп")
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundColor(.white)
+                                        if playback.dspSettings.eqAutoPreamp && !playback.dspSettings.eqBypass && playback.dspSettings.eqAutoPreampDb < -0.05 {
+                                            Text(String(format: "%.1f dB", playback.dspSettings.eqAutoPreampDb))
+                                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                                .foregroundColor(.orange)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2)
+                                                .background(Color.orange.opacity(0.15))
                                                 .clipShape(Capsule())
                                         }
                                     }
@@ -489,7 +512,7 @@ struct DSPSheetView: View {
 
                             VStack(spacing: 0) {
                                 compParamSlider(
-                                    label: "Output Level",
+                                    label: strings.isEnglish ? "Output Level" : "Уровень выхода",
                                     valueText: String(format: "%+.1f dB", playback.dspSettings.postEqOutputDb),
                                     value: Binding(
                                         get: { Double(playback.dspSettings.postEqOutputDb) },
@@ -569,14 +592,27 @@ struct DSPSheetView: View {
                                 .foregroundColor(PulseTheme.secondaryText)
                                 .padding(.horizontal, 4)
 
-                            Toggle(isOn: $playback.dspSettings.limiterEnabled) {
-                                Text("Anti-Clip Limiter (-0.5 dB)")
-                                    .font(.system(size: 16, weight: .medium))
-                                    .foregroundColor(.white)
+                            VStack(spacing: 0) {
+                                Toggle(isOn: $playback.dspSettings.limiterEnabled) {
+                                    Text(strings.isEnglish ? "Anti-Clip Limiter (-0.5 dB)" : "Анти-клип лимитер (-0.5 дБ)")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundColor(.white)
+                                }
+                                .tint(PulseTheme.accent)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+
+                                Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                OutputPeakHeadroomMeterView(
+                                    active: playback.isPlaying && !playback.dspSettings.globalBypass,
+                                    label: isEnglish ? "Output Peak / Headroom" : "Пик выхода / Запас",
+                                    setEnabled: { playback.setPeakMeterEnabled($0) },
+                                    readPeakDb: { playback.outputPeakDb }
+                                )
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
                             }
-                            .tint(PulseTheme.accent)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
                             .pulseCardStyle(
                                 oled: oledModeEnabled,
                                 cornerRadius: 16,
@@ -680,8 +716,74 @@ struct DSPSheetView: View {
     }
 }
 
+private struct OutputPeakHeadroomMeterView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    let active: Bool
+    let label: String
+    let setEnabled: (Bool) -> Void
+    let readPeakDb: () -> Float
+
+    @State private var peakDb: Float = -96.0
+
+    private var shouldPoll: Bool {
+        active && scenePhase == .active
+    }
+
+    var body: some View {
+        let fraction = CGFloat(min(1.0, max(0.0, (peakDb + 36.0) / 36.0)))
+        let isClip = peakDb >= -0.1
+        let barColor: Color = {
+            if peakDb >= -0.5 { return .red }
+            if peakDb >= -3.0 { return .orange }
+            return .green
+        }()
+
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(label)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.white.opacity(0.72))
+                Spacer()
+                Text(peakDb <= -60.0 ? "—" : (isClip ? "CLIP" : String(format: "%+.1f dB", peakDb)))
+                    .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(isClip ? .red : (peakDb >= -3.0 ? .orange : .white.opacity(0.55)))
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.08))
+                    Capsule()
+                        .fill(barColor)
+                        .frame(width: max(0, geo.size.width * fraction))
+                }
+            }
+            .frame(height: 6)
+        }
+        .task(id: shouldPoll) {
+            guard shouldPoll else {
+                setEnabled(false)
+                peakDb = -96.0
+                return
+            }
+            setEnabled(true)
+            defer { setEnabled(false) }
+            while !Task.isCancelled {
+                let next = min(12.0, max(-96.0, readPeakDb()))
+                if abs(next - peakDb) >= 0.2 {
+                    peakDb = next
+                }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+        }
+        .onDisappear {
+            setEnabled(false)
+        }
+    }
+}
+
 private struct CompressorGainReductionMeterView: View {
     let active: Bool
+    var label: String = "Gain Reduction"
     let readGrDb: () -> Float
 
     @State private var grDb: Float = 0.0
@@ -690,7 +792,7 @@ private struct CompressorGainReductionMeterView: View {
         let fraction = CGFloat(min(1.0, max(0.0, -grDb / 24.0)))
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text("Gain Reduction")
+                Text(label)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(.white.opacity(0.72))
                 Spacer()

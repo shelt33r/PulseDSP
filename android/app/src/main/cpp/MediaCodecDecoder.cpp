@@ -34,11 +34,55 @@ void MediaCodecDecoder::close() {
         ::close(ownedFd_);
         ownedFd_ = -1;
     }
-    srcStereo_.clear();
-    srcReadPos_ = 0;
+    clearSourceBuffer();
     inputEof_ = false;
     outputEof_ = false;
     resetResampler();
+}
+
+void MediaCodecDecoder::clearSourceBuffer() {
+    srcReadIdx_ = 0;
+    srcWriteIdx_ = 0;
+    srcAvailableFrames_ = 0;
+}
+
+void MediaCodecDecoder::ensureSourceCapacity(size_t extraFrames) {
+    constexpr size_t kInitialCapacityFrames = 32768;
+    const size_t required = srcAvailableFrames_ + extraFrames;
+    if (srcRingCapacityFrames_ == 0) {
+        const size_t newCap = std::max(kInitialCapacityFrames, required);
+        srcRing_.assign(newCap * 2, 0.0f);
+        srcRingCapacityFrames_ = newCap;
+        srcReadIdx_ = 0;
+        srcWriteIdx_ = 0;
+        srcAvailableFrames_ = 0;
+        return;
+    }
+    if (required <= srcRingCapacityFrames_) {
+        return;
+    }
+
+    size_t newCap = srcRingCapacityFrames_;
+    while (newCap < required) {
+        newCap *= 2;
+    }
+    std::vector<float> newRing(newCap * 2, 0.0f);
+    if (srcAvailableFrames_ > 0) {
+        const size_t firstFrames = std::min(srcAvailableFrames_, srcRingCapacityFrames_ - srcReadIdx_);
+        std::memcpy(newRing.data(),
+                    srcRing_.data() + srcReadIdx_ * 2,
+                    firstFrames * 2 * sizeof(float));
+        const size_t secondFrames = srcAvailableFrames_ - firstFrames;
+        if (secondFrames > 0) {
+            std::memcpy(newRing.data() + firstFrames * 2,
+                        srcRing_.data(),
+                        secondFrames * 2 * sizeof(float));
+        }
+    }
+    srcRing_.swap(newRing);
+    srcRingCapacityFrames_ = newCap;
+    srcReadIdx_ = 0;
+    srcWriteIdx_ = srcAvailableFrames_;
 }
 
 void MediaCodecDecoder::resetResampler() {
@@ -159,8 +203,7 @@ bool MediaCodecDecoder::openFd(int fd, int64_t offset, int64_t length, double ta
 
     inputEof_ = false;
     outputEof_ = false;
-    srcStereo_.clear();
-    srcReadPos_ = 0;
+    clearSourceBuffer();
     resetResampler();
     return true;
 }
@@ -172,37 +215,44 @@ bool MediaCodecDecoder::seekToSeconds(double seconds) {
     const double clamped = std::max(0.0, durationSeconds_ > 0.0 ? std::min(seconds, durationSeconds_) : seconds);
     const int64_t targetUs = static_cast<int64_t>(clamped * 1000000.0);
 
-    AMediaExtractor_seekTo(extractor_, targetUs, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
+    const media_status_t seekStatus = AMediaExtractor_seekTo(extractor_, targetUs, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
     AMediaCodec_flush(codec_);
 
     inputEof_ = false;
     outputEof_ = false;
-    srcStereo_.clear();
-    srcReadPos_ = 0;
+    clearSourceBuffer();
     resetResampler();
-    return true;
+    return seekStatus == AMEDIA_OK;
 }
 
 void MediaCodecDecoder::convertPcmToStereoFloat(const uint8_t* data, size_t byteCount) {
-    if (!data || byteCount == 0 || channelCount_ <= 0) return;
+    if (!data || byteCount == 0 || channelCount_ <= 0 || channelCount_ > 32) return;
 
     const int ch = channelCount_;
-    size_t bytesPerSample = 2;
-    if (pcmEncoding_ == kPcmEncodingFloat || pcmEncoding_ == kPcmEncoding32Bit) {
-        bytesPerSample = 4;
-    } else if (pcmEncoding_ == kPcmEncoding24BitPacked) {
-        bytesPerSample = 3;
-    } else if (pcmEncoding_ == kPcmEncoding8Bit) {
-        bytesPerSample = 1;
+    size_t bytesPerSample = 0;
+    switch (pcmEncoding_) {
+        case kPcmEncodingFloat:
+        case kPcmEncoding32Bit:
+            bytesPerSample = 4;
+            break;
+        case kPcmEncoding24BitPacked:
+            bytesPerSample = 3;
+            break;
+        case kPcmEncoding16Bit:
+            bytesPerSample = 2;
+            break;
+        case kPcmEncoding8Bit:
+            bytesPerSample = 1;
+            break;
+        default:
+            return; // Unknown PCM encoding: avoid decoding garbage as 16-bit.
     }
 
     const size_t frameStride = bytesPerSample * static_cast<size_t>(ch);
     const size_t frameCount = byteCount / frameStride;
     if (frameCount == 0) return;
 
-    const size_t oldSize = srcStereo_.size();
-    srcStereo_.resize(oldSize + frameCount * 2);
-    float* dst = srcStereo_.data() + oldSize;
+    ensureSourceCapacity(frameCount);
 
     auto readSample = [&](const uint8_t* ptr) -> float {
         switch (pcmEncoding_) {
@@ -225,22 +275,55 @@ void MediaCodecDecoder::convertPcmToStereoFloat(const uint8_t* data, size_t byte
             case kPcmEncoding8Bit: {
                 return (static_cast<float>(ptr[0]) - 128.0f) / 128.0f;
             }
-            case kPcmEncoding16Bit:
-            default: {
+            case kPcmEncoding16Bit: {
                 int16_t v = 0;
                 std::memcpy(&v, ptr, sizeof(int16_t));
                 return static_cast<float>(v) / 32768.0f;
             }
+            default:
+                return 0.0f;
         }
     };
 
+    const size_t cap = srcRingCapacityFrames_;
+    size_t writeIdx = srcWriteIdx_;
+    float* ring = srcRing_.data();
+    constexpr float kInvSqrt2 = 0.70710678f;
     for (size_t f = 0; f < frameCount; ++f) {
         const uint8_t* framePtr = data + f * frameStride;
-        const float left = readSample(framePtr);
-        const float right = (ch >= 2) ? readSample(framePtr + bytesPerSample) : left;
-        dst[f * 2] = left;
-        dst[f * 2 + 1] = right;
+        float left = 0.0f;
+        float right = 0.0f;
+        if (ch == 1) {
+            left = readSample(framePtr);
+            right = left;
+        } else if (ch == 2) {
+            left = readSample(framePtr);
+            right = readSample(framePtr + bytesPerSample);
+        } else if (ch >= 6) {
+            // ITU-R BS.775 stereo downmix: FL/FR + 0.7071*FC + 0.7071*BL/BR
+            const float fl = readSample(framePtr);
+            const float fr = readSample(framePtr + bytesPerSample);
+            const float fc = readSample(framePtr + bytesPerSample * 2);
+            const float bl = readSample(framePtr + bytesPerSample * 4);
+            const float br = readSample(framePtr + bytesPerSample * 5);
+            left = (fl + kInvSqrt2 * (fc + bl)) * 0.5f;
+            right = (fr + kInvSqrt2 * (fc + br)) * 0.5f;
+        } else {
+            // 3..5 channels: FL/FR + 0.7071*FC
+            const float fl = readSample(framePtr);
+            const float fr = readSample(framePtr + bytesPerSample);
+            const float fc = readSample(framePtr + bytesPerSample * 2);
+            left = (fl + kInvSqrt2 * fc) * kInvSqrt2;
+            right = (fr + kInvSqrt2 * fc) * kInvSqrt2;
+        }
+        ring[writeIdx * 2] = left;
+        ring[writeIdx * 2 + 1] = right;
+        if (++writeIdx == cap) {
+            writeIdx = 0;
+        }
     }
+    srcWriteIdx_ = writeIdx;
+    srcAvailableFrames_ += frameCount;
 }
 
 float MediaCodecDecoder::hermite4(float xm1, float x0, float x1, float x2, float t) {
@@ -252,36 +335,48 @@ float MediaCodecDecoder::hermite4(float xm1, float x0, float x1, float x2, float
 }
 
 size_t MediaCodecDecoder::resampleSourceBuffer(float* outInterleavedStereo, size_t maxOutFrames) {
-    const size_t availFrames = (srcStereo_.size() / 2) - srcReadPos_;
-    if (availFrames == 0 || maxOutFrames == 0) {
+    if (srcAvailableFrames_ == 0 || maxOutFrames == 0 || srcRingCapacityFrames_ == 0) {
         return 0;
     }
 
+    const size_t cap = srcRingCapacityFrames_;
     const double srcSr = static_cast<double>(sourceSampleRate_);
     const double dstSr = targetSampleRate_;
 
     // Fast 1:1 copy when sample rates match
     if (std::fabs(srcSr - dstSr) < 1.0) {
-        const size_t count = std::min(availFrames, maxOutFrames);
+        const size_t count = std::min(srcAvailableFrames_, maxOutFrames);
+        const size_t firstFrames = std::min(count, cap - srcReadIdx_);
         std::memcpy(outInterleavedStereo,
-                    srcStereo_.data() + srcReadPos_ * 2,
-                    count * 2 * sizeof(float));
-        srcReadPos_ += count;
-        if (srcReadPos_ > 4096 && srcReadPos_ * 2 >= srcStereo_.size()) {
-            srcStereo_.clear();
-            srcReadPos_ = 0;
+                    srcRing_.data() + srcReadIdx_ * 2,
+                    firstFrames * 2 * sizeof(float));
+        const size_t secondFrames = count - firstFrames;
+        if (secondFrames > 0) {
+            std::memcpy(outInterleavedStereo + firstFrames * 2,
+                        srcRing_.data(),
+                        secondFrames * 2 * sizeof(float));
         }
+        srcReadIdx_ += count;
+        if (srcReadIdx_ >= cap) {
+            srcReadIdx_ -= cap;
+        }
+        srcAvailableFrames_ -= count;
         return count;
     }
 
     // Seed 4-frame history on first pass
     if (!hasHistory_) {
-        if (availFrames < 4) {
+        if (srcAvailableFrames_ < 4) {
             return 0;
         }
-        const float* p = srcStereo_.data() + srcReadPos_ * 2;
-        std::memcpy(hist_.data(), p, 4 * 2 * sizeof(float));
-        srcReadPos_ += 4;
+        for (size_t i = 0; i < 4; ++i) {
+            hist_[i * 2] = srcRing_[srcReadIdx_ * 2];
+            hist_[i * 2 + 1] = srcRing_[srcReadIdx_ * 2 + 1];
+            if (++srcReadIdx_ == cap) {
+                srcReadIdx_ = 0;
+            }
+        }
+        srcAvailableFrames_ -= 4;
         hasHistory_ = true;
         fracPos_ = 0.0;
     }
@@ -291,17 +386,20 @@ size_t MediaCodecDecoder::resampleSourceBuffer(float* outInterleavedStereo, size
 
     while (produced < maxOutFrames) {
         while (fracPos_ >= 1.0) {
-            if (srcReadPos_ * 2 >= srcStereo_.size()) {
-                goto done_resample;
+            if (srcAvailableFrames_ == 0) {
+                return produced;
             }
             // Shift history left by 1 stereo frame
             for (int i = 0; i < 3; ++i) {
                 hist_[i * 2] = hist_[(i + 1) * 2];
                 hist_[i * 2 + 1] = hist_[(i + 1) * 2 + 1];
             }
-            hist_[6] = srcStereo_[srcReadPos_ * 2];
-            hist_[7] = srcStereo_[srcReadPos_ * 2 + 1];
-            ++srcReadPos_;
+            hist_[6] = srcRing_[srcReadIdx_ * 2];
+            hist_[7] = srcRing_[srcReadIdx_ * 2 + 1];
+            if (++srcReadIdx_ == cap) {
+                srcReadIdx_ = 0;
+            }
+            --srcAvailableFrames_;
             fracPos_ -= 1.0;
         }
 
@@ -314,15 +412,6 @@ size_t MediaCodecDecoder::resampleSourceBuffer(float* outInterleavedStereo, size
         fracPos_ += step;
     }
 
-done_resample:
-    if (srcReadPos_ > 4096) {
-        const size_t remainingFloats = srcStereo_.size() - srcReadPos_ * 2;
-        if (remainingFloats > 0) {
-            std::memmove(srcStereo_.data(), srcStereo_.data() + srcReadPos_ * 2, remainingFloats * sizeof(float));
-        }
-        srcStereo_.resize(remainingFloats);
-        srcReadPos_ = 0;
-    }
     return produced;
 }
 
@@ -347,7 +436,7 @@ size_t MediaCodecDecoder::decodeChunk(float* outInterleavedStereo, size_t maxOut
         }
 
         if (outputEof_) {
-            reachedEof = ((srcStereo_.size() / 2) <= srcReadPos_);
+            reachedEof = (srcAvailableFrames_ == 0);
             break;
         }
 
@@ -402,8 +491,7 @@ size_t MediaCodecDecoder::decodeChunk(float* outInterleavedStereo, size_t maxOut
                 if (AMediaFormat_getInt32(fmt, AMEDIAFORMAT_KEY_SAMPLE_RATE, &sr) && sr > 0) {
                     if (sr != sourceSampleRate_) {
                         sourceSampleRate_ = sr;
-                        srcStereo_.clear();
-                        srcReadPos_ = 0;
+                        clearSourceBuffer();
                         resetResampler();
                     }
                 }
@@ -425,7 +513,7 @@ size_t MediaCodecDecoder::decodeChunk(float* outInterleavedStereo, size_t maxOut
         }
     }
 
-    if (outputEof_ && (srcStereo_.size() / 2) <= srcReadPos_) {
+    if (outputEof_ && srcAvailableFrames_ == 0) {
         reachedEof = true;
     }
     return totalProduced;

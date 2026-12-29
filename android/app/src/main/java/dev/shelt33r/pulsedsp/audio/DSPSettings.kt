@@ -66,6 +66,7 @@ data class DSPSettings(
     val compressorOutputDb: Float = -2.5f,
     val postEqOutputDb: Float = 0.0f,
     val eqBypass: Boolean = false,
+    val eqAutoPreamp: Boolean = false,
     val eqBands: List<Float> = List(10) { 0.0f },
     val limiterEnabled: Boolean = false,
     val stereoWidth: Float = 1.00f,
@@ -76,6 +77,9 @@ data class DSPSettings(
 ) {
     val isEqFlat: Boolean
         get() = eqBands.all { kotlin.math.abs(it) < 0.05f }
+
+    val eqAutoPreampDb: Float
+        get() = if (eqAutoPreamp && !eqBypass) -(eqBands.maxOrNull()?.coerceAtLeast(0f) ?: 0f) else 0f
 
     companion object {
         private const val PREFS_NAME = "pulsedsp_dsp_prefs"
@@ -114,6 +118,7 @@ data class DSPSettings(
                     compressorOutputDb = obj.optDouble("compressorOutputDb", -2.5).toFloat().coerceIn(-18f, 12f),
                     postEqOutputDb = obj.optDouble("postEqOutputDb", 0.0).toFloat().coerceIn(-18f, 12f),
                     eqBypass = obj.optBoolean("eqBypass", false),
+                    eqAutoPreamp = obj.optBoolean("eqAutoPreamp", false),
                     eqBands = bands,
                     limiterEnabled = obj.optBoolean("limiterEnabled", false),
                     stereoWidth = obj.optDouble("stereoWidth", 1.0).toFloat().let { if (it.isFinite()) it.coerceIn(0f, 2f) else 1.0f },
@@ -143,6 +148,7 @@ data class DSPSettings(
             put("compressorOutputDb", compressorOutputDb.toDouble())
             put("postEqOutputDb", postEqOutputDb.toDouble())
             put("eqBypass", eqBypass)
+            put("eqAutoPreamp", eqAutoPreamp)
             put("eqBands", JSONArray().apply { eqBands.forEach { put(it.toDouble()) } })
             put("limiterEnabled", limiterEnabled)
             put("stereoWidth", stereoWidth.toDouble())

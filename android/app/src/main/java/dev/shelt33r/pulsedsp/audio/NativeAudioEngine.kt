@@ -179,6 +179,16 @@ class NativeAudioEngine(
         return if (handle != 0L) nativeGetCompressorGainReductionDb(handle) else 0f
     }
 
+    fun setPeakMeterEnabled(enabled: Boolean) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetPeakMeterEnabled(handle, enabled)
+    }
+
+    fun getOutputPeakDb(): Float {
+        val handle = nativeHandle
+        return if (handle != 0L) nativeGetOutputPeakDb(handle) else -96f
+    }
+
     fun setPostEqOutputDb(gainDb: Float) {
         val handle = nativeHandle
         if (handle != 0L) nativeSetPostEqOutputDb(handle, gainDb)
@@ -223,7 +233,7 @@ class NativeAudioEngine(
         if (handle != 0L) nativeLoudnessGetIntegratedLufs(handle) else -100f
     fun loudnessGetSamplePeak(handle: Long): Float =
         if (handle != 0L) nativeLoudnessGetSamplePeak(handle) else 0f
-    fun loudnessComputeGainDb(lufs: Float, samplePeak: Float, targetLufs: Float = -18f, preampDb: Float = 0f): Float =
+    fun loudnessComputeGainDb(lufs: Float, samplePeak: Float, targetLufs: Float = -14f, preampDb: Float = 0f): Float =
         nativeLoudnessComputeGainDb(lufs, samplePeak, targetLufs, preampDb)
 
     /** Fast in-process dr_mp3/dr_flac/dr_wav loudness scan directly from file descriptor (formatType: 1=mp3, 2=flac, 3=wav). */
@@ -292,6 +302,8 @@ class NativeAudioEngine(
     private external fun nativeSetCompressorMakeupDb(handle: Long, makeupDb: Float)
     private external fun nativeSetCompressorSidechainHpfHz(handle: Long, hz: Float)
     private external fun nativeGetCompressorGainReductionDb(handle: Long): Float
+    private external fun nativeSetPeakMeterEnabled(handle: Long, enabled: Boolean)
+    private external fun nativeGetOutputPeakDb(handle: Long): Float
     private external fun nativeSetPostEqOutputDb(handle: Long, gainDb: Float)
     private external fun nativeSetEqBypass(handle: Long, bypass: Boolean)
     private external fun nativeSetEqBand(handle: Long, bandIndex: Int, gainDb: Float)

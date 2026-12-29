@@ -130,7 +130,6 @@ final class PlaybackController: ObservableObject {
     }
 
     static func registerRemoteCommandsIfNeeded() {
-        UIApplication.shared.beginReceivingRemoteControlEvents()
         let center = MPRemoteCommandCenter.shared()
 
         center.playCommand.isEnabled = true
@@ -241,7 +240,6 @@ final class PlaybackController: ObservableObject {
         refreshDiagnostics()
         updateTimerState()
         if isActive {
-            UIApplication.shared.beginReceivingRemoteControlEvents()
             if currentTrack != nil {
                 publishNowPlayingInfo()
             }
@@ -752,7 +750,7 @@ final class PlaybackController: ObservableObject {
         engine.setCompressorOutputGainDb(dspSettings.compressorOutputDb)
         engine.setCompressorMakeupDb(dspSettings.compressorMakeupDb)
         engine.setCompressorSidechainHpfHz(dspSettings.compressorSidechainHpfHz)
-        engine.setPostEqOutputGainDb(dspSettings.postEqOutputDb)
+        engine.setPostEqOutputGainDb(min(12.0, max(-18.0, dspSettings.postEqOutputDb + dspSettings.eqAutoPreampDb)))
         engine.setEQBypass(dspSettings.eqBypass)
         for (idx, gain) in dspSettings.eqBands.enumerated() {
             engine.setEQBand(idx, gainDb: gain)
@@ -783,6 +781,14 @@ final class PlaybackController: ObservableObject {
 
     var compressorGainReductionDb: Float {
         engine.compressorGainReductionDb()
+    }
+
+    func setPeakMeterEnabled(_ enabled: Bool) {
+        engine.setPeakMeterEnabled(enabled)
+    }
+
+    var outputPeakDb: Float {
+        engine.outputPeakDb()
     }
 
     // MARK: - Foreground UI Progress Timer (Disabled in background for zero wakeups)
@@ -816,8 +822,6 @@ final class PlaybackController: ObservableObject {
             return
         }
 
-        Self.configureAudioSession()
-
         let trackId = track.id
         let effectiveDuration = max(0.0, duration > 0 ? duration : track.duration)
         let rawElapsed = elapsedOverride ?? engine.currentPositionSeconds
@@ -838,14 +842,15 @@ final class PlaybackController: ObservableObject {
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
         ]
 
-        if let art = library?.cachedArtwork(for: track) {
+        let cachedArt = library?.cachedArtwork(for: track)
+        if let art = cachedArt {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: art.size) { _ in art }
         }
 
         center.nowPlayingInfo = info
         center.playbackState = isPlaying ? .playing : .paused
 
-        if library?.cachedArtwork(for: track) == nil, let library = library {
+        if cachedArt == nil, let library = library {
             Task { @MainActor [weak self] in
                 guard let art = await library.loadArtworkAsync(for: track),
                       let self = self,

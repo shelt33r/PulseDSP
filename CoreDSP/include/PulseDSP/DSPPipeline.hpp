@@ -68,6 +68,10 @@ public:
     void setLimiterEnabled(bool enabled) noexcept;
     bool limiterEnabled() const noexcept { return limiterEnabled_.load(std::memory_order_relaxed); }
 
+    /// On-demand output peak meter (zero-CPU when disabled, default false).
+    void setPeakMeterEnabled(bool enabled) noexcept;
+    float getOutputPeakDb() const noexcept;
+
     /// Mid/Side stereo width coefficient: 0.0 = mono, 1.0 = unchanged (zero-CPU bypass), >1.0 = wider (clamped 0.0..2.0).
     void setStereoWidth(float width) noexcept;
     float stereoWidth() const noexcept { return stereoWidth_.load(std::memory_order_relaxed); }
@@ -127,6 +131,8 @@ private:
 
     std::atomic<bool> limiterEnabled_{false};
     std::atomic<float> stereoWidth_{1.0f};
+    std::atomic<bool> peakMeterEnabled_{false};
+    std::atomic<float> outputPeakLin_{0.0f};
 
     // Real-time smoothed output gain, stereo width & anti-click fade-in counter.
     float smoothedReplayGainLin_{1.0f};

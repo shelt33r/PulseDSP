@@ -20,6 +20,7 @@ struct AUv3RTState {
     std::atomic<bool> useFallbackCompressor{false};
     std::atomic<uint32_t> auFailureCount{0};
     std::atomic<uint32_t> auCleanRenderCount{0};
+    std::atomic<uint32_t> activeRenderCalls{0};
     std::atomic<bool> auReady{false};
     std::atomic<bool> restartRequested{false};
     std::atomic<const void * _Nullable> activeRenderBlockPtr{nullptr};

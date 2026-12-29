@@ -1543,33 +1543,26 @@ final class LibraryManager: ObservableObject {
         return data.subdata(in: cursor..<(cursor + picLen))
     }
 
-    private nonisolated static func saveCompressedArtwork(data: Data, relId: String, artworkDir: URL) -> String? {
-        guard let image = UIImage(data: data) else { return nil }
-        let maxSide: CGFloat = 800
-        let longest = max(image.size.width, image.size.height)
-        guard longest > 0 else { return nil }
-
-        let rendered: UIImage
-        if longest > maxSide {
-            let scale = maxSide / longest
-            let targetSize = CGSize(
-                width: max(1, floor(image.size.width * scale)),
-                height: max(1, floor(image.size.height * scale))
-            )
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1.0
-            format.opaque = true
-            let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
-            rendered = renderer.image { ctx in
-                ctx.cgContext.interpolationQuality = .high
-                image.draw(in: CGRect(origin: .zero, size: targetSize))
-            }
-        } else {
-            rendered = image
+    private nonisolated static func stableArtworkHash(_ input: String) -> String {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in input.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 0x100000001b3
         }
+        return String(format: "%016llx", hash)
+    }
 
-        guard let jpeg = rendered.jpegData(compressionQuality: 0.92) else { return nil }
-        let hash = String(relId.hashValue, radix: 16).replacingOccurrences(of: "-", with: "n")
+    private nonisolated static func saveCompressedArtwork(data: Data, relId: String, artworkDir: URL) -> String? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 800,
+            kCGImageSourceShouldCacheImmediately: false
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        guard let jpeg = UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.92) else { return nil }
+        let hash = stableArtworkHash(relId)
         let fileName = "art_\(hash).jpg"
         let outURL = artworkDir.appendingPathComponent(fileName)
         try? jpeg.write(to: outURL, options: .atomic)

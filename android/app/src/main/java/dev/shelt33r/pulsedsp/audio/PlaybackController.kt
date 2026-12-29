@@ -689,8 +689,12 @@ class PlaybackController(
         if (prev.compressorSidechainHpfHz != next.compressorSidechainHpfHz) {
             engine.setCompressorSidechainHpfHz(next.compressorSidechainHpfHz)
         }
-        if (prev.postEqOutputDb != next.postEqOutputDb) {
-            engine.setPostEqOutputDb(next.postEqOutputDb)
+        if (prev.postEqOutputDb != next.postEqOutputDb ||
+            prev.eqAutoPreamp != next.eqAutoPreamp ||
+            prev.eqBypass != next.eqBypass ||
+            prev.eqBands != next.eqBands
+        ) {
+            engine.setPostEqOutputDb((next.postEqOutputDb + next.eqAutoPreampDb).coerceIn(-18f, 12f))
         }
         if (prev.eqBypass != next.eqBypass) {
             engine.setEqBypass(next.eqBypass)
@@ -718,6 +722,12 @@ class PlaybackController(
     }
 
     fun getCompressorGainReductionDb(): Float = engine.getCompressorGainReductionDb()
+
+    fun setPeakMeterEnabled(enabled: Boolean) {
+        engine.setPeakMeterEnabled(enabled)
+    }
+
+    fun getOutputPeakDb(): Float = engine.getOutputPeakDb()
 
     fun syncFavoriteState(trackId: String, isFavorite: Boolean) {
         _currentTrack.value?.let { cur ->
@@ -754,7 +764,7 @@ class PlaybackController(
         engine.setCompressorOutputDb(s.compressorOutputDb)
         engine.setCompressorMakeupDb(s.compressorMakeupDb)
         engine.setCompressorSidechainHpfHz(s.compressorSidechainHpfHz)
-        engine.setPostEqOutputDb(s.postEqOutputDb)
+        engine.setPostEqOutputDb((s.postEqOutputDb + s.eqAutoPreampDb).coerceIn(-18f, 12f))
         engine.setEqBypass(s.eqBypass)
         s.eqBands.forEachIndexed { idx, gain ->
             engine.setEqBand(idx, gain)

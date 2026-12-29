@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -275,7 +276,7 @@ fun DSPSheet(
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Bypass", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f))
+                    Text(if (s.isEnglish) "Bypass" else "Обход", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f))
                     Switch(
                         checked = dsp.compressorBypass,
                         onCheckedChange = { checked ->
@@ -296,7 +297,7 @@ fun DSPSheet(
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Output Level", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                        Text(if (s.isEnglish) "Output Level" else "Уровень выхода", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
                             text = String.format(Locale.US, "%+.1f dB", dsp.compressorOutputDb),
@@ -359,6 +360,7 @@ fun DSPSheet(
                     ) {
                         val isPlaying by playback.isPlaying.collectAsState()
                         CompressorGainReductionMeter(
+                            label = if (s.isEnglish) "Gain Reduction" else "Снижение усиления",
                             active = isPlaying && !dsp.compressorBypass && !dsp.globalBypass,
                             readGrDb = { playback.getCompressorGainReductionDb() }
                         )
@@ -486,7 +488,7 @@ fun DSPSheet(
                         Text(s.eqBypass, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
                         if (dsp.eqBypass || dsp.isEqFlat) {
                             Text(
-                                text = "Zero-CPU",
+                                text = if (s.isEnglish) "Zero-CPU" else "0% CPU",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF4ADE80),
@@ -501,6 +503,49 @@ fun DSPSheet(
                         checked = dsp.eqBypass,
                         onCheckedChange = { checked ->
                             playback.updateDspSettings { it.copy(eqBypass = checked) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = PulseTheme.Accent
+                        )
+                    )
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (s.isEnglish) "Auto-Preamp" else "Авто-преамп",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White
+                        )
+                        if (dsp.eqAutoPreamp && !dsp.eqBypass && dsp.eqAutoPreampDb < -0.05f) {
+                            Text(
+                                text = String.format(Locale.US, "%.1f dB", dsp.eqAutoPreampDb),
+                                style = PulseTheme.TechMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                color = Color(0xFFFBBF24),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFBBF24).copy(alpha = 0.15f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = dsp.eqAutoPreamp,
+                        onCheckedChange = { checked ->
+                            playback.updateDspSettings { it.copy(eqAutoPreamp = checked) }
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
@@ -608,7 +653,7 @@ fun DSPSheet(
             DspSection(title = if (s.isEnglish) "Output Level (Post-EQ)" else "Выходной уровень (после EQ)") {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     CompParamSlider(
-                        label = "Output Level",
+                        label = if (s.isEnglish) "Output Level" else "Уровень выхода",
                         valueText = String.format(Locale.US, "%+.1f dB", dsp.postEqOutputDb),
                         value = dsp.postEqOutputDb,
                         range = -18f..12f
@@ -666,7 +711,7 @@ fun DSPSheet(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Anti-Clip Limiter (-0.5 dB)", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f))
+                    Text(if (s.isEnglish) "Anti-Clip Limiter (-0.5 dB)" else "Анти-клип лимитер (-0.5 дБ)", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f))
                     Switch(
                         checked = dsp.limiterEnabled,
                         onCheckedChange = { checked ->
@@ -678,6 +723,17 @@ fun DSPSheet(
                         )
                     )
                 }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                val isPlaying by playback.isPlaying.collectAsState()
+                OutputPeakHeadroomMeter(
+                    active = isPlaying && !dsp.globalBypass,
+                    label = if (s.isEnglish) "Output Peak / Headroom" else "Пик выхода / Запас",
+                    setEnabled = { playback.setPeakMeterEnabled(it) },
+                    readPeakDb = { playback.getOutputPeakDb() },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
             }
 
             // Section 5: Android Output Backend & Root DSP (JamesDSP / ViPER4Android / Dolby Atmos)
@@ -748,8 +804,102 @@ fun DSPSheet(
 }
 
 @Composable
+private fun OutputPeakHeadroomMeter(
+    active: Boolean,
+    label: String,
+    setEnabled: (Boolean) -> Unit,
+    readPeakDb: () -> Float,
+    modifier: Modifier = Modifier
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var peakDb by remember { mutableFloatStateOf(-96f) }
+
+    // Ultra-low-power: RT peak scan is strictly enabled only while this sheet is visible, playing & foregrounded.
+    LaunchedEffect(active, lifecycleOwner) {
+        if (!active) {
+            setEnabled(false)
+            peakDb = -96f
+            return@LaunchedEffect
+        }
+        try {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                setEnabled(true)
+                try {
+                    while (true) {
+                        val next = readPeakDb().coerceIn(-96f, 12f)
+                        if (abs(next - peakDb) >= 0.2f) {
+                            peakDb = next
+                        }
+                        delay(150L)
+                    }
+                } finally {
+                    setEnabled(false)
+                }
+            }
+        } finally {
+            setEnabled(false)
+        }
+    }
+
+    val fraction = ((peakDb + 36f) / 36f).coerceIn(0f, 1f)
+    val isClip = peakDb >= -0.1f
+    val barColor = when {
+        peakDb >= -0.5f -> Color(0xFFEF4444)
+        peakDb >= -3.0f -> Color(0xFFF59E0B)
+        else -> Color(0xFF4ADE80)
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = when {
+                    peakDb <= -60f -> "—"
+                    isClip -> "CLIP"
+                    else -> String.format(Locale.US, "%+.1f dB", peakDb)
+                },
+                style = PulseTheme.TechMonoStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                color = when {
+                    isClip -> Color(0xFFEF4444)
+                    peakDb >= -3.0f -> Color(0xFFF59E0B)
+                    else -> Color.White.copy(alpha = 0.55f)
+                }
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.08f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(barColor)
+            )
+        }
+    }
+}
+
+@Composable
 private fun CompressorGainReductionMeter(
     active: Boolean,
+    label: String = "Gain Reduction",
     readGrDb: () -> Float
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -786,7 +936,7 @@ private fun CompressorGainReductionMeter(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Gain Reduction",
+                text = label,
                 color = Color.White.copy(alpha = 0.72f),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium

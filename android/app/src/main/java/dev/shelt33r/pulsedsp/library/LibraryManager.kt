@@ -85,10 +85,15 @@ class LibraryManager(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val artworkDir = File(context.cacheDir, "pulsedsp/artwork").apply { mkdirs() }
     private val importedMusicDir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir, "PulseDSP").apply { mkdirs() }
-    private val artworkMemCache = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+    private val maxHeapBytes = Runtime.getRuntime().maxMemory().coerceAtLeast(64L * 1024L * 1024L)
+    private val artworkCacheBytes = (maxHeapBytes / 16L)
+        .coerceIn(8L * 1024L * 1024L, 24L * 1024L * 1024L).toInt()
+    private val thumbnailCacheBytes = (maxHeapBytes / 12L)
+        .coerceIn(12L * 1024L * 1024L, 36L * 1024L * 1024L).toInt()
+    private val artworkMemCache = object : LruCache<String, Bitmap>(artworkCacheBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
-    private val thumbnailMemCache = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+    private val thumbnailMemCache = object : LruCache<String, Bitmap>(thumbnailCacheBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     private val backdropSourceCache = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
@@ -1008,10 +1013,20 @@ class LibraryManager(private val context: Context) {
         )
     }
 
+    private fun stableArtworkHash(input: String): String {
+        var hash = -0x340d631b7bdddcdbL // FNV-1a 64-bit offset basis (0xcbf29ce484222325)
+        for (b in input.toByteArray(Charsets.UTF_8)) {
+            hash = hash xor (b.toLong() and 0xffL)
+            hash *= 0x100000001b3L
+        }
+        return hash.toULong().toString(16).padStart(16, '0')
+    }
+
     private fun saveCompressedArtwork(data: ByteArray, trackId: String): String? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
             val targetMax = 800
             var sampleSize = 1
@@ -1036,7 +1051,7 @@ class LibraryManager(private val context: Context) {
                 bmp
             }
 
-            val hash = trackId.hashCode().toUInt().toString(16)
+            val hash = stableArtworkHash(trackId)
             val fileName = "art_$hash.jpg"
             val outFile = File(artworkDir, fileName)
             FileOutputStream(outFile).use { fos ->
@@ -1610,7 +1625,11 @@ class LibraryManager(private val context: Context) {
         artworkMemCache.get(name)?.let { return it }
         val file = File(artworkDir, name)
         if (!file.exists()) return null
-        val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+        bmp.prepareToDraw()
         artworkMemCache.put(name, bmp)
         return bmp
     }

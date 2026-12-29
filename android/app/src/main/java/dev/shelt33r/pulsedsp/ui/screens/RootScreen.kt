@@ -678,6 +678,7 @@ fun RootScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
+                .padding(start = if (useSideNav) 80.dp else 0.dp)
                 .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {

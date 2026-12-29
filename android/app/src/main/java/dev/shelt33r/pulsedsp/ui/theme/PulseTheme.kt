@@ -130,11 +130,11 @@ fun PulseDSPTheme(
     val fontFamily = remember(fontOption) { fontOption.toFontFamily() }
     val typography = remember(fontFamily) { createPulseTypography(fontFamily) }
     val strings = remember(language) { pulseStrings(language) }
-    val baseStyle = remember(fontFamily, fontOption) {
+    val baseStyle = remember(fontFamily) {
         TextStyle(
             fontFamily = fontFamily,
             platformStyle = PulsePlatformStyle,
-            letterSpacing = if (fontOption == PulseFontOption.INTER) (-0.25).sp else 0.sp
+            letterSpacing = 0.sp
         )
     }
 
@@ -164,6 +164,8 @@ fun PulseDSPTheme(
         }
     }
 }
+
+private val DspKnobTickAngles = doubleArrayOf(-145.0, -112.0, -90.0, -68.0, -35.0)
 
 /**
  * Custom DSP rotary knob icon matching the iOS bottom-bar icon.
@@ -196,10 +198,9 @@ fun DSPKnobIcon(
             cap = StrokeCap.Round
         )
 
-        val angles = doubleArrayOf(-145.0, -112.0, -90.0, -68.0, -35.0)
         val tickRadius = minOf(w, h) * 0.42f
         val dotRadius = 1.15.dp.toPx()
-        for (deg in angles) {
+        for (deg in DspKnobTickAngles) {
             val rad = Math.toRadians(deg)
             val tx = cx + (cos(rad) * tickRadius).toFloat()
             val ty = cy + (sin(rad) * tickRadius).toFloat()

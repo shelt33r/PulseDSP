@@ -957,8 +957,8 @@ private struct ReplayGainSettingsSection: View {
                 }
 
                 Text(strings.isEnglish
-                     ? "Normalized to -18 LUFS before the compressor. Analyzed: \(replayGain.records.count)/\(tracks.count). Never modifies audio files."
-                     : "Нормализация к -18 LUFS до компрессора. Проанализировано: \(replayGain.records.count)/\(tracks.count). Файлы не изменяются.")
+                     ? "Normalized to -14 LUFS before the compressor. Analyzed: \(replayGain.records.count)/\(tracks.count). Never modifies audio files."
+                     : "Нормализация к -14 LUFS до компрессора. Проанализировано: \(replayGain.records.count)/\(tracks.count). Файлы не изменяются.")
                     .font(.system(size: 12))
                     .foregroundColor(PulseTheme.secondaryText)
 

@@ -410,6 +410,20 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetCompressorGainReduct
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetPeakMeterEnabled(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean enabled) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setPeakMeterEnabled(enabled == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeGetOutputPeakDb(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    auto* wrapper = fromHandle(handle);
+    return (wrapper && wrapper->engine) ? wrapper->engine->getOutputPeakDb() : -96.0f;
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetPostEqOutputDb(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat gainDb) {
     auto* wrapper = fromHandle(handle);

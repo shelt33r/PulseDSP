@@ -1216,9 +1216,9 @@ fun SettingsSheet(
 
                     Text(
                         text = if (s.isEnglish) {
-                            "Normalized to -18 LUFS before the compressor. Analyzed: $rgScannedCount/${tracks.size}. Never modifies audio files."
+                            "Normalized to -14 LUFS before the compressor. Analyzed: $rgScannedCount/${tracks.size}. Never modifies audio files."
                         } else {
-                            "Нормализация к -18 LUFS до компрессора. Проанализировано: $rgScannedCount/${tracks.size}. Файлы не изменяются."
+                            "Нормализация к -14 LUFS до компрессора. Проанализировано: $rgScannedCount/${tracks.size}. Файлы не изменяются."
                         },
                         fontSize = 12.sp,
                         color = PulseTheme.SecondaryText

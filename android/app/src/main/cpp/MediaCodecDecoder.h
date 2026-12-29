@@ -36,6 +36,8 @@ public:
 
 private:
     void convertPcmToStereoFloat(const uint8_t* data, size_t byteCount);
+    void clearSourceBuffer();
+    void ensureSourceCapacity(size_t extraFrames);
     void resetResampler();
     static float hermite4(float xm1, float x0, float x1, float x2, float t);
     size_t resampleSourceBuffer(float* outInterleavedStereo, size_t maxOutFrames);
@@ -54,9 +56,12 @@ private:
     bool inputEof_{false};
     bool outputEof_{false};
 
-    // Intermediate decoded stereo float buffer at sourceSampleRate_
-    std::vector<float> srcStereo_;
-    size_t srcReadPos_{0};
+    // Pre-allocated circular decoded stereo float buffer at sourceSampleRate_
+    std::vector<float> srcRing_;
+    size_t srcRingCapacityFrames_{0};
+    size_t srcReadIdx_{0};
+    size_t srcWriteIdx_{0};
+    size_t srcAvailableFrames_{0};
 
     // Stateful 4-point Hermite resampler history for sourceSampleRate_ -> targetSampleRate_
     std::array<float, 4 * 2> hist_{};
