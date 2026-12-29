@@ -41,7 +41,7 @@ RingBuffer -> Varispeed Resampler -> ReplayGain (pre-compressor) -> Compressor -
 - **Power Efficiency:** Adaptive audio buffer (`~23 ms` with screen active / `~150 ms` `PowerSaving` in background), UI timers stopped in background, `CoreDSP` fast paths & denormal flushing, and static blurred artwork generated once per track change.
 
 ### Library, Albums & Playlists
-- Local folder scanning (`Documents` + direct UIKit folder picker / `securityScopedBookmark` on iOS; SAF folders and `Music/PulseDSP` on Android) with incremental metadata caching and cover art up to `600x600 px`.
+- Local folder scanning (`Documents` + direct UIKit folder picker / `securityScopedBookmark` on iOS; SAF folders and `Music/PulseDSP` on Android) with incremental metadata caching and cover art up to `800×800 px` (`256 px` thumbnails, `48 MB` LRU caches).
 - **Albums:** automatic grouping of tagged albums with 2+ tracks (excludes singles and Android `MediaStore` folder fallbacks like `Telegram`/`Download`), 1–2 primary artists, virtualized list with fixed top bar.
 - **Persistent Playlists & M3U / M3U8:** dedicated *Playlists* section (Room `MIGRATION_4_5` on Android / JSON on iOS), create/rename/delete, add tracks from Full Player, track row menu, or searchable multi-select, edit order/remove mode (`↑ / ↓ / ×`), `.m3u/.m3u8` import/export (UTF-8 / BOM, `#EXTM3U`, `#EXTINF`).
 - **Full-Player Navigation:** tap the track title to open its album (if 2+ tracks), tap the artist to view all tracks by that artist.
@@ -49,11 +49,14 @@ RingBuffer -> Varispeed Resampler -> ReplayGain (pre-compressor) -> Compressor -
 
 ### 120 FPS Synced Lyrics & `.lrc` Editor
 - Source priority: local `[TrackName].lrc` / `.txt` and streaming embedded tag readers (FLAC `VORBIS_COMMENT`, MP3 ID3v2 `USLT`/`TXXX` — unaffected by large cover art) -> optional online search (disabled by default in **Settings**): **LRCLIB** (`lrclib.net`) -> **NetEase** (`music.163.com`).
-- **Enhanced LRC** word-by-word sync (`<mm:ss.xx>word`), preserved when saving `.lrc` files.
+- **Enhanced LRC** word-by-word sync (`<mm:ss.xx>word`): preserved and shifted together with the line when baking timing offset into `.lrc` or stamping timecodes (cleared on manual line text edits so edited text saves properly).
+- Exact `.lrc` saving via Android SAF (`application/octet-stream`, preventing `.lrc.txt` and `(1)/(2)` duplicates) and atomic/serialized `lyrics_offsets.json` persistence on both platforms.
 - 120 FPS synced lyrics: `O(log N)` binary search, spring animation, tap-to-seek, *Jump to current line* button, *Save to `.lrc`*, and live active-line preview in the `.lrc` editor.
 
 ### Unified Native UI
-- Bottom capsule tab bar with 3 tabs: **Home**, **Library**, **Settings** (automatic system language detection RU/EN on first launch + JSON settings backup/restore).
+- Bottom capsule tab bar with 3 tabs: **Home**, **Library**, **Settings** (automatic system language detection RU/EN on first launch, configurable backdrop blur intensity, and JSON settings backup/restore).
+- **Adaptive Landscape / Tablet Layout:** two-pane full player on iOS and Android (adaptive `compactVertical` controls for short screens, title-centered heart alignment, swipe-down dismiss on both panes) and `NavigationRail` on Android.
+- **Smooth Navigation & Gestures:** iOS `NavigationStack`-style push/pop transitions on Android (`AnimatedContent`, single alpha layer, zero black flashes) and rapid non-blocking artwork swipes on iOS.
 - **Sleep Timer:** `5–60 min`, *End of track*, *Custom*, smooth `6 s` fade-out (`fadeMultiplier` outside `CoreDSP/`), auto-cancel on manual pause/queue change, and minimalist `🌙 Nm` header badge.
 - Reliable persistence of playback queue, active track, playback position (plus per-track positions for long tracks `> 10 min`), Shuffle, and Repeat across full app restarts.
 
