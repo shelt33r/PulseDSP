@@ -226,33 +226,13 @@ fun SwipeBackContainer(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    val offsetX = remember { Animatable(0f) }
     var widthPx by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
-
-    LaunchedEffect(enabled) {
-        if (!enabled && offsetX.value != 0f) {
-            offsetX.snapTo(0f)
-        }
-    }
 
     PredictiveBackHandler(enabled = enabled) { progress ->
         try {
-            progress.collect { event ->
-                val target = event.progress * widthPx * 0.35f
-                offsetX.snapTo(target)
-            }
-            offsetX.animateTo(
-                targetValue = widthPx,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-            )
+            progress.collect { }
             onBack()
-            offsetX.snapTo(0f)
         } catch (_: CancellationException) {
-            offsetX.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(stiffness = Spring.StiffnessMedium)
-            )
         }
     }
 
@@ -264,60 +244,33 @@ fun SwipeBackContainer(
                 if (!enabled) Modifier
                 else Modifier.pointerInput(onBack) {
                     var startFromEdge = false
+                    var dragTotal = 0f
                     detectHorizontalDragGestures(
                         onDragStart = { start ->
-                            // Trigger from left half so inner horizontal scrolls aren't disrupted
-                            startFromEdge = start.x < size.width * 0.35f
+                            // Trigger from left edge so inner horizontal scrolls aren't disrupted
+                            startFromEdge = start.x < size.width * 0.25f
+                            dragTotal = 0f
                         },
                         onDragEnd = {
-                            if (startFromEdge) {
-                                val current = offsetX.value
-                                val threshold = widthPx * 0.25f
-                                if (current > threshold) {
-                                    scope.launch {
-                                        offsetX.animateTo(
-                                            targetValue = widthPx,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                        )
-                                        onBack()
-                                        offsetX.snapTo(0f)
-                                    }
-                                } else {
-                                    scope.launch {
-                                        offsetX.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMedium)
-                                        )
-                                    }
-                                }
+                            if (startFromEdge && dragTotal > widthPx * 0.16f) {
+                                onBack()
                             }
                             startFromEdge = false
+                            dragTotal = 0f
                         },
                         onDragCancel = {
-                            if (startFromEdge) {
-                                scope.launch {
-                                    offsetX.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMedium)
-                                    )
-                                }
-                            }
                             startFromEdge = false
+                            dragTotal = 0f
                         },
                         onHorizontalDrag = { change, dragAmount ->
-                            if (startFromEdge && (dragAmount > 0f || offsetX.value > 0f)) {
+                            if (startFromEdge && dragAmount > 0f) {
                                 change.consume()
-                                val next = (offsetX.value + dragAmount).coerceIn(0f, widthPx)
-                                scope.launch { offsetX.snapTo(next) }
+                                dragTotal += dragAmount
                             }
                         }
                     )
                 }
             )
-            .graphicsLayer {
-                translationX = offsetX.value
-                alpha = (1f - (offsetX.value / (widthPx * 1.4f))).coerceIn(0.65f, 1f)
-            }
     ) {
         content()
     }

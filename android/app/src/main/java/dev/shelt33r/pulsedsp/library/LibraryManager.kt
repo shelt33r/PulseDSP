@@ -85,10 +85,10 @@ class LibraryManager(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val artworkDir = File(context.cacheDir, "pulsedsp/artwork").apply { mkdirs() }
     private val importedMusicDir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir, "PulseDSP").apply { mkdirs() }
-    private val artworkMemCache = object : LruCache<String, Bitmap>(20 * 1024 * 1024) {
+    private val artworkMemCache = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
-    private val thumbnailMemCache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+    private val thumbnailMemCache = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     private val backdropSourceCache = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
@@ -1013,7 +1013,7 @@ class LibraryManager(private val context: Context) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
             val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-            val targetMax = 1024
+            val targetMax = 800
             var sampleSize = 1
             while ((maxDim / (sampleSize * 2)) >= targetMax) {
                 sampleSize *= 2
@@ -1822,7 +1822,7 @@ class LibraryManager(private val context: Context) {
         private const val PREFS_NAME = "pulsedsp_library_prefs"
         private const val KEY_SORT_ORDER = "sort_order_v1"
         private const val KEY_ARTWORK_CACHE_VER = "artwork_cache_version"
-        private const val DEFAULT_THUMBNAIL_PX = 360
+        private const val DEFAULT_THUMBNAIL_PX = 256
         const val UNKNOWN_ARTIST = "Неизвестный исполнитель"
         const val UNKNOWN_ALBUM = "Неизвестный альбом"
         val SUPPORTED_EXTENSIONS = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "aiff", "aif", "alac")

@@ -282,6 +282,29 @@ fun FullPlayerScreen(
         val useTwoPane = maxWidth > maxHeight
         if (useTwoPane) {
             val sleepTimerActive = sleepEndOfTrack || sleepEndMs != null
+            val swipeToDismissModifier: Modifier = Modifier.pointerInput(anyModalOpen) {
+                if (anyModalOpen) return@pointerInput
+                detectVerticalDragGestures(
+                    onVerticalDrag = { _, dragAmount ->
+                        val next = (playerDragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                        scope.launch { playerDragOffsetY.snapTo(next) }
+                    },
+                    onDragEnd = {
+                        scope.launch {
+                            if (playerDragOffsetY.value > playerDismissThresholdPx) {
+                                onDismiss()
+                            } else {
+                                playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch {
+                            playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                        }
+                    }
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -294,29 +317,7 @@ fun FullPlayerScreen(
                     modifier = Modifier
                         .weight(0.45f)
                         .fillMaxHeight()
-                        .pointerInput(anyModalOpen) {
-                            if (anyModalOpen) return@pointerInput
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { _, dragAmount ->
-                                    val next = (playerDragOffsetY.value + dragAmount).coerceAtLeast(0f)
-                                    scope.launch { playerDragOffsetY.snapTo(next) }
-                                },
-                                onDragEnd = {
-                                    scope.launch {
-                                        if (playerDragOffsetY.value > playerDismissThresholdPx) {
-                                            onDismiss()
-                                        } else {
-                                            playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
-                                        }
-                                    }
-                                },
-                                onDragCancel = {
-                                    scope.launch {
-                                        playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
-                                    }
-                                }
-                            )
-                        }
+                        .then(swipeToDismissModifier)
                 ) {
                     Box(
                         modifier = Modifier
@@ -361,7 +362,8 @@ fun FullPlayerScreen(
                 Box(
                     modifier = Modifier
                         .weight(0.55f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .then(if (displayMode == PlayerDisplayMode.ARTWORK) swipeToDismissModifier else Modifier),
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
@@ -374,27 +376,31 @@ fun FullPlayerScreen(
                     ) { mode ->
                         when (mode) {
                             PlayerDisplayMode.ARTWORK -> {
+                                val artScrollState = rememberScrollState()
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(horizontal = 8.dp),
+                                        .verticalScroll(
+                                            state = artScrollState,
+                                            enabled = artScrollState.maxValue in 1 until Int.MAX_VALUE
+                                        )
+                                        .padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
                                     verticalArrangement = Arrangement.Center,
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    // Balanced header: symmetric left spacer keeps title/artist optically centered
-                                    Row(
+                                    // Balanced header: heart centered with title (1 or 2 lines), artist centered below
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        Spacer(modifier = Modifier.size(44.dp))
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            Spacer(modifier = Modifier.size(44.dp))
                                             Text(
                                                 text = track?.title ?: s.noActiveTrack,
                                                 color = Color.White,
@@ -403,31 +409,33 @@ fun FullPlayerScreen(
                                                 textAlign = TextAlign.Center,
                                                 maxLines = 2,
                                                 lineHeight = 27.sp,
-                                                overflow = TextOverflow.Ellipsis
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                            Text(
-                                                text = track?.artist.orEmpty(),
-                                                color = Color.White.copy(alpha = 0.72f),
-                                                fontSize = 15.sp,
-                                                textAlign = TextAlign.Center,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            IconButton(
+                                                onClick = { track?.let { library.toggleFavorite(it) } },
+                                                modifier = Modifier.size(44.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (track?.isFavorite == true) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                    contentDescription = s.favorites,
+                                                    tint = if (track?.isFavorite == true) FavoriteCrimson else Color.White.copy(alpha = 0.85f),
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
                                         }
-                                        IconButton(
-                                            onClick = { track?.let { library.toggleFavorite(it) } },
-                                            modifier = Modifier.size(44.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (track?.isFavorite == true) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                                contentDescription = s.favorites,
-                                                tint = if (track?.isFavorite == true) FavoriteCrimson else Color.White.copy(alpha = 0.85f),
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
+                                        Text(
+                                            text = track?.artist.orEmpty(),
+                                            color = Color.White.copy(alpha = 0.72f),
+                                            fontSize = 15.sp,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 44.dp)
+                                        )
                                     }
 
-                                    Spacer(modifier = Modifier.height(18.dp))
+                                    Spacer(modifier = Modifier.height(6.dp))
 
                                     PlayerControlsBar(
                                         playback = playback,
@@ -442,7 +450,8 @@ fun FullPlayerScreen(
                                             displayMode = if (displayMode == PlayerDisplayMode.QUEUE) PlayerDisplayMode.ARTWORK else PlayerDisplayMode.QUEUE
                                         },
                                         onOpenSleepTimer = { showSleepTimerDialog = true },
-                                        sleepTimerActive = sleepTimerActive
+                                        sleepTimerActive = sleepTimerActive,
+                                        compactVertical = true
                                     )
                                 }
                             }
@@ -1154,10 +1163,15 @@ private fun ArtworkModeContent(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp),
+                .padding(bottom = 16.dp)
+                .heightIn(min = 86.dp),
+            contentAlignment = Alignment.BottomStart
+        ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
@@ -1318,6 +1332,7 @@ private fun ArtworkModeContent(
                     }
                 }
             }
+        }
         }
     }
 
@@ -2355,7 +2370,8 @@ private fun PlayerControlsBar(
     onOpenDSP: () -> Unit,
     onToggleQueue: () -> Unit,
     onOpenSleepTimer: (() -> Unit)? = null,
-    sleepTimerActive: Boolean = false
+    sleepTimerActive: Boolean = false,
+    compactVertical: Boolean = false
 ) {
     val currentTrack by playback.currentTrack.collectAsState()
     val duration by playback.durationSec.collectAsState()
@@ -2369,8 +2385,13 @@ private fun PlayerControlsBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(
+                start = 22.dp,
+                end = 22.dp,
+                top = if (compactVertical) 2.dp else 8.dp,
+                bottom = if (compactVertical) 4.dp else 16.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(if (compactVertical) 4.dp else 12.dp)
     ) {
         PlayerProgressSection(
             playback = playback,
@@ -2386,48 +2407,55 @@ private fun PlayerControlsBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { playback.toggleShuffle() }, modifier = Modifier.size(48.dp)) {
+            val sideBtnSize = if (compactVertical) 42.dp else 48.dp
+            val sideIconSize = if (compactVertical) 24.dp else 26.dp
+            val skipBtnSize = if (compactVertical) 50.dp else 62.dp
+            val skipIconSize = if (compactVertical) 38.dp else 44.dp
+            val playBtnSize = if (compactVertical) 60.dp else 76.dp
+            val playIconSize = if (compactVertical) 48.dp else 58.dp
+
+            IconButton(onClick = { playback.toggleShuffle() }, modifier = Modifier.size(sideBtnSize)) {
                 Icon(
                     imageVector = Icons.Rounded.Shuffle,
                     contentDescription = LocalStrings.current.shuffle,
                     tint = if (isShuffle) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(sideIconSize)
                 )
             }
 
-            IconButton(onClick = { playback.previousTrack() }, modifier = Modifier.size(62.dp)) {
+            IconButton(onClick = { playback.previousTrack() }, modifier = Modifier.size(skipBtnSize)) {
                 Icon(
                     imageVector = Icons.Rounded.FastRewind,
                     contentDescription = LocalStrings.current.previous,
                     tint = Color.White,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(skipIconSize)
                 )
             }
 
-            IconButton(onClick = { playback.togglePlayPause() }, modifier = Modifier.size(76.dp)) {
+            IconButton(onClick = { playback.togglePlayPause() }, modifier = Modifier.size(playBtnSize)) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) LocalStrings.current.pause else LocalStrings.current.play,
                     tint = Color.White,
-                    modifier = Modifier.size(58.dp)
+                    modifier = Modifier.size(playIconSize)
                 )
             }
 
-            IconButton(onClick = { playback.nextTrack() }, modifier = Modifier.size(62.dp)) {
+            IconButton(onClick = { playback.nextTrack() }, modifier = Modifier.size(skipBtnSize)) {
                 Icon(
                     imageVector = Icons.Rounded.FastForward,
                     contentDescription = LocalStrings.current.next,
                     tint = Color.White,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(skipIconSize)
                 )
             }
 
-            IconButton(onClick = { playback.cycleRepeatMode() }, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = { playback.cycleRepeatMode() }, modifier = Modifier.size(sideBtnSize)) {
                 Icon(
                     imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = LocalStrings.current.repeat,
                     tint = if (repeatMode != RepeatMode.OFF) PulseTheme.Accent else Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(sideIconSize)
                 )
             }
         }

@@ -32,7 +32,8 @@ struct FullPlayerView: View {
     @State private var artworkAlpha: Double = 1.0
     @State private var isArtworkSwiping: Bool = false
     @State private var isArtworkHorizontalLock: Bool = false
-    @State private var isArtworkTransitioning: Bool = false
+    @State private var artworkTransitionWorkItem: DispatchWorkItem? = nil
+    @State private var pendingSwipeAction: Int = 0
     @State private var isDismissing: Bool = false
 
     private var dragCornerRadius: CGFloat {
@@ -53,7 +54,7 @@ struct FullPlayerView: View {
 
             Group {
                 if isTwoPane {
-                    twoPaneContent(size: geo.size)
+                    twoPaneContent(size: geo.size, safeAreaInsets: geo.safeAreaInsets)
                 } else {
                     portraitContent
                 }
@@ -109,53 +110,62 @@ struct FullPlayerView: View {
         )
     }
 
-    private func twoPaneContent(size: CGSize) -> some View {
-        HStack(spacing: 28) {
-            twoPaneLeftPane(size: size)
-            twoPaneRightPane(size: size)
+    private func twoPaneContent(size: CGSize, safeAreaInsets: EdgeInsets) -> some View {
+        let verticalBase: CGFloat = 14
+        let opticalOffsetY = max(0, safeAreaInsets.bottom - safeAreaInsets.top) * 0.5
+        let topPad = verticalBase + opticalOffsetY
+        let bottomPad = verticalBase
+        let availableHeight = max(0, size.height - topPad - bottomPad)
+
+        return ZStack(alignment: .topLeading) {
+            HStack(alignment: .center, spacing: 28) {
+                twoPaneLeftPane(size: size, availableHeight: availableHeight)
+                twoPaneRightPane(size: size, availableHeight: availableHeight)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, topPad)
+            .padding(.bottom, bottomPad)
+
+            Button {
+                dismissPlayer()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 36, height: 36)
+                    .background(Color.white.opacity(0.14))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 12)
+            .padding(.top, topPad)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
     }
 
-    private func twoPaneLeftPane(size: CGSize) -> some View {
-        ZStack {
-            ArtworkImageView(
-                track: track,
-                cornerRadius: CGFloat(artworkCornerRadius),
-                size: min(size.width * 0.39, size.height * 0.84)
-            )
-            .shadow(
-                color: .black.opacity(playback.isPlaying ? 0.55 : 0.30),
-                radius: playback.isPlaying ? 24 : 12,
-                x: 0,
-                y: 10
-            )
-            VStack {
-                HStack {
-                    Button {
-                        dismissPlayer()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 40, height: 40)
-                            .background(Circle().fill(Color.black.opacity(0.35)))
-                    }
-                    Spacer()
-                }
-                Spacer()
-            }
-        }
+    private func twoPaneLeftPane(size: CGSize, availableHeight: CGFloat) -> some View {
+        let corner = CGFloat(artworkCornerRadius)
+        let shadowRadius: CGFloat = playback.isPlaying ? 24 : 12
+        let shadowOpacity: Double = playback.isPlaying ? 0.55 : 0.30
+
+        return ArtworkImageView(
+            track: track,
+            cornerRadius: corner,
+            size: min(size.width * 0.36, availableHeight * 0.88)
+        )
+        .background(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(Color.black.opacity(0.01))
+                .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: 10)
+        )
         .frame(width: size.width * 0.43)
         .frame(maxHeight: .infinity)
     }
 
-    private func twoPaneRightPane(size: CGSize) -> some View {
+    private func twoPaneRightPane(size: CGSize, availableHeight: CGFloat) -> some View {
         Group {
             switch displayMode {
             case .artwork:
-                twoPaneArtworkPane(size: size)
+                twoPaneArtworkPane(availableHeight: availableHeight)
             case .lyrics:
                 twoPaneLyricsPane
             case .queue:
@@ -166,18 +176,21 @@ struct FullPlayerView: View {
         .animation(.easeInOut(duration: 0.2), value: displayMode)
     }
 
-    private func twoPaneArtworkPane(size: CGSize) -> some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 20) {
+    private func twoPaneArtworkPane(availableHeight: CGFloat) -> some View {
+        let isCompactHeight = availableHeight < 380
+
+        return ScrollView(showsIndicators: false) {
+            VStack(spacing: isCompactHeight ? 6 : 16) {
                 twoPaneTrackHeader(
                     titleSize: 23,
                     artistSize: 15,
                     artistOpacity: 0.72,
                     titleLineLimit: 2,
-                    spacing: 4,
+                    spacing: 2,
                     buttonSize: 44,
                     heartSize: 20,
-                    heartOpacity: 0.85
+                    heartOpacity: 0.85,
+                    centerHeartOnTitle: true
                 )
 
                 PlayerControlsBar(
@@ -185,13 +198,15 @@ struct FullPlayerView: View {
                     accentColor: accentColor,
                     onOpenDSP: { isDSPSheetPresented = true },
                     onOpenSleepTimer: { isSleepTimerDialogPresented = true },
-                    sleepTimerActive: playback.isSleepTimerActive
+                    sleepTimerActive: playback.isSleepTimerActive,
+                    compactVertical: isCompactHeight
                 )
                 .padding(.horizontal, 12)
             }
-            .frame(minHeight: max(0, size.height - 28))
-            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.bottom, isCompactHeight ? 4 : 8)
+            .frame(maxWidth: .infinity, minHeight: availableHeight, alignment: .center)
         }
+        .scrollDisabled(availableHeight >= 300)
         .transition(.opacity)
     }
 
@@ -259,24 +274,10 @@ struct FullPlayerView: View {
         spacing: CGFloat,
         buttonSize: CGFloat,
         heartSize: CGFloat,
-        heartOpacity: Double
+        heartOpacity: Double,
+        centerHeartOnTitle: Bool = false
     ) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            Color.clear.frame(width: buttonSize, height: buttonSize)
-            VStack(spacing: spacing) {
-                Text(track?.title ?? "")
-                    .font(.system(size: titleSize, weight: .bold))
-                    .foregroundColor(.white)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(titleLineLimit)
-                Text(track?.artist ?? "")
-                    .font(.system(size: artistSize, weight: .medium))
-                    .foregroundColor(.white.opacity(artistOpacity))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-
+        let heartButton: some View = Group {
             if let t = track {
                 let isFav = library.isFavorite(t)
                 Button {
@@ -289,6 +290,47 @@ struct FullPlayerView: View {
                 }
             } else {
                 Color.clear.frame(width: buttonSize, height: buttonSize)
+            }
+        }
+
+        return Group {
+            if centerHeartOnTitle {
+                VStack(spacing: spacing) {
+                    HStack(alignment: .center, spacing: 8) {
+                        Color.clear.frame(width: buttonSize, height: buttonSize)
+                        Text(track?.title ?? "")
+                            .font(.system(size: titleSize, weight: .bold))
+                            .foregroundColor(.white)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(titleLineLimit)
+                            .frame(maxWidth: .infinity)
+                        heartButton
+                    }
+                    Text(track?.artist ?? "")
+                        .font(.system(size: artistSize, weight: .medium))
+                        .foregroundColor(.white.opacity(artistOpacity))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(1)
+                        .padding(.horizontal, buttonSize)
+                }
+            } else {
+                HStack(alignment: .center, spacing: 8) {
+                    Color.clear.frame(width: buttonSize, height: buttonSize)
+                    VStack(spacing: spacing) {
+                        Text(track?.title ?? "")
+                            .font(.system(size: titleSize, weight: .bold))
+                            .foregroundColor(.white)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(titleLineLimit)
+                        Text(track?.artist ?? "")
+                            .font(.system(size: artistSize, weight: .medium))
+                            .foregroundColor(.white.opacity(artistOpacity))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    heartButton
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -654,7 +696,24 @@ struct FullPlayerView: View {
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 12)
                         .onChanged { value in
-                            guard !isArtworkTransitioning else { return }
+                            if let workItem = artworkTransitionWorkItem {
+                                workItem.cancel()
+                                artworkTransitionWorkItem = nil
+                                let pending = pendingSwipeAction
+                                pendingSwipeAction = 0
+                                var tx = Transaction()
+                                tx.disablesAnimations = true
+                                withTransaction(tx) {
+                                    if pending > 0 {
+                                        playback.nextTrack()
+                                    } else if pending < 0 {
+                                        playback.previousTrackForce()
+                                    }
+                                    artworkOffsetX = 0
+                                }
+                                isArtworkSwiping = false
+                                isArtworkHorizontalLock = false
+                            }
                             let dx = value.translation.width
                             let dy = value.translation.height
                             if !isArtworkSwiping {
@@ -675,7 +734,6 @@ struct FullPlayerView: View {
                             }
                         }
                         .onEnded { value in
-                            guard !isArtworkTransitioning else { return }
                             let wasHorizontal = isArtworkHorizontalLock
                             isArtworkSwiping = false
                             isArtworkHorizontalLock = false
@@ -687,22 +745,32 @@ struct FullPlayerView: View {
                             let triggerLeft = (dx <= -80 || predictedDx <= -170) && prevItem != nil
 
                             if triggerRight || triggerLeft {
-                                isArtworkTransitioning = true
                                 let targetOffset: CGFloat = triggerRight ? stride : -stride
-                                withAnimation(.easeOut(duration: 0.16)) {
+                                let action = triggerRight ? 1 : -1
+                                pendingSwipeAction = action
+                                withAnimation(.easeOut(duration: 0.14)) {
                                     artworkOffsetX = targetOffset
                                 }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-                                    if triggerRight {
-                                        playback.nextTrack()
-                                    } else {
-                                        playback.previousTrackForce()
+                                let workItem = DispatchWorkItem {
+                                    guard pendingSwipeAction != 0 else { return }
+                                    let pending = pendingSwipeAction
+                                    pendingSwipeAction = 0
+                                    artworkTransitionWorkItem = nil
+                                    var tx = Transaction()
+                                    tx.disablesAnimations = true
+                                    withTransaction(tx) {
+                                        if pending > 0 {
+                                            playback.nextTrack()
+                                        } else {
+                                            playback.previousTrackForce()
+                                        }
+                                        artworkOffsetX = 0
                                     }
-                                    artworkOffsetX = 0
-                                    isArtworkTransitioning = false
                                 }
+                                artworkTransitionWorkItem = workItem
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: workItem)
                             } else {
-                                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
                                     artworkOffsetX = 0
                                 }
                             }

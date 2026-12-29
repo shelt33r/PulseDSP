@@ -40,12 +40,20 @@ class LyricsManager(
     val state: StateFlow<LyricsState> = _state.asStateFlow()
 
     private val offsetsFile = File(context.filesDir, "lyrics_offsets.json")
+    private val offsetsFileLock = Any()
     private val _lyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
     val lyricsOffsets: StateFlow<Map<String, Int>> = _lyricsOffsets.asStateFlow()
 
     init {
         scope.launch(Dispatchers.IO) {
-            _lyricsOffsets.value = loadOffsetsFromDisk()
+            val disk = loadOffsetsFromDisk()
+            if (disk.isNotEmpty()) {
+                val merged = disk.toMutableMap()
+                _lyricsOffsets.value.forEach { (k, v) ->
+                    if (v == 0) merged.remove(k) else merged[k] = v
+                }
+                _lyricsOffsets.value = merged
+            }
         }
     }
 
@@ -89,13 +97,22 @@ class LyricsManager(
         }
     }
 
-    private fun saveOffsetsToDisk(map: Map<String, Int>) {
+    private fun saveOffsetsToDisk(@Suppress("UNUSED_PARAMETER") map: Map<String, Int>) {
         scope.launch(Dispatchers.IO) {
-            try {
-                val obj = JSONObject()
-                map.forEach { (k, v) -> if (v != 0) obj.put(k, v) }
-                offsetsFile.writeText(obj.toString(), Charsets.UTF_8)
-            } catch (_: Throwable) {
+            synchronized(offsetsFileLock) {
+                try {
+                    val latest = _lyricsOffsets.value
+                    val obj = JSONObject()
+                    latest.forEach { (k, v) -> if (v != 0) obj.put(k, v) }
+                    val json = obj.toString()
+                    val tempFile = File(offsetsFile.parentFile, "${offsetsFile.name}.tmp")
+                    tempFile.writeText(json, Charsets.UTF_8)
+                    if (!tempFile.renameTo(offsetsFile)) {
+                        offsetsFile.writeText(json, Charsets.UTF_8)
+                        tempFile.delete()
+                    }
+                } catch (_: Throwable) {
+                }
             }
         }
     }
@@ -538,7 +555,12 @@ class LyricsManager(
                 if (root != null) {
                     val parentDir = findParentDocument(root, track.uriString) ?: root
                     val existing = parentDir.findFile(targetName)
-                    val targetDoc = existing ?: parentDir.createFile("text/plain", targetName)
+                    val mimeType = if (ext.equals("lrc", ignoreCase = true)) {
+                        "application/octet-stream"
+                    } else {
+                        "text/plain"
+                    }
+                    val targetDoc = existing ?: parentDir.createFile(mimeType, targetName)
                     if (targetDoc != null) {
                         context.contentResolver.openOutputStream(targetDoc.uri, "wt")?.use { os ->
                             os.write(content.toByteArray(Charsets.UTF_8))

@@ -84,6 +84,7 @@ struct PlayerControlsBar: View {
     let onOpenDSP: () -> Void
     var onOpenSleepTimer: (() -> Void)? = nil
     var sleepTimerActive: Bool = false
+    var compactVertical: Bool = false
 
     private var techLabel: String {
         if let track = playback.currentTrack {
@@ -93,7 +94,13 @@ struct PlayerControlsBar: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        let skipFrame: CGFloat = compactVertical ? 48 : 54
+        let skipIcon: CGFloat = compactVertical ? 24 : 28
+        let playFrame: CGFloat = compactVertical ? 58 : 66
+        let playIcon: CGFloat = compactVertical ? 34 : 40
+        let sideIcon: CGFloat = compactVertical ? 17 : 18
+
+        return VStack(spacing: compactVertical ? 6 : 14) {
             // Isolated progress section so 0.25s ticks don't re-diff transport controls
             PlayerProgressSectionView(
                 progress: playback.progress,
@@ -109,7 +116,7 @@ struct PlayerControlsBar: View {
                     playback.toggleShuffle()
                 } label: {
                     Image(systemName: "shuffle")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: sideIcon, weight: .semibold))
                         .foregroundColor(playback.isShuffleEnabled ? PulseTheme.accent : .white.opacity(0.75))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -121,9 +128,9 @@ struct PlayerControlsBar: View {
                     playback.previousTrack()
                 } label: {
                     Image(systemName: "backward.fill")
-                        .font(.system(size: 28, weight: .semibold))
+                        .font(.system(size: skipIcon, weight: .semibold))
                         .foregroundColor(.white)
-                        .frame(width: 54, height: 54)
+                        .frame(width: skipFrame, height: skipFrame)
                         .contentShape(Rectangle())
                 }
 
@@ -133,9 +140,9 @@ struct PlayerControlsBar: View {
                     playback.togglePlayPause()
                 } label: {
                     Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 40, weight: .bold))
+                        .font(.system(size: playIcon, weight: .bold))
                         .foregroundColor(.white)
-                        .frame(width: 66, height: 66)
+                        .frame(width: playFrame, height: playFrame)
                         .contentShape(Rectangle())
                 }
 
@@ -145,9 +152,9 @@ struct PlayerControlsBar: View {
                     playback.nextTrack()
                 } label: {
                     Image(systemName: "forward.fill")
-                        .font(.system(size: 28, weight: .semibold))
+                        .font(.system(size: skipIcon, weight: .semibold))
                         .foregroundColor(.white)
-                        .frame(width: 54, height: 54)
+                        .frame(width: skipFrame, height: skipFrame)
                         .contentShape(Rectangle())
                 }
 
@@ -157,13 +164,13 @@ struct PlayerControlsBar: View {
                     playback.repeatMode.cycle()
                 } label: {
                     Image(systemName: playback.repeatMode == .one ? "repeat.1" : "repeat")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: sideIcon, weight: .semibold))
                         .foregroundColor(playback.repeatMode != .off ? PulseTheme.accent : .white.opacity(0.75))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
             }
-			.padding(.top, 2)
+			.padding(.top, compactVertical ? 0 : 2)
             .padding(.horizontal, 4)
 
             // Bottom Action Row: Lyrics, AirPlay, DSP Knob, (optional Sleep Timer), Queue

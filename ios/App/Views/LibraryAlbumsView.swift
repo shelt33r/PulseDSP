@@ -20,7 +20,7 @@ struct LibraryAlbumsView: View {
         ZStack {
             ScreenAmbientBackdropView(track: playback.currentTrack)
 
-            LazyVStack(spacing: 0) {
+            VStack(spacing: 0) {
                 topBar
 
                 ScrollView {

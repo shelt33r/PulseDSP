@@ -11,6 +11,7 @@ final class LyricsManager: ObservableObject {
     private var activeTask: Task<Void, Never>?
     private var isForeground: Bool = true
     private var deferredNetworkTrack: Track? = nil
+    private let offsetsSaveQueue = DispatchQueue(label: "dev.shelt33r.PulseDSP.lyricsOffsets", qos: .utility)
 
     private nonisolated static var offsetsFileURL: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -61,7 +62,7 @@ final class LyricsManager: ObservableObject {
     private func saveOffsetsToDisk() {
         let snapshot = lyricsOffsets
         let url = Self.offsetsFileURL
-        Task.detached(priority: .utility) {
+        offsetsSaveQueue.async {
             if let data = try? JSONEncoder().encode(snapshot) {
                 try? data.write(to: url, options: .atomic)
             }

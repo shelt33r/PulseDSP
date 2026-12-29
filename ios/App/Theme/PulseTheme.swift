@@ -373,7 +373,6 @@ struct StaticBlurredBackdropView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
-            .drawingGroup(opaque: true)
         }
         .ignoresSafeArea()
         .task(id: backdropTaskID) {

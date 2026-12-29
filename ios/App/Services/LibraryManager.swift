@@ -117,9 +117,9 @@ final class LibraryManager: ObservableObject {
 
     init() {
         artworkMemCache.countLimit = 80
-        artworkMemCache.totalCostLimit = 20 * 1024 * 1024
+        artworkMemCache.totalCostLimit = 48 * 1024 * 1024
         thumbnailMemCache.countLimit = 160
-        thumbnailMemCache.totalCostLimit = 12 * 1024 * 1024
+        thumbnailMemCache.totalCostLimit = 48 * 1024 * 1024
         if let rawSort = UserDefaults.standard.string(forKey: Self.sortOrderKey),
            let saved = TrackSortOrder(rawValue: rawSort) {
             self.sortOrder = saved
@@ -917,7 +917,7 @@ final class LibraryManager: ObservableObject {
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceShouldCacheImmediately: true,
                     kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 360
+                    kCGImageSourceThumbnailMaxPixelSize: 256
                 ]
                 if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) {
                     return UIImage(cgImage: cgThumb)
@@ -958,7 +958,7 @@ final class LibraryManager: ObservableObject {
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 360
+                kCGImageSourceThumbnailMaxPixelSize: 256
             ]
             if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) {
                 let thumb = UIImage(cgImage: cgThumb)
@@ -1545,7 +1545,7 @@ final class LibraryManager: ObservableObject {
 
     private nonisolated static func saveCompressedArtwork(data: Data, relId: String, artworkDir: URL) -> String? {
         guard let image = UIImage(data: data) else { return nil }
-        let maxSide: CGFloat = 1024
+        let maxSide: CGFloat = 800
         let longest = max(image.size.width, image.size.height)
         guard longest > 0 else { return nil }
 

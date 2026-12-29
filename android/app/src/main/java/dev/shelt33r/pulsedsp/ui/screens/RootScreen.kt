@@ -3,11 +3,17 @@ package dev.shelt33r.pulsedsp.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -316,10 +322,56 @@ fun RootScreen(
             }
         }
       Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-        // Main Tab / Collection Content
-        if (selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE) {
+        // Main Tab / Collection Content (smooth iOS-style push/pop transitions)
+        val navDepth = when {
+            isHomeSearchOpen -> 1
+            selectedTab == AppTab.HOME && activeHomePlaylist != null -> 1
+            selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE -> {
+                if (selectedFolder != null || selectedAlbumKey != null || selectedPlaylistId != null) 2 else 1
+            }
+            else -> 0
+        }
+        val navRouteKey = Triple(
+            selectedTab to isHomeSearchOpen,
+            (if (selectedTab == AppTab.LIBRARY) activeCollection else LibraryCollection.NONE) to (activeHomePlaylist != null),
+            navDepth
+        )
+        AnimatedContent(
+            targetState = navRouteKey,
+            transitionSpec = {
+                val fromDepth = initialState.third
+                val toDepth = targetState.third
+                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 210, easing = FastOutSlowInEasing)
+                val fadeSpec = tween<Float>(durationMillis = 170, easing = FastOutSlowInEasing)
+                when {
+                    toDepth > fromDepth -> {
+                        // Push: new screen slides in on top from right; old slides slightly left (no double alpha layer)
+                        ((slideInHorizontally(slideSpec) { it / 4 } + fadeIn(fadeSpec)) togetherWith
+                            slideOutHorizontally(slideSpec) { -it / 8 })
+                            .using(null)
+                            .apply { targetContentZIndex = 1f }
+                    }
+                    toDepth < fromDepth -> {
+                        // Pop: old screen slides out on top to right; real previous screen glides back from left
+                        (slideInHorizontally(slideSpec) { -it / 8 } togetherWith
+                            (slideOutHorizontally(slideSpec) { it / 4 } + fadeOut(fadeSpec)))
+                            .using(null)
+                            .apply { targetContentZIndex = 0f }
+                    }
+                    else -> {
+                        (fadeIn(tween(150)) togetherWith fadeOut(tween(120))).using(null)
+                    }
+                }
+            },
+            label = "rootNavTransition"
+        ) { route ->
+        val routeTab = route.first.first
+        val routeSearchOpen = route.first.second
+        val routeCollection = route.second.first
+        val routeHasHomePlaylist = route.second.second
+        if (routeTab == AppTab.LIBRARY && routeCollection != LibraryCollection.NONE) {
             val onCollectionBack: () -> Unit = {
-                when (activeCollection) {
+                when (routeCollection) {
                     LibraryCollection.FOLDERS -> if (selectedFolder != null) selectedFolder = null else activeCollection = LibraryCollection.NONE
                     LibraryCollection.PLAYLISTS -> if (selectedPlaylistId != null) selectedPlaylistId = null else activeCollection = LibraryCollection.NONE
                     LibraryCollection.ALBUMS -> if (selectedAlbumKey != null) selectedAlbumKey = null else activeCollection = LibraryCollection.NONE
@@ -334,7 +386,7 @@ fun RootScreen(
                 enabled = !isPlayerOpen && !isDspOpen && !isSettingsOpen,
                 onBack = onCollectionBack
             ) {
-            when (activeCollection) {
+            when (routeCollection) {
                 LibraryCollection.FOLDERS -> {
                     val folderTarget = selectedFolder
                     if (folderTarget != null) {
@@ -454,14 +506,14 @@ fun RootScreen(
                     )
                 }
                 LibraryCollection.ON_DEVICE, LibraryCollection.FAVORITES -> {
-                    val collectionTitle = if (activeCollection == LibraryCollection.ON_DEVICE) s.onThisDevice else s.favorites
-                    val collectionTracks = remember(tracks, activeCollection) {
-                        if (activeCollection == LibraryCollection.ON_DEVICE) tracks else library.favoriteTracks(tracks)
+                    val collectionTitle = if (routeCollection == LibraryCollection.ON_DEVICE) s.onThisDevice else s.favorites
+                    val collectionTracks = remember(tracks, routeCollection) {
+                        if (routeCollection == LibraryCollection.ON_DEVICE) tracks else library.favoriteTracks(tracks)
                     }
                     TrackCollectionScreen(
                         title = collectionTitle,
                         tracks = collectionTracks,
-                        showSortPicker = activeCollection == LibraryCollection.ON_DEVICE,
+                        showSortPicker = routeCollection == LibraryCollection.ON_DEVICE,
                         library = library,
                         playback = playback,
                         bottomContentPadding = bottomContentPadding,
@@ -474,7 +526,7 @@ fun RootScreen(
                 LibraryCollection.NONE -> Unit
             }
             }
-        } else if (isHomeSearchOpen) {
+        } else if (routeSearchOpen) {
             SearchScreen(
                 library = library,
                 playback = playback,
@@ -483,7 +535,7 @@ fun RootScreen(
                 onOpenLrcEditor = { lrcEditorTrack = it },
                 onOpenDSP = { isDspOpen = true }
             )
-        } else if (selectedTab == AppTab.HOME && activeHomePlaylist != null) {
+        } else if (routeTab == AppTab.HOME && routeHasHomePlaylist && activeHomePlaylist != null) {
             val playlist = activeHomePlaylist!!
             val syncedTracks = remember(tracks, playlist) {
                 val byId = tracks.associateBy { it.id }
@@ -502,7 +554,7 @@ fun RootScreen(
                 oledMode = playlistOledMode
             )
         } else {
-            when (selectedTab) {
+            when (routeTab) {
                 AppTab.HOME -> HomeScreen(
                     library = library,
                     playback = playback,
@@ -579,6 +631,7 @@ fun RootScreen(
                     }
                 )
             }
+        }
         }
 
       }

@@ -110,7 +110,14 @@ struct LrcEditorView: View {
                         Button {
                             let shifted = lines.map { line -> LyricLine in
                                 guard let t = line.timeMs else { return line }
-                                return LyricLine(timeMs: max(0, t - offsetMs), text: line.text)
+                                let shiftedWords = line.words?.map { w in
+                                    LyricWord(timeMs: max(0, w.timeMs - offsetMs), text: w.text)
+                                }
+                                return LyricLine(
+                                    timeMs: max(0, t - offsetMs),
+                                    text: line.text,
+                                    words: shiftedWords
+                                )
                             }
                             lines = shifted
                             lyricsManager.saveLrc(lines: shifted, for: track)
@@ -198,8 +205,9 @@ struct LrcEditorView: View {
                                 TextField(strings.lineTextHint, text: Binding(
                                     get: { lines.indices.contains(idx) ? lines[idx].text : "" },
                                     set: { newVal in
-                                        if lines.indices.contains(idx) {
+                                        if lines.indices.contains(idx), lines[idx].text != newVal {
                                             lines[idx].text = newVal
+                                            lines[idx].words = nil
                                         }
                                     }
                                 ), onEditingChanged: { editing in
@@ -314,6 +322,12 @@ struct LrcEditorView: View {
     private func stampCurrentTimestamp() {
         guard lines.indices.contains(selectedIndex) else { return }
         let ms = Int(max(0, playback.currentTime) * 1000.0)
+        if let oldMs = lines[selectedIndex].timeMs, let words = lines[selectedIndex].words {
+            let delta = ms - oldMs
+            lines[selectedIndex].words = words.map { w in
+                LyricWord(timeMs: max(0, w.timeMs + delta), text: w.text)
+            }
+        }
         lines[selectedIndex].timeMs = ms
         if selectedIndex + 1 < lines.count {
             selectedIndex += 1

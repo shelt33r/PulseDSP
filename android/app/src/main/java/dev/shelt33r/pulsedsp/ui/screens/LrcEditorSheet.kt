@@ -239,7 +239,13 @@ fun LrcEditorSheet(
                             .clickable {
                                 val shifted = lines.map { line ->
                                     val t = line.timeMs ?: return@map line
-                                    line.copy(timeMs = (t - offsetMs).coerceAtLeast(0L))
+                                    val shiftedWords = line.words?.map { w ->
+                                        w.copy(timeMs = (w.timeMs - offsetMs).coerceAtLeast(0L))
+                                    }
+                                    line.copy(
+                                        timeMs = (t - offsetMs).coerceAtLeast(0L),
+                                        words = shiftedWords
+                                    )
                                 }
                                 lines.clear()
                                 lines.addAll(shifted)
@@ -356,7 +362,9 @@ fun LrcEditorSheet(
                             value = line.text,
                             onValueChange = { updated ->
                                 selectedIndex = idx
-                                lines[idx] = line.copy(text = updated)
+                                if (updated != line.text) {
+                                    lines[idx] = line.copy(text = updated, words = null)
+                                }
                             },
                             textStyle = PulseBaseTextStyle.copy(color = Color.White, fontSize = 15.sp),
                             cursorBrush = SolidColor(PulseTheme.Accent),
@@ -414,7 +422,20 @@ fun LrcEditorSheet(
                 Button(
                     onClick = {
                         if (selectedIndex in lines.indices) {
-                            lines[selectedIndex] = lines[selectedIndex].copy(timeMs = currentMs)
+                            val currentLine = lines[selectedIndex]
+                            val oldMs = currentLine.timeMs
+                            val shiftedWords = if (oldMs != null && currentLine.words != null) {
+                                val delta = currentMs - oldMs
+                                currentLine.words.map { w ->
+                                    w.copy(timeMs = (w.timeMs + delta).coerceAtLeast(0L))
+                                }
+                            } else {
+                                currentLine.words
+                            }
+                            lines[selectedIndex] = currentLine.copy(
+                                timeMs = currentMs,
+                                words = shiftedWords
+                            )
                             if (selectedIndex + 1 < lines.size) {
                                 selectedIndex += 1
                             }
