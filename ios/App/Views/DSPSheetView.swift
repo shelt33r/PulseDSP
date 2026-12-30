@@ -26,34 +26,66 @@ struct DSPSheetView: View {
                     .frame(width: 40, height: 5)
                     .padding(.top, 10)
 
-                HStack {
-                    Text(isEnglish ? "DSP & RoughRider3" : "DSP и RoughRider3")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(.white)
-
-                    Spacer()
-
-                    Button {
-                        playback.dspSettings.globalBypass.toggle()
-                    } label: {
-                        Text(playback.dspSettings.globalBypass ? "BYPASS" : "DSP ON")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(playback.dspSettings.globalBypass ? .black : .white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(playback.dspSettings.globalBypass ? Color.white : PulseTheme.accent)
-                            .clipShape(Capsule())
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 12)
+                headerView
 
                 Divider()
                     .background(PulseTheme.dividerColor)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
+                        speedSection
+                        compressorSection
+                        equalizerSection
+                        postEqOutputSection
+                        stereoStageSection
+                        clippingProtectionSection
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+                    .padding(.bottom, 28)
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showAUv3Window) {
+            if let unit = playback.auv3AudioUnit {
+                AUv3LandscapeModal(audioUnit: unit) {
+                    playback.saveAUv3StateSnapshot()
+                    showAUv3Window = false
+                }
+                .ignoresSafeArea()
+            }
+        }
+        .onAppear {
+            playback.refreshAUv3Status()
+        }
+    }
+
+    private var headerView: some View {
+        HStack {
+            Text(isEnglish ? "DSP & RoughRider3" : "DSP и RoughRider3")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(.white)
+
+            Spacer()
+
+            Button {
+                playback.dspSettings.globalBypass.toggle()
+            } label: {
+                Text(playback.dspSettings.globalBypass ? "BYPASS" : "DSP ON")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(playback.dspSettings.globalBypass ? .black : .white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(playback.dspSettings.globalBypass ? Color.white : PulseTheme.accent)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 12)
+    }
+
+    private var speedSection: some View {
                         // Section 1: Скорость воспроизведения
                         VStack(alignment: .leading, spacing: 8) {
                             Text(isEnglish ? "Playback Speed" : "Скорость воспроизведения")
@@ -142,7 +174,9 @@ struct DSPSheetView: View {
                                 .foregroundColor(PulseTheme.tertiaryText)
                                 .padding(.horizontal, 6)
                         }
+    }
 
+    private var compressorSection: some View {
                         // Section 2: Audio Damage RoughRider3 (AUv3 primary) / Built-in C++ (Fallback)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Audio Damage RoughRider3 (AUv3)")
@@ -174,7 +208,7 @@ struct DSPSheetView: View {
                                 Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
 
                                 Toggle(isOn: $playback.dspSettings.compressorBypass) {
-                                    Text(strings.isEnglish ? "Bypass" : "Обход")
+                                    Text(isEnglish ? "Bypass" : "Обход")
                                         .font(.system(size: 16, weight: .medium))
                                         .foregroundColor(.white)
                                 }
@@ -186,7 +220,7 @@ struct DSPSheetView: View {
 
                                 VStack(spacing: 8) {
                                     HStack {
-                                        Text(strings.isEnglish ? "Output Level" : "Уровень выхода")
+                                        Text(isEnglish ? "Output Level" : "Уровень выхода")
                                             .font(.system(size: 16, weight: .medium))
                                             .foregroundColor(.white)
                                         Spacer()
@@ -288,12 +322,12 @@ struct DSPSheetView: View {
 
                                         VStack(spacing: 12) {
                                             CompressorGainReductionMeterView(
-                                                label: strings.isEnglish ? "Gain Reduction" : "Снижение усиления",
                                                 active: scenePhase == .active
                                                     && playback.isPlaying
                                                     && !playback.dspSettings.compressorBypass
                                                     && !playback.dspSettings.globalBypass
                                                     && playback.dspSettings.compressorMode == .builtIn,
+                                                label: isEnglish ? "Gain Reduction" : "Снижение усиления",
                                                 readGrDb: { playback.compressorGainReductionDb }
                                             )
 
@@ -385,7 +419,9 @@ struct DSPSheetView: View {
                                 surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
                             )
                         }
+    }
 
+    private var equalizerSection: some View {
                         // Section 3: 10-band Parametric/Graphic EQ
                         VStack(alignment: .leading, spacing: 8) {
                             Text(isEnglish ? "Equalizer (10 bands)" : "Эквалайзер (10 полос)")
@@ -396,11 +432,11 @@ struct DSPSheetView: View {
                             VStack(spacing: 0) {
                                 Toggle(isOn: $playback.dspSettings.eqBypass) {
                                     HStack(spacing: 8) {
-                                        Text(strings.isEnglish ? "EQ Bypass" : "Обход EQ")
+                                        Text(isEnglish ? "EQ Bypass" : "Обход EQ")
                                             .font(.system(size: 16, weight: .medium))
                                             .foregroundColor(.white)
                                         if playback.dspSettings.eqBypass || playback.dspSettings.isEQFlat {
-                                            Text(strings.isEnglish ? "Zero-CPU" : "0% CPU")
+                                            Text(isEnglish ? "Zero-CPU" : "0% CPU")
                                                 .font(.system(size: 11, weight: .semibold))
                                                 .foregroundColor(.green)
                                                 .padding(.horizontal, 7)
@@ -502,7 +538,9 @@ struct DSPSheetView: View {
                                 surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
                             )
                         }
+    }
 
+    private var postEqOutputSection: some View {
                         // Section 3.5: Выходной уровень (после EQ)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(isEnglish ? "Output Level (Post-EQ)" : "Выходной уровень (после EQ)")
@@ -512,7 +550,7 @@ struct DSPSheetView: View {
 
                             VStack(spacing: 0) {
                                 compParamSlider(
-                                    label: strings.isEnglish ? "Output Level" : "Уровень выхода",
+                                    label: isEnglish ? "Output Level" : "Уровень выхода",
                                     valueText: String(format: "%+.1f dB", playback.dspSettings.postEqOutputDb),
                                     value: Binding(
                                         get: { Double(playback.dspSettings.postEqOutputDb) },
@@ -530,7 +568,9 @@ struct DSPSheetView: View {
                                 surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
                             )
                         }
+    }
 
+    private var stereoStageSection: some View {
                         // Section 3.8: Стерео и сцена (Width, Bass Mono, Crossfeed, L/R Balance)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(isEnglish ? "Stereo & Stage" : "Стерео и сцена")
@@ -720,7 +760,9 @@ struct DSPSheetView: View {
                             .foregroundColor(PulseTheme.tertiaryText)
                             .padding(.horizontal, 6)
                         }
+    }
 
+    private var clippingProtectionSection: some View {
                         // Section 4: Защита от клиппинга
                         VStack(alignment: .leading, spacing: 8) {
                             Text(isEnglish ? "Clipping Protection" : "Защита от клиппинга")
@@ -730,7 +772,7 @@ struct DSPSheetView: View {
 
                             VStack(spacing: 0) {
                                 Toggle(isOn: $playback.dspSettings.limiterEnabled) {
-                                    Text(strings.isEnglish ? "Anti-Clip Limiter (-0.5 dB)" : "Анти-клип лимитер (-0.5 дБ)")
+                                    Text(isEnglish ? "Anti-Clip Limiter (-0.5 dB)" : "Анти-клип лимитер (-0.5 дБ)")
                                         .font(.system(size: 16, weight: .medium))
                                         .foregroundColor(.white)
                                 }
@@ -780,25 +822,6 @@ struct DSPSheetView: View {
                                 .foregroundColor(PulseTheme.tertiaryText)
                                 .padding(.horizontal, 6)
                         }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 28)
-                }
-            }
-        }
-        .fullScreenCover(isPresented: $showAUv3Window) {
-            if let unit = playback.auv3AudioUnit {
-                AUv3LandscapeModal(audioUnit: unit) {
-                    playback.saveAUv3StateSnapshot()
-                    showAUv3Window = false
-                }
-                .ignoresSafeArea()
-            }
-        }
-        .onAppear {
-            playback.refreshAUv3Status()
-        }
     }
 
     @ViewBuilder
