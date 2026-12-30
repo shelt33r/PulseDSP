@@ -264,14 +264,22 @@ fun LrcEditorSheet(
                 }
             }
 
-            // Editable lines with live playback sync preview (respects timing offset)
+            // Editable lines with live playback sync preview (respects timing offset and output latency)
+            val anchor by playback.playbackAnchor.collectAsState()
             val playingIndex by androidx.compose.runtime.produceState(
                 initialValue = -1,
                 key1 = playback,
-                key2 = offsetMs
+                key2 = offsetMs,
+                key3 = anchor
             ) {
                 playback.currentTimeSec.collect { sec ->
-                    val effectiveMs = ((sec * 1000.0).toLong().coerceAtLeast(0L) + offsetMs).coerceAtLeast(0L)
+                    val rate = anchor.playbackRate.coerceIn(0.50f, 2.00f)
+                    val latencySourceMs = if (anchor.isPlaying) {
+                        (anchor.outputLatencyMs.coerceIn(0.0, 1500.0) * rate).toLong()
+                    } else {
+                        0L
+                    }
+                    val effectiveMs = ((sec * 1000.0).toLong().coerceAtLeast(0L) - latencySourceMs + offsetMs).coerceAtLeast(0L)
                     var best = -1
                     for (i in lines.indices) {
                         val t = lines[i].timeMs
@@ -418,7 +426,14 @@ fun LrcEditorSheet(
                 Button(
                     onClick = {
                         if (selectedIndex in lines.indices) {
-                            val currentMs = (playback.currentTimeSec.value * 1000.0).toLong().coerceAtLeast(0L)
+                            val currentAnchor = playback.playbackAnchor.value
+                            val rate = currentAnchor.playbackRate.coerceIn(0.50f, 2.00f)
+                            val latencySourceMs = if (currentAnchor.isPlaying) {
+                                (currentAnchor.outputLatencyMs.coerceIn(0.0, 1500.0) * rate).toLong()
+                            } else {
+                                0L
+                            }
+                            val currentMs = ((playback.currentTimeSec.value * 1000.0).toLong() - latencySourceMs).coerceAtLeast(0L)
                             val currentLine = lines[selectedIndex]
                             val oldMs = currentLine.timeMs
                             val shiftedWords = if (oldMs != null && currentLine.words != null) {

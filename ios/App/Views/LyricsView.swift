@@ -382,7 +382,7 @@ private struct SyncedLyricsScrollView: View {
         }
 
         guard let targetMs = nextLineMs else { return }
-        let speed = max(0.5, min(2.0, Double(playback.dspSettings.speed)))
+        let speed = playback.dspSettings.globalBypass ? 1.0 : max(0.5, min(2.0, Double(playback.dspSettings.speed)))
         let delaySec = max(0.016, (Double(targetMs - currentMs) / 1000.0) / speed)
 
         nextLineTimer = Timer.scheduledTimer(withTimeInterval: delaySec, repeats: false) { _ in
@@ -539,7 +539,7 @@ private struct WordSyncedLyricText: View {
         let nextIdx = activeWordIndex + 1
         guard nextIdx < words.count else { return }
         let targetMs = words[nextIdx].timeMs
-        let speed = max(0.5, min(2.0, Double(playback.dspSettings.speed)))
+        let speed = playback.dspSettings.globalBypass ? 1.0 : max(0.5, min(2.0, Double(playback.dspSettings.speed)))
         let delaySec = max(0.016, (Double(targetMs - currentMs) / 1000.0) / speed)
 
         wordTimer = Timer.scheduledTimer(withTimeInterval: delaySec, repeats: false) { _ in

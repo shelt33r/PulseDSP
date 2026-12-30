@@ -2,6 +2,16 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LrcEditorView: View {
+    @EnvironmentObject private var playback: PlaybackController
+
+    let track: Track
+
+    var body: some View {
+        LrcEditorContentView(track: track, progress: playback.progress)
+    }
+}
+
+private struct LrcEditorContentView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var lyricsManager: LyricsManager
@@ -10,6 +20,7 @@ struct LrcEditorView: View {
     @AppStorage(PulseSettingsKeys.language) private var languageCode: String = AppLanguage.ru.rawValue
 
     let track: Track
+    @ObservedObject var progress: PlaybackProgressModel
 
     private var strings: PulseStrings { PulseStrings(languageCode) }
 
@@ -18,8 +29,14 @@ struct LrcEditorView: View {
     @State private var isImporterPresented = false
     @State private var savedBannerText: String? = nil
 
+    private var currentLatencyMs: Int {
+        guard playback.isPlaying else { return 0 }
+        let speed = playback.dspSettings.globalBypass ? 1.0 : max(0.5, min(2.0, Double(playback.dspSettings.speed)))
+        return Int((min(1.5, max(0.0, playback.outputLatencySeconds)) * speed * 1000.0).rounded())
+    }
+
     private var currentTimestampText: String {
-        let ms = Int(max(0, playback.progress.currentTime) * 1000.0)
+        let ms = Int(max(0, progress.currentTime) * 1000.0)
         let dummy = LyricLine(timeMs: ms, text: "")
         return dummy.formattedTimestamp
     }
@@ -167,8 +184,9 @@ struct LrcEditorView: View {
                         .transition(.opacity)
                 }
 
-                // Editable LRC Lines with live playback sync preview (respects timing offset)
-                let effectiveMs = max(0, Int(max(0, playback.currentTime) * 1000.0) + offsetMs)
+                // Editable LRC Lines with live playback sync preview (respects timing offset and output latency)
+                let baseMs = Int(max(0, progress.currentTime) * 1000.0)
+                let effectiveMs = max(0, baseMs - currentLatencyMs + offsetMs)
                 let playingIndex: Int? = {
                     var best: Int? = nil
                     for (i, l) in lines.enumerated() {
@@ -321,7 +339,7 @@ struct LrcEditorView: View {
 
     private func stampCurrentTimestamp() {
         guard lines.indices.contains(selectedIndex) else { return }
-        let ms = Int(max(0, playback.currentTime) * 1000.0)
+        let ms = max(0, Int(max(0, progress.currentTime) * 1000.0) - currentLatencyMs)
         if let oldMs = lines[selectedIndex].timeMs, let words = lines[selectedIndex].words {
             let delta = ms - oldMs
             lines[selectedIndex].words = words.map { w in

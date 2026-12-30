@@ -183,7 +183,17 @@ class LyricsManager(
         useLrclib: Boolean,
         useNetease: Boolean
     ): LyricsState {
-        // Step 1: Fast local priority (pre-indexed SAF .lrc/.txt -> file:// sibling -> local cache -> embedded tags)
+        // Step 1: Fast local priority (local cache override -> pre-indexed SAF .lrc/.txt -> file:// sibling -> embedded tags)
+        val cachedLrc = cachedLyricsFile(track, "lrc")
+        if (cachedLrc.exists()) {
+            val raw = runCatching { cachedLrc.readText(Charsets.UTF_8) }.getOrNull()
+            if (!raw.isNullOrBlank()) {
+                val parsed = parseLrcWithCoreDSP(raw)
+                if (parsed.any { it.timeMs != null }) return LyricsState.Synced(parsed)
+                return LyricsState.Plain(raw)
+            }
+        }
+
         track.lrcUriString?.let { lrcUriStr ->
             try {
                 context.contentResolver.openInputStream(Uri.parse(lrcUriStr))
@@ -213,16 +223,6 @@ class LyricsManager(
 
         readLocalFileSibling(track, "txt")?.takeIf { it.isNotBlank() }?.let { raw ->
             return LyricsState.Plain(raw)
-        }
-
-        val cachedLrc = cachedLyricsFile(track, "lrc")
-        if (cachedLrc.exists()) {
-            val raw = runCatching { cachedLrc.readText(Charsets.UTF_8) }.getOrNull()
-            if (!raw.isNullOrBlank()) {
-                val parsed = parseLrcWithCoreDSP(raw)
-                if (parsed.any { it.timeMs != null }) return LyricsState.Synced(parsed)
-                return LyricsState.Plain(raw)
-            }
         }
 
         val cachedTxt = cachedLyricsFile(track, "txt")
@@ -549,30 +549,48 @@ class LyricsManager(
                 } catch (_: Throwable) {
                 }
             }
-        } else if (track.parentTreeUri != null) {
-            try {
-                val root = DocumentFile.fromTreeUri(context, Uri.parse(track.parentTreeUri))
-                if (root != null) {
-                    val parentDir = findParentDocument(root, track.uriString) ?: root
-                    val existing = parentDir.findFile(targetName)
-                    val mimeType = if (ext.equals("lrc", ignoreCase = true)) {
-                        "application/octet-stream"
-                    } else {
-                        "text/plain"
-                    }
-                    val targetDoc = existing ?: parentDir.createFile(mimeType, targetName)
-                    if (targetDoc != null) {
-                        context.contentResolver.openOutputStream(targetDoc.uri, "wt")?.use { os ->
-                            os.write(content.toByteArray(Charsets.UTF_8))
-                        }
+        } else {
+            if (ext.equals("lrc", ignoreCase = true) && !track.lrcUriString.isNullOrBlank()) {
+                try {
+                    val lrcUri = Uri.parse(track.lrcUriString)
+                    context.contentResolver.openOutputStream(lrcUri, "wt")?.use { os ->
+                        os.write(content.toByteArray(Charsets.UTF_8))
                         savedNextToTrack = true
                     }
+                } catch (_: Throwable) {
                 }
-            } catch (_: Throwable) {
+            }
+            if (!savedNextToTrack && track.parentTreeUri != null) {
+                try {
+                    val root = DocumentFile.fromTreeUri(context, Uri.parse(track.parentTreeUri))
+                    if (root != null) {
+                        val parentDir = findParentDocument(root, track.uriString) ?: root
+                        val existing = parentDir.findFile(targetName)
+                        val mimeType = if (ext.equals("lrc", ignoreCase = true)) {
+                            "application/octet-stream"
+                        } else {
+                            "text/plain"
+                        }
+                        val targetDoc = existing ?: parentDir.createFile(mimeType, targetName)
+                        if (targetDoc != null) {
+                            context.contentResolver.openOutputStream(targetDoc.uri, "wt")?.use { os ->
+                                os.write(content.toByteArray(Charsets.UTF_8))
+                                savedNextToTrack = true
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
             }
         }
 
-        if (!savedNextToTrack) {
+        if (savedNextToTrack) {
+            try {
+                val cached = cachedLyricsFile(track, ext)
+                if (cached.exists()) cached.delete()
+            } catch (_: Throwable) {
+            }
+        } else {
             try {
                 cachedLyricsFile(track, ext).writeText(content, Charsets.UTF_8)
             } catch (_: Throwable) {
