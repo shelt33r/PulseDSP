@@ -126,7 +126,8 @@ cd ios && xcodegen generate
 
 ## Credits, Third-Party Licenses & Trademarks
 
-- **Cosmos Music Player** — special thanks for the inspiration behind a clean, minimal, and thoughtfully crafted local music player UX.
+- **[Cosmos Music Player](https://github.com/clquwu/Cosmos-Music-Player)** — special thanks for the inspiration behind a clean, minimal, and thoughtfully crafted local music player UX.
+- **[Lune Music Player](https://github.com/MrDemonc/Lune)** — special thanks for inspiration in typography, visual design, and player UI polish.
 - **[`dr_libs`](https://github.com/mackron/dr_libs) (`dr_mp3.h`, `dr_flac.h`, `dr_wav.h`)** — single-header audio decoders by David Reid (`mackron`), used for fast in-process ReplayGain scanning on Android. License: **Public Domain / MIT-0**.
 - **[Google Oboe](https://github.com/google/oboe)** — low-latency native audio output for Android (`AAudio` / `OpenSL ES`). License: **Apache License 2.0**.
 - **Audio Damage RoughRider3** — optional external AUv3 plug-in installed separately by the user on iOS (not bundled in this repository or app). Name and trademark belong to **Audio Damage, Inc.**

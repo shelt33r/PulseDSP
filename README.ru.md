@@ -126,7 +126,8 @@ cd ios && xcodegen generate
 
 ## Благодарности и сторонние лицензии
 
-- **Cosmos Music Player** — спасибо автору проекта за вдохновение в подходе к чистому, минималистичному и удобному интерфейсу локального аудиоплеера.
+- **[Cosmos Music Player](https://github.com/clquwu/Cosmos-Music-Player)** — спасибо автору проекта за вдохновение в подходе к чистому, минималистичному и удобному интерфейсу локального аудиоплеера.
+- **[Lune Music Player](https://github.com/MrDemonc/Lune)** — спасибо автору проекта за вдохновение в типографике, визуальном стиле и оформлении интерфейса плеера.
 - **[`dr_libs`](https://github.com/mackron/dr_libs) (`dr_mp3.h`, `dr_flac.h`, `dr_wav.h`)** — однофайловые аудиодекодеры David Reid (`mackron`), используемые для быстрого внутрипроцессного сканирования ReplayGain на Android. Лицензия: **Public Domain / MIT-0**.
 - **[Google Oboe](https://github.com/google/oboe)** — нативный низколатентный аудиовывод на Android (`AAudio` / `OpenSL ES`). Лицензия: **Apache License 2.0**.
 - **Audio Damage RoughRider3** — опциональный внешний AUv3-плагин на iOS, устанавливаемый пользователем отдельно (в репозиторий и сборку приложения не входит). Название и товарный знак принадлежат **Audio Damage, Inc.**
