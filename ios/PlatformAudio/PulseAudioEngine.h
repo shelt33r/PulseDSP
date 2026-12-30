@@ -72,8 +72,13 @@ initialPositionSeconds:(double)initialPositionSeconds
 - (void)setPostEqOutputGainDb:(float)gainDb;
 - (void)setEQBypass:(BOOL)bypass;
 - (void)setEQBand:(NSInteger)bandIndex gainDb:(float)gainDb;
+- (void)setGlobalBypass:(BOOL)bypass;
 - (void)setLimiterEnabled:(BOOL)enabled;
 - (void)setStereoWidth:(float)width;
+- (void)setBassMonoHz:(float)hz;
+- (void)setBalanceDb:(float)db;
+- (void)setCrossfeedLevel:(float)level;
+- (void)setAutoGainMatch:(BOOL)enabled;
 
 - (void)refreshAUv3AvailabilityWithCompletion:(nullable void (^)(PulseAUv3Status status))completion;
 - (void)saveAUv3StateSnapshot;

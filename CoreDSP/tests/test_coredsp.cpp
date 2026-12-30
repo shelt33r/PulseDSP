@@ -820,6 +820,183 @@ void testLoudnessMeter() {
     pulse_loudness_destroy(ch);
 }
 
+void testBassMonoBalanceCrossfeedAndGainMatch() {
+    std::printf("[TEST] BassMono, Balance, Crossfeed, AutoGainMatch...\n");
+    constexpr double kSr = 48000.0;
+    constexpr double kPi = 3.14159265358979323846;
+    constexpr size_t kFrames = 4096;
+
+    // 1) Bass Mono: low-frequency side signal (60 Hz out-of-phase) attenuated when cutoff = 120 Hz
+    {
+        auto pipePtr = std::make_unique<pulsedsp::DSPPipeline>();
+        auto& pipe = *pipePtr;
+        pipe.setSampleRate(kSr);
+        pipe.setCompressorBypass(true);
+        pipe.setEQBypass(true);
+        pipe.setLimiterEnabled(false);
+
+        std::vector<float> lowSide(kFrames * 2, 0.0f);
+        for (size_t i = 0; i < kFrames; ++i) {
+            const float s = static_cast<float>(0.5 * std::sin(2.0 * kPi * 60.0 * static_cast<double>(i) / kSr));
+            lowSide[i * 2] = s;
+            lowSide[i * 2 + 1] = -s;
+        }
+        std::vector<float> outOff(kFrames * 2, 0.0f);
+        std::vector<float> outOn(kFrames * 2, 0.0f);
+        double consumed = 0.0;
+
+        pipe.setBassMonoHz(0.0f);
+        pipe.resetDSPState();
+        pipe.ringBuffer().write(lowSide.data(), kFrames);
+        pipe.processFull(outOff.data(), kFrames, consumed);
+
+        pipe.setBassMonoHz(120.0f);
+        pipe.resetDSPState();
+        pipe.ringBuffer().write(lowSide.data(), kFrames);
+        pipe.processFull(outOn.data(), kFrames, consumed);
+
+        double rmsOff = 0.0;
+        double rmsOn = 0.0;
+        for (size_t i = kFrames / 2; i < kFrames; ++i) {
+            const double sideOff = 0.5 * (outOff[i * 2] - outOff[i * 2 + 1]);
+            const double sideOn = 0.5 * (outOn[i * 2] - outOn[i * 2 + 1]);
+            rmsOff += sideOff * sideOff;
+            rmsOn += sideOn * sideOn;
+        }
+        assert(rmsOn < rmsOff * 0.15);
+
+        // High-frequency side signal (2 kHz) passes mostly intact
+        std::vector<float> highSide(kFrames * 2, 0.0f);
+        for (size_t i = 0; i < kFrames; ++i) {
+            const float s = static_cast<float>(0.5 * std::sin(2.0 * kPi * 2000.0 * static_cast<double>(i) / kSr));
+            highSide[i * 2] = s;
+            highSide[i * 2 + 1] = -s;
+        }
+        pipe.resetDSPState();
+        pipe.ringBuffer().write(highSide.data(), kFrames);
+        pipe.processFull(outOn.data(), kFrames, consumed);
+        double rmsHigh = 0.0;
+        for (size_t i = kFrames / 2; i < kFrames; ++i) {
+            const double sideOn = 0.5 * (outOn[i * 2] - outOn[i * 2 + 1]);
+            rmsHigh += sideOn * sideOn;
+        }
+        assert(rmsHigh > rmsOff * 0.90);
+    }
+
+    // 2) L/R Balance: attenuation-only
+    {
+        auto pipePtr = std::make_unique<pulsedsp::DSPPipeline>();
+        auto& pipe = *pipePtr;
+        pipe.setSampleRate(kSr);
+        pipe.setCompressorBypass(true);
+        pipe.setEQBypass(true);
+        pipe.setLimiterEnabled(false);
+
+        std::vector<float> dc(kFrames * 2, 0.5f);
+        std::vector<float> out(kFrames * 2, 0.0f);
+        double consumed = 0.0;
+        const float minus6 = std::pow(10.0f, -6.0f * 0.05f);
+
+        pipe.setBalanceDb(6.0f); // attenuates Left
+        pipe.resetDSPState();
+        pipe.ringBuffer().write(dc.data(), kFrames);
+        pipe.processFull(out.data(), kFrames, consumed);
+        assert(std::fabs(out[(kFrames - 1) * 2] - 0.5f * minus6) < 1e-3f);
+        assert(std::fabs(out[(kFrames - 1) * 2 + 1] - 0.5f) < 1e-3f);
+
+        pipe.setBalanceDb(-6.0f); // attenuates Right
+        pipe.resetDSPState();
+        pipe.ringBuffer().write(dc.data(), kFrames);
+        pipe.processFull(out.data(), kFrames, consumed);
+        assert(std::fabs(out[(kFrames - 1) * 2] - 0.5f) < 1e-3f);
+        assert(std::fabs(out[(kFrames - 1) * 2 + 1] - 0.5f * minus6) < 1e-3f);
+    }
+
+    // 3) Crossfeed: Left-only signal bleeds gently into Right when enabled
+    {
+        auto pipePtr = std::make_unique<pulsedsp::DSPPipeline>();
+        auto& pipe = *pipePtr;
+        pipe.setSampleRate(kSr);
+        pipe.setCompressorBypass(true);
+        pipe.setEQBypass(true);
+        pipe.setLimiterEnabled(false);
+
+        std::vector<float> leftOnly(kFrames * 2, 0.0f);
+        for (size_t i = 0; i < kFrames; ++i) {
+            leftOnly[i * 2] = static_cast<float>(0.5 * std::sin(2.0 * kPi * 300.0 * static_cast<double>(i) / kSr));
+        }
+        std::vector<float> out(kFrames * 2, 0.0f);
+        double consumed = 0.0;
+
+        pipe.setCrossfeedLevel(0.0f);
+        pipe.resetDSPState();
+        pipe.ringBuffer().write(leftOnly.data(), kFrames);
+        pipe.processFull(out.data(), kFrames, consumed);
+        float maxROff = 0.0f;
+        for (size_t i = 128; i < kFrames; ++i) {
+            maxROff = std::max(maxROff, std::fabs(out[i * 2 + 1]));
+        }
+        assert(maxROff == 0.0f);
+
+        pipe.setCrossfeedLevel(1.0f);
+        pipe.resetDSPState();
+        pipe.ringBuffer().write(leftOnly.data(), kFrames);
+        pipe.processFull(out.data(), kFrames, consumed);
+        float maxROn = 0.0f;
+        for (size_t i = 256; i < kFrames; ++i) {
+            maxROn = std::max(maxROn, std::fabs(out[i * 2 + 1]));
+        }
+        assert(maxROn > 0.02f && maxROn < 0.25f);
+    }
+
+    // 4) Auto Gain Match: bypassed dry signal scales upward toward boosted wet RMS
+    {
+        auto pipePtr = std::make_unique<pulsedsp::DSPPipeline>();
+        auto& pipe = *pipePtr;
+        pipe.setSampleRate(kSr);
+        pipe.setCompressorBypass(true);
+        pipe.setEQBypass(true);
+        pipe.setLimiterEnabled(false);
+        pipe.setPostEqOutputGainDb(6.0f);
+        pipe.setAutoGainMatch(true);
+        pipe.setGlobalBypass(false);
+        pipe.resetDSPState();
+
+        std::vector<float> tone(2048 * 2, 0.0f);
+        for (size_t i = 0; i < 2048; ++i) {
+            const float s = static_cast<float>(0.2 * std::sin(2.0 * kPi * 1000.0 * static_cast<double>(i) / kSr));
+            tone[i * 2] = s;
+            tone[i * 2 + 1] = s;
+        }
+        std::vector<float> out(2048 * 2, 0.0f);
+        double consumed = 0.0;
+
+        for (int block = 0; block < 20; ++block) {
+            pipe.ringBuffer().write(tone.data(), 2048);
+            pipe.processFull(out.data(), 2048, consumed);
+        }
+
+        pipe.setGlobalBypass(true);
+        pipe.ringBuffer().write(tone.data(), 2048);
+        pipe.processFull(out.data(), 2048, consumed);
+        double rmsMatched = 0.0;
+        for (size_t i = 1024; i < 2048; ++i) {
+            rmsMatched += out[i * 2] * out[i * 2];
+        }
+        rmsMatched = std::sqrt(rmsMatched / 1024.0);
+
+        pipe.setAutoGainMatch(false);
+        pipe.ringBuffer().write(tone.data(), 2048);
+        pipe.processFull(out.data(), 2048, consumed);
+        double rmsDry = 0.0;
+        for (size_t i = 1024; i < 2048; ++i) {
+            rmsDry += out[i * 2] * out[i * 2];
+        }
+        rmsDry = std::sqrt(rmsDry / 1024.0);
+        assert(rmsMatched > rmsDry * 1.4);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -831,6 +1008,7 @@ int main() {
     testDSPPipelineControls();
     testStereoWidth();
     testLoudnessMeter();
+    testBassMonoBalanceCrossfeedAndGainMatch();
     std::printf("All CoreDSP unit tests passed.\n");
     return 0;
 }

@@ -65,8 +65,13 @@ public:
     void setPostEqOutputGainDb(float gainDb);
     void setEQBypass(bool bypass);
     void setEQBandGain(size_t bandIndex, float gainDb);
+    void setGlobalBypass(bool bypass);
     void setLimiterEnabled(bool enabled);
     void setStereoWidth(float width);
+    void setBassMonoHz(float hz);
+    void setBalanceDb(float db);
+    void setCrossfeedLevel(float level);
+    void setAutoGainMatch(bool enabled);
 
     // State & Diagnostics
     bool isPlaying() const;

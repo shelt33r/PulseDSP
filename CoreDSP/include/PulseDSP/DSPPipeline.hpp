@@ -72,9 +72,28 @@ public:
     void setPeakMeterEnabled(bool enabled) noexcept;
     float getOutputPeakDb() const noexcept;
 
+    void setGlobalBypass(bool bypass) noexcept;
+    bool globalBypass() const noexcept { return globalBypass_.load(std::memory_order_relaxed); }
+
     /// Mid/Side stereo width coefficient: 0.0 = mono, 1.0 = unchanged (zero-CPU bypass), >1.0 = wider (clamped 0.0..2.0).
     void setStereoWidth(float width) noexcept;
     float stereoWidth() const noexcept { return stereoWidth_.load(std::memory_order_relaxed); }
+
+    /// Mono Sub-Bass cutoff in Hz: 0 = off (zero-CPU bypass), 60..200 Hz = Side-channel Butterworth HPF.
+    void setBassMonoHz(float hz) noexcept;
+    float bassMonoHz() const noexcept { return bassMonoHz_.load(std::memory_order_relaxed); }
+
+    /// Attenuation-only L/R balance in dB: < 0 attenuates Right, > 0 attenuates Left (clamped -6..+6 dB).
+    void setBalanceDb(float db) noexcept;
+    float balanceDb() const noexcept { return balanceDb_.load(std::memory_order_relaxed); }
+
+    /// Headphone crossfeed amount: 0.0 = off (zero-CPU bypass), 1.0 = full gentle ~0.25 ms / ~700 Hz blend.
+    void setCrossfeedLevel(float level) noexcept;
+    float crossfeedLevel() const noexcept { return crossfeedLevel_.load(std::memory_order_relaxed); }
+
+    /// A/B Auto Gain Match: when enabled, matches bypassed dry level to processed wet RMS level.
+    void setAutoGainMatch(bool enabled) noexcept;
+    bool autoGainMatch() const noexcept { return autoGainMatch_.load(std::memory_order_relaxed); }
 
     // --- Real-time audio thread staged processing ---
 
@@ -89,6 +108,11 @@ public:
     /// Stage 3: Apply compressor Output Level (-18..+12 dB), BiquadEQ, and PeakLimiter (-0.5 dB).
     void processPostCompressor(float* interleaved, size_t frames) noexcept;
 
+    /// Optional A/B Auto Gain Match hooks for staged renderers (iOS AURenderCallback / processFull).
+    /// Returns true if global bypass + gain match handled the block (caller skips compressor/post-compressor).
+    bool beginAutoGainMatchBlock(float* interleaved, size_t frames, float& outDrySumSq) noexcept;
+    void endAutoGainMatchBlock(const float* interleaved, size_t frames, float drySumSq) noexcept;
+
     /// Convenience all-in-one pass (Mode A / Android / unit tests).
     size_t processFull(float* interleavedOut,
                        size_t frames,
@@ -96,6 +120,8 @@ public:
 
 private:
     void syncEQParamsRT() noexcept;
+    void syncBassMonoCoeffsRT() noexcept;
+    void syncCrossfeedCoeffRT() noexcept;
 
     RingBuffer ring_;
     VarispeedResampler resampler_;
@@ -104,6 +130,7 @@ private:
     PeakLimiter limiter_;
 
     std::atomic<double> sampleRate_{48000.0};
+    std::atomic<bool> globalBypass_{false};
     std::atomic<float> speed_{1.0f};
     std::atomic<float> replayGainDb_{0.0f};
     std::atomic<float> replayGainLin_{1.0f};
@@ -131,15 +158,43 @@ private:
 
     std::atomic<bool> limiterEnabled_{false};
     std::atomic<float> stereoWidth_{1.0f};
+    std::atomic<float> bassMonoHz_{0.0f};
+    std::atomic<bool> bassMonoDirty_{true};
+    std::atomic<float> balanceDb_{0.0f};
+    std::atomic<float> balanceGainL_{1.0f};
+    std::atomic<float> balanceGainR_{1.0f};
+    std::atomic<float> crossfeedLevel_{0.0f};
+    std::atomic<bool> autoGainMatch_{false};
     std::atomic<bool> peakMeterEnabled_{false};
     std::atomic<float> outputPeakLin_{0.0f};
 
-    // Real-time smoothed output gain, stereo width & anti-click fade-in counter.
+    // Real-time smoothed output gain, stereo width, balance & anti-click fade-in counter.
     float smoothedReplayGainLin_{1.0f};
     float smoothedOutputGainLin_{1.0f};
     float smoothedPostEqGainLin_{1.0f};
     float smoothedStereoWidth_{1.0f};
+    float smoothedBalL_{1.0f};
+    float smoothedBalR_{1.0f};
     size_t fadeInSamplesRemaining_{0};
+
+    // Mono Sub-Bass 2nd-order Butterworth HPF state (Side channel only)
+    float bmB0_{1.0f}, bmB1_{0.0f}, bmB2_{0.0f}, bmA1_{0.0f}, bmA2_{0.0f};
+    float bmZ1_{0.0f}, bmZ2_{0.0f};
+
+    // Headphone crossfeed (~0.25 ms delay + 1st-order ~700 Hz LPF)
+    static constexpr size_t kCrossfeedMaxDelay = 64;
+    std::array<float, kCrossfeedMaxDelay> cfDelayL_{};
+    std::array<float, kCrossfeedMaxDelay> cfDelayR_{};
+    size_t cfWriteIdx_{0};
+    size_t cfDelaySamples_{12};
+    float cfLpfCoeff_{0.09f};
+    float cfLpfStateL_{0.0f};
+    float cfLpfStateR_{0.0f};
+    double cfCachedSampleRate_{0.0};
+
+    // A/B Auto Gain Match EMA state (RT-thread only)
+    float matchedDryGain_{1.0f};
+    float smoothedMatchedDryGain_{1.0f};
 };
 
 } // namespace pulsedsp

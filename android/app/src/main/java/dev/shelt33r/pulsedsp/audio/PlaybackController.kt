@@ -739,6 +739,18 @@ class PlaybackController(
             if (prev.stereoWidth != next.stereoWidth) {
                 engine.setStereoWidth(next.stereoWidth)
             }
+            if (prev.bassMonoHz != next.bassMonoHz) {
+                engine.setBassMonoHz(next.bassMonoHz)
+            }
+            if (prev.balanceDb != next.balanceDb) {
+                engine.setBalanceDb(next.balanceDb)
+            }
+            if (prev.crossfeedLevel != next.crossfeedLevel) {
+                engine.setCrossfeedLevel(next.crossfeedLevel)
+            }
+        }
+        if (prev.autoGainMatch != next.autoGainMatch) {
+            engine.setAutoGainMatch(next.autoGainMatch)
         }
         if (prev.replayGainMode != next.replayGainMode ||
             prev.replayGainPreampDb != next.replayGainPreampDb ||
@@ -769,12 +781,18 @@ class PlaybackController(
     }
 
     private fun applyDspToEngine(s: DSPSettings) {
+        engine.setAutoGainMatch(s.autoGainMatch)
+        engine.setGlobalBypass(s.globalBypass)
         if (s.globalBypass) {
             engine.setSpeed(1.0f)
             engine.setCompressorBypass(true)
+            engine.setCompressorOutputDb(0.0f)
             engine.setEqBypass(true)
             engine.setPostEqOutputDb(0.0f)
             engine.setStereoWidth(1.0f)
+            engine.setBassMonoHz(0.0f)
+            engine.setBalanceDb(0.0f)
+            engine.setCrossfeedLevel(0.0f)
             engine.setReplayGainDb(0.0f)
             engine.setLimiterEnabled(false)
             return
@@ -783,10 +801,15 @@ class PlaybackController(
         if (_isAutoBypassedByPulseFx.value) {
             // Avoid double DSP when system PulseFX CoreDSP module is active;
             // keep Varispeed and ReplayGain 2.0 active.
+            engine.setGlobalBypass(false)
             engine.setCompressorBypass(true)
+            engine.setCompressorOutputDb(0.0f)
             engine.setEqBypass(true)
             engine.setPostEqOutputDb(0.0f)
             engine.setStereoWidth(1.0f)
+            engine.setBassMonoHz(0.0f)
+            engine.setBalanceDb(0.0f)
+            engine.setCrossfeedLevel(0.0f)
             engine.setLimiterEnabled(false)
             applyCurrentReplayGain(s)
             return
@@ -810,6 +833,9 @@ class PlaybackController(
         }
         engine.setLimiterEnabled(s.limiterEnabled)
         engine.setStereoWidth(s.stereoWidth)
+        engine.setBassMonoHz(s.bassMonoHz)
+        engine.setBalanceDb(s.balanceDb)
+        engine.setCrossfeedLevel(s.crossfeedLevel)
         applyCurrentReplayGain(s)
     }
 

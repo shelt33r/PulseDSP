@@ -31,7 +31,7 @@ enum class PulseFxCompatMode(val rawValue: Int) {
 
     companion object {
         fun fromRaw(raw: Int): PulseFxCompatMode =
-            entries.firstOrNull { it.rawValue == raw } ?: AUTO_BYPASS
+            entries.firstOrNull { it.rawValue == raw } ?: INDEPENDENT
     }
 }
 
@@ -80,11 +80,15 @@ data class DSPSettings(
     val eqBands: List<Float> = List(10) { 0.0f },
     val limiterEnabled: Boolean = false,
     val stereoWidth: Float = 1.00f,
+    val bassMonoHz: Float = 0.0f,
+    val balanceDb: Float = 0.0f,
+    val crossfeedLevel: Float = 0.0f,
+    val autoGainMatch: Boolean = false,
     val replayGainMode: ReplayGainMode = ReplayGainMode.OFF,
     val replayGainPreampDb: Float = 0.0f,
     val globalBypass: Boolean = false,
     val audioBackend: AudioBackendOption = AudioBackendOption.AUTO_AAUDIO,
-    val pulseFxCompatMode: PulseFxCompatMode = PulseFxCompatMode.AUTO_BYPASS
+    val pulseFxCompatMode: PulseFxCompatMode = PulseFxCompatMode.INDEPENDENT
 ) {
     val isEqFlat: Boolean
         get() = eqBands.all { kotlin.math.abs(it) < 0.05f }
@@ -133,11 +137,17 @@ data class DSPSettings(
                     eqBands = bands,
                     limiterEnabled = obj.optBoolean("limiterEnabled", false),
                     stereoWidth = obj.optDouble("stereoWidth", 1.0).toFloat().let { if (it.isFinite()) it.coerceIn(0f, 2f) else 1.0f },
+                    bassMonoHz = obj.optDouble("bassMonoHz", 0.0).toFloat().let {
+                        if (!it.isFinite() || it < 20f) 0f else it.coerceIn(60f, 200f)
+                    },
+                    balanceDb = obj.optDouble("balanceDb", 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(-6f, 6f) else 0f },
+                    crossfeedLevel = obj.optDouble("crossfeedLevel", 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f },
+                    autoGainMatch = obj.optBoolean("autoGainMatch", false),
                     replayGainMode = ReplayGainMode.fromRaw(obj.optInt("replayGainMode", 0)),
                     replayGainPreampDb = obj.optDouble("replayGainPreampDb", 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(-12f, 12f) else 0f },
                     globalBypass = obj.optBoolean("globalBypass", false),
                     audioBackend = AudioBackendOption.fromRaw(obj.optInt("audioBackend", 0)),
-                    pulseFxCompatMode = PulseFxCompatMode.fromRaw(obj.optInt("pulseFxCompatMode", 0))
+                    pulseFxCompatMode = PulseFxCompatMode.fromRaw(obj.optInt("pulseFxCompatMode", PulseFxCompatMode.INDEPENDENT.rawValue))
                 )
             } catch (_: Throwable) {
                 DSPSettings()
@@ -164,6 +174,10 @@ data class DSPSettings(
             put("eqBands", JSONArray().apply { eqBands.forEach { put(it.toDouble()) } })
             put("limiterEnabled", limiterEnabled)
             put("stereoWidth", stereoWidth.toDouble())
+            put("bassMonoHz", bassMonoHz.toDouble())
+            put("balanceDb", balanceDb.toDouble())
+            put("crossfeedLevel", crossfeedLevel.toDouble())
+            put("autoGainMatch", autoGainMatch)
             put("replayGainMode", replayGainMode.rawValue)
             put("replayGainPreampDb", replayGainPreampDb.toDouble())
             put("globalBypass", globalBypass)

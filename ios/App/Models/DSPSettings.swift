@@ -84,6 +84,10 @@ struct DSPSettings: Codable, Equatable, Sendable {
     var eqBands: [Float] = Array(repeating: 0.0, count: 10)
     var limiterEnabled: Bool = false
     var stereoWidth: Float = 1.00
+    var bassMonoHz: Float = 0.0
+    var balanceDb: Float = 0.0
+    var crossfeedLevel: Float = 0.0
+    var autoGainMatch: Bool = false
     var replayGainMode: ReplayGainMode = .off
     var replayGainPreampDb: Float = 0.0
     var globalBypass: Bool = false
@@ -126,6 +130,13 @@ struct DSPSettings: Codable, Equatable, Sendable {
         limiterEnabled = try c.decodeIfPresent(Bool.self, forKey: .limiterEnabled) ?? false
         let rawWidth = try c.decodeIfPresent(Float.self, forKey: .stereoWidth) ?? 1.00
         stereoWidth = rawWidth.isFinite ? min(2.0, max(0.0, rawWidth)) : 1.00
+        let rawBassMono = try c.decodeIfPresent(Float.self, forKey: .bassMonoHz) ?? 0.0
+        bassMonoHz = (!rawBassMono.isFinite || rawBassMono < 20.0) ? 0.0 : min(200.0, max(60.0, rawBassMono))
+        let rawBalance = try c.decodeIfPresent(Float.self, forKey: .balanceDb) ?? 0.0
+        balanceDb = rawBalance.isFinite ? min(6.0, max(-6.0, rawBalance)) : 0.0
+        let rawCrossfeed = try c.decodeIfPresent(Float.self, forKey: .crossfeedLevel) ?? 0.0
+        crossfeedLevel = rawCrossfeed.isFinite ? min(1.0, max(0.0, rawCrossfeed)) : 0.0
+        autoGainMatch = try c.decodeIfPresent(Bool.self, forKey: .autoGainMatch) ?? false
         replayGainMode = try c.decodeIfPresent(ReplayGainMode.self, forKey: .replayGainMode) ?? .off
         let rawPreamp = try c.decodeIfPresent(Float.self, forKey: .replayGainPreampDb) ?? 0.0
         replayGainPreampDb = rawPreamp.isFinite ? min(12.0, max(-12.0, rawPreamp)) : 0.0

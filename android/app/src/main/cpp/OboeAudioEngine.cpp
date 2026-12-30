@@ -874,12 +874,32 @@ void OboeAudioEngine::setEQBandGain(size_t bandIndex, float gainDb) {
     pipeline_.setEQBandGain(bandIndex, gainDb);
 }
 
+void OboeAudioEngine::setGlobalBypass(bool bypass) {
+    pipeline_.setGlobalBypass(bypass);
+}
+
 void OboeAudioEngine::setLimiterEnabled(bool enabled) {
     pipeline_.setLimiterEnabled(enabled);
 }
 
 void OboeAudioEngine::setStereoWidth(float width) {
     pipeline_.setStereoWidth(width);
+}
+
+void OboeAudioEngine::setBassMonoHz(float hz) {
+    pipeline_.setBassMonoHz(hz);
+}
+
+void OboeAudioEngine::setBalanceDb(float db) {
+    pipeline_.setBalanceDb(db);
+}
+
+void OboeAudioEngine::setCrossfeedLevel(float level) {
+    pipeline_.setCrossfeedLevel(level);
+}
+
+void OboeAudioEngine::setAutoGainMatch(bool enabled) {
+    pipeline_.setAutoGainMatch(enabled);
 }
 
 void OboeAudioEngine::setReplayGainDb(float gainDb) {

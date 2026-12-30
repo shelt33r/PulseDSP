@@ -136,6 +136,12 @@ void pulse_dsp_set_eq_band(PulseDSPHandle handle, size_t band_index, float gain_
     }
 }
 
+void pulse_dsp_set_global_bypass(PulseDSPHandle handle, int32_t bypass) {
+    if (handle) {
+        handle->pipeline.setGlobalBypass(bypass != 0);
+    }
+}
+
 void pulse_dsp_set_limiter_enabled(PulseDSPHandle handle, int32_t enabled) {
     if (handle) {
         handle->pipeline.setLimiterEnabled(enabled != 0);
@@ -145,6 +151,30 @@ void pulse_dsp_set_limiter_enabled(PulseDSPHandle handle, int32_t enabled) {
 void pulse_dsp_set_stereo_width(PulseDSPHandle handle, float width) {
     if (handle) {
         handle->pipeline.setStereoWidth(width);
+    }
+}
+
+void pulse_dsp_set_bass_mono_hz(PulseDSPHandle handle, float hz) {
+    if (handle) {
+        handle->pipeline.setBassMonoHz(hz);
+    }
+}
+
+void pulse_dsp_set_balance_db(PulseDSPHandle handle, float db) {
+    if (handle) {
+        handle->pipeline.setBalanceDb(db);
+    }
+}
+
+void pulse_dsp_set_crossfeed_level(PulseDSPHandle handle, float level) {
+    if (handle) {
+        handle->pipeline.setCrossfeedLevel(level);
+    }
+}
+
+void pulse_dsp_set_auto_gain_match(PulseDSPHandle handle, int32_t enabled) {
+    if (handle) {
+        handle->pipeline.setAutoGainMatch(enabled != 0);
     }
 }
 

@@ -723,12 +723,18 @@ final class PlaybackController: ObservableObject {
     }
 
     func applyDSPSettings() {
+        engine.setAutoGainMatch(dspSettings.autoGainMatch)
+        engine.setGlobalBypass(dspSettings.globalBypass)
         if dspSettings.globalBypass {
             engine.setSpeed(1.0)
             engine.setCompressorBypass(true)
+            engine.setCompressorOutputGainDb(0.0)
             engine.setEQBypass(true)
             engine.setPostEqOutputGainDb(0.0)
             engine.setStereoWidth(1.0)
+            engine.setBassMonoHz(0.0)
+            engine.setBalanceDb(0.0)
+            engine.setCrossfeedLevel(0.0)
             engine.setReplayGainDb(0.0)
             engine.setLimiterEnabled(false)
             refreshDiagnostics()
@@ -757,6 +763,9 @@ final class PlaybackController: ObservableObject {
         }
         engine.setLimiterEnabled(dspSettings.limiterEnabled)
         engine.setStereoWidth(dspSettings.stereoWidth)
+        engine.setBassMonoHz(dspSettings.bassMonoHz)
+        engine.setBalanceDb(dspSettings.balanceDb)
+        engine.setCrossfeedLevel(dspSettings.crossfeedLevel)
         applyCurrentReplayGain()
         refreshDiagnostics()
         publishNowPlayingInfo()

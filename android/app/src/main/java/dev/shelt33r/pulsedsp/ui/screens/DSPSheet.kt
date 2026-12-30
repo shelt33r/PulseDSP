@@ -690,18 +690,14 @@ fun DSPSheet(
                 }
             }
 
-            // Section 3.8: Stereo Width (Mid/Side)
+            // Section 3.8: Stereo & Stage (Width, Bass Mono, Crossfeed, L/R Balance)
             DspSection(
-                title = if (s.isEnglish) "Stereo Width (Mid/Side)" else "Стерео ширина (Mid/Side)",
-                footer = if (s.isEnglish) {
-                    "0.00x = mono, 1.00x = unchanged (bypass), >1.00x = wider."
-                } else {
-                    "0.00x — моно, 1.00x — без изменений (bypass), >1.00x — шире."
-                }
+                title = s.stereoStageSection,
+                footer = s.stereoStageFooter
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     CompParamSlider(
-                        label = if (s.isEnglish) "Width" else "Ширина",
+                        label = s.stereoWidthLabel,
                         valueText = String.format(Locale.US, "%.2fx", dsp.stereoWidth),
                         value = dsp.stereoWidth,
                         range = 0f..2f
@@ -720,7 +716,90 @@ fun DSPSheet(
                                 .clickable {
                                     playback.updateDspSettings { it.copy(stereoWidth = 1.0f) }
                                 }
-                                .padding(top = 4.dp, bottom = 2.dp)
+                                .padding(top = 2.dp, bottom = 6.dp)
+                        )
+                    }
+
+                    HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(vertical = 8.dp))
+
+                    CompParamSlider(
+                        label = s.bassMonoLabel,
+                        valueText = if (dsp.bassMonoHz < 20f) s.offLabel else "${dsp.bassMonoHz.roundToInt()} Hz",
+                        value = if (dsp.bassMonoHz < 20f) 50f else dsp.bassMonoHz,
+                        range = 50f..200f
+                    ) { raw ->
+                        val snapped = if (raw < 60f) 0f else ((raw / 5f).roundToInt() * 5f).coerceIn(60f, 200f)
+                        playback.updateDspSettings { it.copy(bassMonoHz = snapped) }
+                    }
+                    if (dsp.bassMonoHz >= 20f) {
+                        Text(
+                            text = s.resetLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PulseTheme.Accent,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .clickable {
+                                    playback.updateDspSettings { it.copy(bassMonoHz = 0f) }
+                                }
+                                .padding(top = 2.dp, bottom = 6.dp)
+                        )
+                    }
+
+                    HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(vertical = 8.dp))
+
+                    CompParamSlider(
+                        label = s.crossfeedLabel,
+                        valueText = if (dsp.crossfeedLevel < 0.005f) s.offLabel else "${(dsp.crossfeedLevel * 100f).roundToInt()}%",
+                        value = dsp.crossfeedLevel,
+                        range = 0f..1f
+                    ) { raw ->
+                        val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0f, 1f)
+                        playback.updateDspSettings { it.copy(crossfeedLevel = snapped) }
+                    }
+                    if (dsp.crossfeedLevel >= 0.005f) {
+                        Text(
+                            text = s.resetLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PulseTheme.Accent,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .clickable {
+                                    playback.updateDspSettings { it.copy(crossfeedLevel = 0f) }
+                                }
+                                .padding(top = 2.dp, bottom = 6.dp)
+                        )
+                    }
+
+                    HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(vertical = 8.dp))
+
+                    val balanceText = when {
+                        kotlin.math.abs(dsp.balanceDb) < 0.05f -> s.balanceCenterLabel
+                        dsp.balanceDb > 0f -> String.format(Locale.US, "L -%.1f dB", dsp.balanceDb)
+                        else -> String.format(Locale.US, "R -%.1f dB", -dsp.balanceDb)
+                    }
+                    CompParamSlider(
+                        label = s.balanceLabel,
+                        valueText = balanceText,
+                        value = dsp.balanceDb,
+                        range = -6f..6f
+                    ) { raw ->
+                        val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(-6f, 6f)
+                        playback.updateDspSettings { it.copy(balanceDb = if (kotlin.math.abs(snapped) < 0.05f) 0f else snapped) }
+                    }
+                    if (kotlin.math.abs(dsp.balanceDb) >= 0.05f) {
+                        Text(
+                            text = s.resetLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PulseTheme.Accent,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .clickable {
+                                    playback.updateDspSettings { it.copy(balanceDb = 0f) }
+                                }
+                                .padding(top = 2.dp, bottom = 2.dp)
                         )
                     }
                 }
@@ -742,6 +821,30 @@ fun DSPSheet(
                         checked = dsp.limiterEnabled,
                         onCheckedChange = { checked ->
                             playback.updateDspSettings { it.copy(limiterEnabled = checked) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = PulseTheme.Accent
+                        )
+                    )
+                }
+
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(s.autoGainMatchLabel, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                        Text(s.autoGainMatchSubtitle, fontSize = 12.sp, lineHeight = 16.sp, color = PulseTheme.SecondaryText)
+                    }
+                    Switch(
+                        checked = dsp.autoGainMatch,
+                        onCheckedChange = { checked ->
+                            playback.updateDspSettings { it.copy(autoGainMatch = checked) }
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,

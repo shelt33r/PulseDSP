@@ -447,6 +447,13 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetEqBand(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetGlobalBypass(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean bypass) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setGlobalBypass(bypass == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetLimiterEnabled(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean enabled) {
     auto* wrapper = fromHandle(handle);
@@ -458,6 +465,34 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetStereoWidth(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat width) {
     auto* wrapper = fromHandle(handle);
     if (wrapper && wrapper->engine) wrapper->engine->setStereoWidth(width);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetBassMonoHz(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat hz) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setBassMonoHz(hz);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetBalanceDb(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat db) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setBalanceDb(db);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetCrossfeedLevel(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat level) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setCrossfeedLevel(level);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeSetAutoGainMatch(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean enabled) {
+    auto* wrapper = fromHandle(handle);
+    if (wrapper && wrapper->engine) wrapper->engine->setAutoGainMatch(enabled == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT void JNICALL

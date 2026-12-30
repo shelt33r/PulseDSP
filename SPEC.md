@@ -7,7 +7,7 @@
 
 ## 2. Аудиотракт и DSP (`CoreDSP/`)
 Цепочка обработки `Float32` PCM:
-`RingBuffer -> Varispeed Resampler -> ReplayGain (pre-compressor) -> Compressor -> Parametric/Graphic EQ -> Stereo Width (Mid/Side) -> Anti-Clip Peak Limiter (-0.5 dB) -> Output`
+`RingBuffer -> Varispeed Resampler -> ReplayGain (pre-compressor) -> Compressor -> Parametric/Graphic EQ -> Stereo Width (Mid/Side) -> Anti-Clip Peak Limiter (-0.5 dB) -> Bass Mono -> Crossfeed -> L/R Balance -> Output`
 
 1. **Varispeed (скорость + питч):**
    - Кубическая (Hermite) интерполяция, диапазон `0.50x – 2.00x`, шаг `0.01x` (кнопки `-0.01`, `+0.01`, слайдер, сброс `1.00x`).
@@ -20,7 +20,12 @@
    - Многополосный биквадратный EQ (10 полос: `32 Hz – 16 kHz`) с кнопкой Bypass и **Zero-CPU Bypass** при плоской АЧХ.
 4. **Peak Limiter (-0.5 dB):**
    - Отключаемый защитный лимитер с порогом `-0.5 dB` (`~0.94406`).
-5. **Аудиобуфер:**
+5. **Стерео и сцена / A/B Gain Match (`Zero-CPU Bypass` при значениях по умолчанию):**
+   - **Bass Mono:** сведение низких частот в моно (`0` = выкл, `60..200 Гц`, HPF 2-го порядка Баттерворта на Side-канале).
+   - **Crossfeed:** мягкий кроссфид для наушников (`0..100%`, ~0.25 мс / ~700 Гц).
+   - **L/R Balance:** баланс каналов с ослаблением только одного канала (`-6..+6 дБ`).
+   - **Auto Gain Match (A/B):** автоматическое выравнивание громкости сухого сигнала в режиме `BYPASS` относительно обработанного сигнала.
+6. **Аудиобуфер:**
    - Активный экран: `~23 мс` (низкая задержка крутилок).
    - Фон: `~150 мс` / `PowerSaving` (максимальный сон CPU).
 

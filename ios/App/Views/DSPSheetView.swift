@@ -531,45 +531,177 @@ struct DSPSheetView: View {
                             )
                         }
 
-                        // Section 3.8: Стерео ширина (Mid/Side)
+                        // Section 3.8: Стерео и сцена (Width, Bass Mono, Crossfeed, L/R Balance)
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(isEnglish ? "Stereo Width (Mid/Side)" : "Стерео ширина (Mid/Side)")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundColor(PulseTheme.secondaryText)
-                                Spacer()
-                                if abs(playback.dspSettings.stereoWidth - 1.0) > 0.005 {
-                                    Button(isEnglish ? "Reset" : "Сброс") {
-                                        playback.dspSettings.stereoWidth = 1.0
-                                    }
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(PulseTheme.accent)
-                                }
-                            }
-                            .padding(.horizontal, 4)
+                            Text(isEnglish ? "Stereo & Stage" : "Стерео и сцена")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(PulseTheme.secondaryText)
+                                .padding(.horizontal, 4)
 
-                            VStack(spacing: 8) {
-                                HStack {
-                                    Text(isEnglish ? "Width" : "Ширина")
-                                        .font(.system(size: 15, weight: .medium))
-                                        .foregroundColor(.white)
-                                    Spacer()
-                                    Text(String(format: "%.2fx", playback.dspSettings.stereoWidth))
+                            VStack(spacing: 12) {
+                                // Stereo Width
+                                VStack(spacing: 8) {
+                                    HStack {
+                                        Text(isEnglish ? "Stereo Width" : "Стерео ширина")
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundColor(.white)
+                                        Spacer()
+                                        Text(String(format: "%.2fx", playback.dspSettings.stereoWidth))
+                                            .font(.system(size: 14, weight: .bold).monospacedDigit())
+                                            .foregroundColor(PulseTheme.accent)
+                                    }
+
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(playback.dspSettings.stereoWidth) },
+                                            set: { val in
+                                                let snapped = (val * 100.0).rounded() / 100.0
+                                                playback.dspSettings.stereoWidth = Float(min(2.0, max(0.0, snapped)))
+                                            }
+                                        ),
+                                        in: 0.0...2.0
+                                    )
+                                    .tint(PulseTheme.accent)
+
+                                    if abs(playback.dspSettings.stereoWidth - 1.0) > 0.005 {
+                                        HStack {
+                                            Spacer()
+                                            Button(isEnglish ? "Reset to 1.00x" : "Сбросить на 1.00x") {
+                                                playback.dspSettings.stereoWidth = 1.0
+                                            }
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(PulseTheme.accent)
+                                        }
+                                    }
+                                }
+
+                                Divider().background(Color.white.opacity(0.08))
+
+                                // Bass Mono
+                                VStack(spacing: 8) {
+                                    HStack {
+                                        Text(isEnglish ? "Bass Mono" : "Bass Mono (саб-бас)")
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundColor(.white)
+                                        Spacer()
+                                        Text(
+                                            playback.dspSettings.bassMonoHz < 20.0
+                                                ? (isEnglish ? "Off" : "Выкл")
+                                                : "\(Int(playback.dspSettings.bassMonoHz.rounded())) Hz"
+                                        )
                                         .font(.system(size: 14, weight: .bold).monospacedDigit())
                                         .foregroundColor(PulseTheme.accent)
+                                    }
+
+                                    Slider(
+                                        value: Binding(
+                                            get: { playback.dspSettings.bassMonoHz < 20.0 ? 50.0 : Double(playback.dspSettings.bassMonoHz) },
+                                            set: { val in
+                                                let snapped: Float = val < 60.0 ? 0.0 : min(200.0, max(60.0, Float((val / 5.0).rounded() * 5.0)))
+                                                playback.dspSettings.bassMonoHz = snapped
+                                            }
+                                        ),
+                                        in: 50.0...200.0
+                                    )
+                                    .tint(PulseTheme.accent)
+
+                                    if playback.dspSettings.bassMonoHz >= 20.0 {
+                                        HStack {
+                                            Spacer()
+                                            Button(isEnglish ? "Reset" : "Сбросить") {
+                                                playback.dspSettings.bassMonoHz = 0.0
+                                            }
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(PulseTheme.accent)
+                                        }
+                                    }
                                 }
 
-                                Slider(
-                                    value: Binding(
-                                        get: { Double(playback.dspSettings.stereoWidth) },
-                                        set: { val in
-                                            let snapped = (val * 100.0).rounded() / 100.0
-                                            playback.dspSettings.stereoWidth = Float(min(2.0, max(0.0, snapped)))
+                                Divider().background(Color.white.opacity(0.08))
+
+                                // Crossfeed
+                                VStack(spacing: 8) {
+                                    HStack {
+                                        Text(isEnglish ? "Crossfeed" : "Crossfeed (наушники)")
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundColor(.white)
+                                        Spacer()
+                                        Text(
+                                            playback.dspSettings.crossfeedLevel < 0.005
+                                                ? (isEnglish ? "Off" : "Выкл")
+                                                : "\(Int((playback.dspSettings.crossfeedLevel * 100.0).rounded()))%"
+                                        )
+                                        .font(.system(size: 14, weight: .bold).monospacedDigit())
+                                        .foregroundColor(PulseTheme.accent)
+                                    }
+
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(playback.dspSettings.crossfeedLevel) },
+                                            set: { val in
+                                                let snapped = (val * 20.0).rounded() / 20.0
+                                                playback.dspSettings.crossfeedLevel = Float(min(1.0, max(0.0, snapped)))
+                                            }
+                                        ),
+                                        in: 0.0...1.0
+                                    )
+                                    .tint(PulseTheme.accent)
+
+                                    if playback.dspSettings.crossfeedLevel >= 0.005 {
+                                        HStack {
+                                            Spacer()
+                                            Button(isEnglish ? "Reset" : "Сбросить") {
+                                                playback.dspSettings.crossfeedLevel = 0.0
+                                            }
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(PulseTheme.accent)
                                         }
-                                    ),
-                                    in: 0.0...2.0
-                                )
-                                .tint(PulseTheme.accent)
+                                    }
+                                }
+
+                                Divider().background(Color.white.opacity(0.08))
+
+                                // L/R Balance
+                                VStack(spacing: 8) {
+                                    HStack {
+                                        Text(isEnglish ? "L/R Balance" : "Баланс L/R")
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundColor(.white)
+                                        Spacer()
+                                        Text(
+                                            abs(playback.dspSettings.balanceDb) < 0.05
+                                                ? (isEnglish ? "Center" : "Центр")
+                                                : (playback.dspSettings.balanceDb > 0
+                                                    ? String(format: "L -%.1f dB", playback.dspSettings.balanceDb)
+                                                    : String(format: "R -%.1f dB", -playback.dspSettings.balanceDb))
+                                        )
+                                        .font(.system(size: 14, weight: .bold).monospacedDigit())
+                                        .foregroundColor(PulseTheme.accent)
+                                    }
+
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(playback.dspSettings.balanceDb) },
+                                            set: { val in
+                                                let snapped = Float(min(6.0, max(-6.0, (val * 2.0).rounded() / 2.0)))
+                                                playback.dspSettings.balanceDb = abs(snapped) < 0.05 ? 0.0 : snapped
+                                            }
+                                        ),
+                                        in: -6.0...6.0
+                                    )
+                                    .tint(PulseTheme.accent)
+
+                                    if abs(playback.dspSettings.balanceDb) >= 0.05 {
+                                        HStack {
+                                            Spacer()
+                                            Button(isEnglish ? "Reset" : "Сбросить") {
+                                                playback.dspSettings.balanceDb = 0.0
+                                            }
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(PulseTheme.accent)
+                                        }
+                                    }
+                                }
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
@@ -579,10 +711,14 @@ struct DSPSheetView: View {
                                 surface: PulseTheme.settingsCardSurface(oled: oledModeEnabled)
                             )
 
-                            Text(isEnglish ? "0.00x = mono, 1.00x = unchanged (bypass), >1.00x = wider." : "0.00x — моно, 1.00x — без изменений (bypass), >1.00x — шире.")
-                                .font(.system(size: 12.5))
-                                .foregroundColor(PulseTheme.tertiaryText)
-                                .padding(.horizontal, 6)
+                            Text(
+                                isEnglish
+                                    ? "All controls run in Zero-CPU Bypass at defaults (Width 1.00x, Bass Mono off, Crossfeed 0%, Balance center)."
+                                    : "Все параметры работают в Zero-CPU Bypass при значениях по умолчанию (Width 1.00x, Bass Mono выкл, Crossfeed 0%, Balance центр)."
+                            )
+                            .font(.system(size: 12.5))
+                            .foregroundColor(PulseTheme.tertiaryText)
+                            .padding(.horizontal, 6)
                         }
 
                         // Section 4: Защита от клиппинга
@@ -597,6 +733,26 @@ struct DSPSheetView: View {
                                     Text(strings.isEnglish ? "Anti-Clip Limiter (-0.5 dB)" : "Анти-клип лимитер (-0.5 дБ)")
                                         .font(.system(size: 16, weight: .medium))
                                         .foregroundColor(.white)
+                                }
+                                .tint(PulseTheme.accent)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+
+                                Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
+
+                                Toggle(isOn: $playback.dspSettings.autoGainMatch) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Auto Gain Match (A/B)")
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundColor(.white)
+                                        Text(
+                                            isEnglish
+                                                ? "Matches dry loudness when toggling BYPASS / DSP ON"
+                                                : "Выравнивает громкость при сравнении BYPASS / DSP ON"
+                                        )
+                                        .font(.system(size: 12))
+                                        .foregroundColor(PulseTheme.secondaryText)
+                                    }
                                 }
                                 .tint(PulseTheme.accent)
                                 .padding(.horizontal, 16)

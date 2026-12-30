@@ -566,83 +566,89 @@ static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained 
         return noErr;
     }
 
-    pulsedsp_ios::AUv3RTState *rt = engine->_rtState;
-    const bool wantAUv3 = (engine->_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3);
-    const bool fallbackActive = (rt == nullptr) || rt->useFallbackCompressor.load(std::memory_order_acquire);
-    const bool canTryAUv3 = (rt != nullptr) &&
-                            wantAUv3 &&
-                            !fallbackActive &&
-                            (engine->_rtPullBlock != nil) &&
-                            !engine->_pipeline.compressorBypass();
+    float drySumSq = 0.0f;
+    const bool gainMatchBypassed = engine->_pipeline.beginAutoGainMatchBlock(engine->_rtInterleaved.data(), frames, drySumSq);
 
-    bool usedAUv3 = false;
-    if (canTryAUv3) {
-        struct AUv3RenderGuard {
-            std::atomic<uint32_t>& counter;
-            explicit AUv3RenderGuard(std::atomic<uint32_t>& c) noexcept : counter(c) {
-                counter.fetch_add(1, std::memory_order_seq_cst);
-            }
-            ~AUv3RenderGuard() {
-                counter.fetch_sub(1, std::memory_order_release);
-            }
-        } renderGuard(rt->activeRenderCalls);
+    if (!gainMatchBypassed) {
+        pulsedsp_ios::AUv3RTState *rt = engine->_rtState;
+        const bool wantAUv3 = (engine->_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3);
+        const bool fallbackActive = (rt == nullptr) || rt->useFallbackCompressor.load(std::memory_order_acquire);
+        const bool canTryAUv3 = (rt != nullptr) &&
+                                wantAUv3 &&
+                                !fallbackActive &&
+                                (engine->_rtPullBlock != nil) &&
+                                !engine->_pipeline.compressorBypass();
 
-        const bool auReady = rt->auReady.load(std::memory_order_seq_cst);
-        const void *rawBlockPtr = auReady ? rt->activeRenderBlockPtr.load(std::memory_order_acquire) : nullptr;
-        __unsafe_unretained AURenderBlock activeBlock = (__bridge AURenderBlock)rawBlockPtr;
-
-        if (activeBlock != nil) {
-            usedAUv3 = true;
-            // De-interleave into pre-allocated L/R buffers
-            for (UInt32 i = 0; i < frames; ++i) {
-                engine->_rtLeft[i] = engine->_rtInterleaved[i * 2];
-                engine->_rtRight[i] = engine->_rtInterleaved[i * 2 + 1];
-            }
-
-            struct StereoAudioBufferList {
-                UInt32 mNumberBuffers;
-                AudioBuffer mBuffers[2];
-            };
-            static_assert(offsetof(StereoAudioBufferList, mBuffers) == offsetof(AudioBufferList, mBuffers),
-                          "StereoAudioBufferList layout must match AudioBufferList");
-            StereoAudioBufferList stereoOut{};
-            stereoOut.mNumberBuffers = 2;
-            stereoOut.mBuffers[0].mNumberChannels = 1;
-            stereoOut.mBuffers[0].mDataByteSize = frames * sizeof(float);
-            stereoOut.mBuffers[0].mData = outL;
-            stereoOut.mBuffers[1].mNumberChannels = 1;
-            stereoOut.mBuffers[1].mDataByteSize = frames * sizeof(float);
-            stereoOut.mBuffers[1].mData = outR;
-
-            engine->_rtPullFrames = frames;
-            AudioUnitRenderActionFlags flags = 0;
-            OSStatus auErr = activeBlock(&flags, inTimeStamp, frames, 0, reinterpret_cast<AudioBufferList *>(&stereoOut), engine->_rtPullBlock);
-            if (auErr == noErr) {
-                rt->auFailureCount.store(0, std::memory_order_relaxed);
-                rt->auCleanRenderCount.fetch_add(1, std::memory_order_relaxed);
-                // Re-interleave AUv3 output back to _rtInterleaved
-                for (UInt32 i = 0; i < frames; ++i) {
-                    engine->_rtInterleaved[i * 2] = outL[i];
-                    engine->_rtInterleaved[i * 2 + 1] = outR[i];
+        bool usedAUv3 = false;
+        if (canTryAUv3) {
+            struct AUv3RenderGuard {
+                std::atomic<uint32_t>& counter;
+                explicit AUv3RenderGuard(std::atomic<uint32_t>& c) noexcept : counter(c) {
+                    counter.fetch_add(1, std::memory_order_seq_cst);
                 }
-            } else {
-                // Immediate zero-glitch fallback for this buffer, plus async restart after 3 consecutive failures
-                engine->_pipeline.processBuiltInCompressor(engine->_rtInterleaved.data(), frames);
-                const uint32_t failures = rt->auFailureCount.fetch_add(1, std::memory_order_relaxed) + 1;
-                if (failures >= 3) {
-                    rt->useFallbackCompressor.store(true, std::memory_order_release);
-                    if (!rt->restartRequested.exchange(true, std::memory_order_acq_rel) && rt->restartTrigger != nullptr) {
-                        dispatch_source_merge_data(rt->restartTrigger, 1);
+                ~AUv3RenderGuard() {
+                    counter.fetch_sub(1, std::memory_order_release);
+                }
+            } renderGuard(rt->activeRenderCalls);
+
+            const bool auReady = rt->auReady.load(std::memory_order_seq_cst);
+            const void *rawBlockPtr = auReady ? rt->activeRenderBlockPtr.load(std::memory_order_acquire) : nullptr;
+            __unsafe_unretained AURenderBlock activeBlock = (__bridge AURenderBlock)rawBlockPtr;
+
+            if (activeBlock != nil) {
+                usedAUv3 = true;
+                // De-interleave into pre-allocated L/R buffers
+                for (UInt32 i = 0; i < frames; ++i) {
+                    engine->_rtLeft[i] = engine->_rtInterleaved[i * 2];
+                    engine->_rtRight[i] = engine->_rtInterleaved[i * 2 + 1];
+                }
+
+                struct StereoAudioBufferList {
+                    UInt32 mNumberBuffers;
+                    AudioBuffer mBuffers[2];
+                };
+                static_assert(offsetof(StereoAudioBufferList, mBuffers) == offsetof(AudioBufferList, mBuffers),
+                              "StereoAudioBufferList layout must match AudioBufferList");
+                StereoAudioBufferList stereoOut{};
+                stereoOut.mNumberBuffers = 2;
+                stereoOut.mBuffers[0].mNumberChannels = 1;
+                stereoOut.mBuffers[0].mDataByteSize = frames * sizeof(float);
+                stereoOut.mBuffers[0].mData = outL;
+                stereoOut.mBuffers[1].mNumberChannels = 1;
+                stereoOut.mBuffers[1].mDataByteSize = frames * sizeof(float);
+                stereoOut.mBuffers[1].mData = outR;
+
+                engine->_rtPullFrames = frames;
+                AudioUnitRenderActionFlags flags = 0;
+                OSStatus auErr = activeBlock(&flags, inTimeStamp, frames, 0, reinterpret_cast<AudioBufferList *>(&stereoOut), engine->_rtPullBlock);
+                if (auErr == noErr) {
+                    rt->auFailureCount.store(0, std::memory_order_relaxed);
+                    rt->auCleanRenderCount.fetch_add(1, std::memory_order_relaxed);
+                    // Re-interleave AUv3 output back to _rtInterleaved
+                    for (UInt32 i = 0; i < frames; ++i) {
+                        engine->_rtInterleaved[i * 2] = outL[i];
+                        engine->_rtInterleaved[i * 2 + 1] = outR[i];
+                    }
+                } else {
+                    // Immediate zero-glitch fallback for this buffer, plus async restart after 3 consecutive failures
+                    engine->_pipeline.processBuiltInCompressor(engine->_rtInterleaved.data(), frames);
+                    const uint32_t failures = rt->auFailureCount.fetch_add(1, std::memory_order_relaxed) + 1;
+                    if (failures >= 3) {
+                        rt->useFallbackCompressor.store(true, std::memory_order_release);
+                        if (!rt->restartRequested.exchange(true, std::memory_order_acq_rel) && rt->restartTrigger != nullptr) {
+                            dispatch_source_merge_data(rt->restartTrigger, 1);
+                        }
                     }
                 }
             }
         }
-    }
-    if (!usedAUv3) {
-        engine->_pipeline.processBuiltInCompressor(engine->_rtInterleaved.data(), frames);
-    }
+        if (!usedAUv3) {
+            engine->_pipeline.processBuiltInCompressor(engine->_rtInterleaved.data(), frames);
+        }
 
-    engine->_pipeline.processPostCompressor(engine->_rtInterleaved.data(), frames);
+        engine->_pipeline.processPostCompressor(engine->_rtInterleaved.data(), frames);
+        engine->_pipeline.endAutoGainMatchBlock(engine->_rtInterleaved.data(), frames, drySumSq);
+    }
 
     const float fadeMul = engine->_fadeMultiplier.load(std::memory_order_relaxed);
     if (fadeMul != 1.0f) {
@@ -1211,12 +1217,32 @@ initialPositionSeconds:(double)initialPositionSeconds
     }
 }
 
+- (void)setGlobalBypass:(BOOL)bypass {
+    _pipeline.setGlobalBypass(bypass);
+}
+
 - (void)setLimiterEnabled:(BOOL)enabled {
     _pipeline.setLimiterEnabled(enabled);
 }
 
 - (void)setStereoWidth:(float)width {
     _pipeline.setStereoWidth(width);
+}
+
+- (void)setBassMonoHz:(float)hz {
+    _pipeline.setBassMonoHz(hz);
+}
+
+- (void)setBalanceDb:(float)db {
+    _pipeline.setBalanceDb(db);
+}
+
+- (void)setCrossfeedLevel:(float)level {
+    _pipeline.setCrossfeedLevel(level);
+}
+
+- (void)setAutoGainMatch:(BOOL)enabled {
+    _pipeline.setAutoGainMatch(enabled);
 }
 
 #pragma mark - AUv3 RoughRider3 Hosting (Out-of-Process via AUv3LifecycleGuard)

@@ -19,6 +19,7 @@ void DSPPipeline::setSampleRate(double sampleRate) noexcept {
         compressor_.setSampleRate(sampleRate);
         eq_.setSampleRate(sampleRate);
         limiter_.setSampleRate(sampleRate);
+        bassMonoDirty_.store(true, std::memory_order_release);
     }
 }
 
@@ -31,10 +32,22 @@ void DSPPipeline::resetDSPState() noexcept {
     smoothedOutputGainLin_ = compressorOutputGainLin_.load(std::memory_order_relaxed);
     smoothedPostEqGainLin_ = postEqOutputGainLin_.load(std::memory_order_relaxed);
     smoothedStereoWidth_ = stereoWidth_.load(std::memory_order_relaxed);
+    smoothedBalL_ = balanceGainL_.load(std::memory_order_relaxed);
+    smoothedBalR_ = balanceGainR_.load(std::memory_order_relaxed);
+    bmZ1_ = 0.0f;
+    bmZ2_ = 0.0f;
+    cfDelayL_.fill(0.0f);
+    cfDelayR_.fill(0.0f);
+    cfWriteIdx_ = 0;
+    cfLpfStateL_ = 0.0f;
+    cfLpfStateR_ = 0.0f;
+    matchedDryGain_ = 1.0f;
+    smoothedMatchedDryGain_ = 1.0f;
     outputPeakLin_.store(0.0f, std::memory_order_relaxed);
     fadeInSamplesRemaining_ = 64;
     compParamsDirty_.store(true, std::memory_order_release);
     eqDirty_.store(true, std::memory_order_release);
+    bassMonoDirty_.store(true, std::memory_order_release);
 }
 
 void DSPPipeline::setSpeed(float speed) noexcept {
@@ -148,6 +161,10 @@ float DSPPipeline::getOutputPeakDb() const noexcept {
     return 20.0f * std::log10(peak);
 }
 
+void DSPPipeline::setGlobalBypass(bool bypass) noexcept {
+    globalBypass_.store(bypass, std::memory_order_relaxed);
+}
+
 void DSPPipeline::setStereoWidth(float width) noexcept {
     const float safe = std::isfinite(width) ? width : 1.0f;
     float clamped = std::clamp(safe, 0.0f, 2.0f);
@@ -155,6 +172,76 @@ void DSPPipeline::setStereoWidth(float width) noexcept {
         clamped = 1.0f;
     }
     stereoWidth_.store(clamped, std::memory_order_relaxed);
+}
+
+void DSPPipeline::setBassMonoHz(float hz) noexcept {
+    const float safe = std::isfinite(hz) ? hz : 0.0f;
+    const float clamped = (safe < 20.0f) ? 0.0f : std::clamp(safe, 60.0f, 200.0f);
+    bassMonoHz_.store(clamped, std::memory_order_relaxed);
+    bassMonoDirty_.store(true, std::memory_order_release);
+}
+
+void DSPPipeline::setBalanceDb(float db) noexcept {
+    const float safe = std::isfinite(db) ? db : 0.0f;
+    float clamped = std::clamp(safe, -6.0f, 6.0f);
+    if (std::fabs(clamped) < 0.05f) {
+        clamped = 0.0f;
+    }
+    balanceDb_.store(clamped, std::memory_order_relaxed);
+    // Attenuation-only balance: < 0 attenuates Right, > 0 attenuates Left.
+    const float gainL = (clamped > 0.0f) ? std::pow(10.0f, -clamped * 0.05f) : 1.0f;
+    const float gainR = (clamped < 0.0f) ? std::pow(10.0f, clamped * 0.05f) : 1.0f;
+    balanceGainL_.store(gainL, std::memory_order_relaxed);
+    balanceGainR_.store(gainR, std::memory_order_relaxed);
+}
+
+void DSPPipeline::setCrossfeedLevel(float level) noexcept {
+    const float safe = std::isfinite(level) ? level : 0.0f;
+    float clamped = std::clamp(safe, 0.0f, 1.0f);
+    if (clamped < 0.005f) {
+        clamped = 0.0f;
+    }
+    crossfeedLevel_.store(clamped, std::memory_order_relaxed);
+}
+
+void DSPPipeline::setAutoGainMatch(bool enabled) noexcept {
+    autoGainMatch_.store(enabled, std::memory_order_relaxed);
+}
+
+void DSPPipeline::syncBassMonoCoeffsRT() noexcept {
+    if (!bassMonoDirty_.exchange(false, std::memory_order_acquire)) {
+        return;
+    }
+    const float hz = bassMonoHz_.load(std::memory_order_relaxed);
+    if (hz < 20.0f) {
+        bmB0_ = 1.0f; bmB1_ = 0.0f; bmB2_ = 0.0f; bmA1_ = 0.0f; bmA2_ = 0.0f;
+        bmZ1_ = 0.0f; bmZ2_ = 0.0f;
+        return;
+    }
+    constexpr double kPi = 3.14159265358979323846;
+    const double sr = std::max(8000.0, sampleRate_.load(std::memory_order_relaxed));
+    const double f0 = std::min(static_cast<double>(hz), sr * 0.40);
+    const double w0 = 2.0 * kPi * f0 / sr;
+    const double cosw0 = std::cos(w0);
+    const double sinw0 = std::sin(w0);
+    const double alpha = sinw0 / (2.0 * 0.7071067811865476);
+    const double invA0 = 1.0 / (1.0 + alpha);
+    bmB0_ = static_cast<float>(((1.0 + cosw0) * 0.5) * invA0);
+    bmB1_ = static_cast<float>((-(1.0 + cosw0)) * invA0);
+    bmB2_ = bmB0_;
+    bmA1_ = static_cast<float>((-2.0 * cosw0) * invA0);
+    bmA2_ = static_cast<float>((1.0 - alpha) * invA0);
+}
+
+void DSPPipeline::syncCrossfeedCoeffRT() noexcept {
+    const double sr = std::max(8000.0, sampleRate_.load(std::memory_order_relaxed));
+    if (std::fabs(sr - cfCachedSampleRate_) > 1.0) {
+        cfCachedSampleRate_ = sr;
+        const size_t d = static_cast<size_t>(std::round(sr * 0.00025)); // ~0.25 ms ITD
+        cfDelaySamples_ = std::clamp<size_t>(d, 1, kCrossfeedMaxDelay - 2);
+        constexpr double kPi = 3.14159265358979323846;
+        cfLpfCoeff_ = static_cast<float>(1.0 - std::exp(-2.0 * kPi * 700.0 / sr));
+    }
 }
 
 void DSPPipeline::syncEQParamsRT() noexcept {
@@ -298,6 +385,78 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
     limiter_.setEnabled(limiterEnabled_.load(std::memory_order_relaxed));
     limiter_.process(interleaved, frames);
 
+    // Mono Sub-Bass (2nd-order Butterworth HPF on Side channel only)
+    const float bmHz = bassMonoHz_.load(std::memory_order_relaxed);
+    if (bmHz >= 20.0f) {
+        syncBassMonoCoeffsRT();
+        const float b0 = bmB0_, b1 = bmB1_, b2 = bmB2_, a1 = bmA1_, a2 = bmA2_;
+        float z1 = bmZ1_, z2 = bmZ2_;
+        for (size_t i = 0; i < frames; ++i) {
+            const float l = interleaved[i * 2];
+            const float r = interleaved[i * 2 + 1];
+            const float mid = 0.5f * (l + r);
+            const float side = 0.5f * (l - r);
+            const float sideOut = b0 * side + z1;
+            z1 = b1 * side - a1 * sideOut + z2;
+            z2 = b2 * side - a2 * sideOut;
+            interleaved[i * 2] = mid + sideOut;
+            interleaved[i * 2 + 1] = mid - sideOut;
+        }
+        if (!std::isfinite(z1) || std::fabs(z1) < 1e-20f) z1 = 0.0f;
+        if (!std::isfinite(z2) || std::fabs(z2) < 1e-20f) z2 = 0.0f;
+        bmZ1_ = z1;
+        bmZ2_ = z2;
+    }
+
+    // Headphone Crossfeed (~0.25 ms delay + 1st-order ~700 Hz LPF opposite-channel blend)
+    const float cf = crossfeedLevel_.load(std::memory_order_relaxed);
+    if (cf >= 0.005f) {
+        syncCrossfeedCoeffRT();
+        const float mixAmt = cf * 0.30f;
+        const float invNorm = 1.0f / (1.0f + mixAmt);
+        const float lpfC = cfLpfCoeff_;
+        const size_t dSamp = cfDelaySamples_;
+        size_t wIdx = cfWriteIdx_;
+        float lpfL = cfLpfStateL_;
+        float lpfR = cfLpfStateR_;
+        for (size_t i = 0; i < frames; ++i) {
+            const float l = interleaved[i * 2];
+            const float r = interleaved[i * 2 + 1];
+            cfDelayL_[wIdx] = l;
+            cfDelayR_[wIdx] = r;
+            const size_t rIdx = (wIdx + kCrossfeedMaxDelay - dSamp) & (kCrossfeedMaxDelay - 1);
+            lpfL += (cfDelayL_[rIdx] - lpfL) * lpfC;
+            lpfR += (cfDelayR_[rIdx] - lpfR) * lpfC;
+            interleaved[i * 2] = (l + mixAmt * lpfR) * invNorm;
+            interleaved[i * 2 + 1] = (r + mixAmt * lpfL) * invNorm;
+            wIdx = (wIdx + 1) & (kCrossfeedMaxDelay - 1);
+        }
+        if (!std::isfinite(lpfL) || std::fabs(lpfL) < 1e-20f) lpfL = 0.0f;
+        if (!std::isfinite(lpfR) || std::fabs(lpfR) < 1e-20f) lpfR = 0.0f;
+        cfWriteIdx_ = wIdx;
+        cfLpfStateL_ = lpfL;
+        cfLpfStateR_ = lpfR;
+    }
+
+    // L/R Balance (attenuation-only, smoothed)
+    const float targetBalL = balanceGainL_.load(std::memory_order_relaxed);
+    const float targetBalR = balanceGainR_.load(std::memory_order_relaxed);
+    if (std::fabs(targetBalL - smoothedBalL_) > 1e-4f ||
+        std::fabs(targetBalR - smoothedBalR_) > 1e-4f ||
+        std::fabs(targetBalL - 1.0f) > 1e-4f ||
+        std::fabs(targetBalR - 1.0f) > 1e-4f) {
+        constexpr float kSmooth = 0.005f;
+        for (size_t i = 0; i < frames; ++i) {
+            smoothedBalL_ += (targetBalL - smoothedBalL_) * kSmooth;
+            smoothedBalR_ += (targetBalR - smoothedBalR_) * kSmooth;
+            interleaved[i * 2] *= smoothedBalL_;
+            interleaved[i * 2 + 1] *= smoothedBalR_;
+        }
+    } else {
+        smoothedBalL_ = targetBalL;
+        smoothedBalR_ = targetBalR;
+    }
+
     if (peakMeterEnabled_.load(std::memory_order_relaxed)) {
         float blockPeak = 0.0f;
         const size_t totalSamples = frames * 2;
@@ -306,6 +465,57 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
             if (a > blockPeak) blockPeak = a;
         }
         outputPeakLin_.store(blockPeak, std::memory_order_relaxed);
+    }
+}
+
+bool DSPPipeline::beginAutoGainMatchBlock(float* interleaved, size_t frames, float& outDrySumSq) noexcept {
+    outDrySumSq = 0.0f;
+    if (!interleaved || frames == 0) {
+        return false;
+    }
+    if (!autoGainMatch_.load(std::memory_order_relaxed)) {
+        matchedDryGain_ = 1.0f;
+        smoothedMatchedDryGain_ = 1.0f;
+        return false;
+    }
+    if (globalBypass_.load(std::memory_order_relaxed)) {
+        if (std::fabs(matchedDryGain_ - 1.0f) > 0.01f || std::fabs(smoothedMatchedDryGain_ - 1.0f) > 0.01f) {
+            constexpr float kSmooth = 0.005f;
+            for (size_t i = 0; i < frames; ++i) {
+                smoothedMatchedDryGain_ += (matchedDryGain_ - smoothedMatchedDryGain_) * kSmooth;
+                interleaved[i * 2] = std::clamp(interleaved[i * 2] * smoothedMatchedDryGain_, -0.98f, 0.98f);
+                interleaved[i * 2 + 1] = std::clamp(interleaved[i * 2 + 1] * smoothedMatchedDryGain_, -0.98f, 0.98f);
+            }
+        }
+        return true;
+    }
+    float drySumSq = 0.0f;
+    const size_t total = frames * 2;
+    for (size_t i = 0; i < total; ++i) {
+        const float x = interleaved[i];
+        drySumSq += x * x;
+    }
+    outDrySumSq = drySumSq;
+    return false;
+}
+
+void DSPPipeline::endAutoGainMatchBlock(const float* interleaved, size_t frames, float drySumSq) noexcept {
+    if (!interleaved || frames == 0 || drySumSq <= 1e-5f) {
+        return;
+    }
+    if (!autoGainMatch_.load(std::memory_order_relaxed) || globalBypass_.load(std::memory_order_relaxed)) {
+        return;
+    }
+    float wetSumSq = 0.0f;
+    const size_t total = frames * 2;
+    for (size_t i = 0; i < total; ++i) {
+        const float x = interleaved[i];
+        wetSumSq += x * x;
+    }
+    if (wetSumSq > 1e-5f) {
+        const float ratio = std::clamp(std::sqrt(wetSumSq / drySumSq), 0.25f, 4.0f);
+        matchedDryGain_ += (ratio - matchedDryGain_) * 0.15f;
+        smoothedMatchedDryGain_ = matchedDryGain_;
     }
 }
 
@@ -321,8 +531,13 @@ size_t DSPPipeline::processFull(float* interleavedOut,
         // Underrun/EOF/idle: the resampler already zero-filled the buffer; skip compressor/EQ/limiter.
         return 0;
     }
+    float drySumSq = 0.0f;
+    if (beginAutoGainMatchBlock(interleavedOut, frames, drySumSq)) {
+        return produced;
+    }
     processBuiltInCompressor(interleavedOut, frames);
     processPostCompressor(interleavedOut, frames);
+    endAutoGainMatchBlock(interleavedOut, frames, drySumSq);
     return produced;
 }
 

@@ -49,8 +49,13 @@ float pulse_dsp_get_compressor_gr_db(PulseDSPHandle handle);
 void pulse_dsp_set_post_eq_output_db(PulseDSPHandle handle, float gain_db);
 void pulse_dsp_set_eq_bypass(PulseDSPHandle handle, int32_t bypass);
 void pulse_dsp_set_eq_band(PulseDSPHandle handle, size_t band_index, float gain_db);
+void pulse_dsp_set_global_bypass(PulseDSPHandle handle, int32_t bypass);
 void pulse_dsp_set_limiter_enabled(PulseDSPHandle handle, int32_t enabled);
 void pulse_dsp_set_stereo_width(PulseDSPHandle handle, float width);
+void pulse_dsp_set_bass_mono_hz(PulseDSPHandle handle, float hz);
+void pulse_dsp_set_balance_db(PulseDSPHandle handle, float db);
+void pulse_dsp_set_crossfeed_level(PulseDSPHandle handle, float level);
+void pulse_dsp_set_auto_gain_match(PulseDSPHandle handle, int32_t enabled);
 void pulse_dsp_set_peak_meter_enabled(PulseDSPHandle handle, int32_t enabled);
 float pulse_dsp_get_output_peak_db(PulseDSPHandle handle);
 

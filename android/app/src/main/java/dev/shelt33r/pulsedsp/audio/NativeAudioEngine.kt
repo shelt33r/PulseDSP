@@ -204,6 +204,11 @@ class NativeAudioEngine(
         if (handle != 0L) nativeSetEqBand(handle, bandIndex, gainDb)
     }
 
+    fun setGlobalBypass(bypass: Boolean) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetGlobalBypass(handle, bypass)
+    }
+
     fun setLimiterEnabled(enabled: Boolean) {
         val handle = nativeHandle
         if (handle != 0L) nativeSetLimiterEnabled(handle, enabled)
@@ -212,6 +217,26 @@ class NativeAudioEngine(
     fun setStereoWidth(width: Float) {
         val handle = nativeHandle
         if (handle != 0L) nativeSetStereoWidth(handle, width)
+    }
+
+    fun setBassMonoHz(hz: Float) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetBassMonoHz(handle, hz)
+    }
+
+    fun setBalanceDb(db: Float) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetBalanceDb(handle, db)
+    }
+
+    fun setCrossfeedLevel(level: Float) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetCrossfeedLevel(handle, level)
+    }
+
+    fun setAutoGainMatch(enabled: Boolean) {
+        val handle = nativeHandle
+        if (handle != 0L) nativeSetAutoGainMatch(handle, enabled)
     }
 
     fun setReplayGainDb(gainDb: Float) {
@@ -307,8 +332,13 @@ class NativeAudioEngine(
     private external fun nativeSetPostEqOutputDb(handle: Long, gainDb: Float)
     private external fun nativeSetEqBypass(handle: Long, bypass: Boolean)
     private external fun nativeSetEqBand(handle: Long, bandIndex: Int, gainDb: Float)
+    private external fun nativeSetGlobalBypass(handle: Long, bypass: Boolean)
     private external fun nativeSetLimiterEnabled(handle: Long, enabled: Boolean)
     private external fun nativeSetStereoWidth(handle: Long, width: Float)
+    private external fun nativeSetBassMonoHz(handle: Long, hz: Float)
+    private external fun nativeSetBalanceDb(handle: Long, db: Float)
+    private external fun nativeSetCrossfeedLevel(handle: Long, level: Float)
+    private external fun nativeSetAutoGainMatch(handle: Long, enabled: Boolean)
     private external fun nativeSetReplayGainDb(handle: Long, gainDb: Float)
     private external fun nativeSetFadeMultiplier(handle: Long, multiplier: Float)
     private external fun nativeLoudnessCreate(sampleRate: Double): Long
