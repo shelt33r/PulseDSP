@@ -13,13 +13,15 @@
 ## Скриншоты
 
 <p align="center">
-  <img src="assets/1.jpg" width="31%" alt="PulseDSP — экран 1" />
-  <img src="assets/2.jpg" width="31%" alt="PulseDSP — экран 2" />
-  <img src="assets/3.jpg" width="31%" alt="PulseDSP — экран 3" />
+  <img src="assets/1.jpg" width="23%" alt="PulseDSP — экран 1" />
+  <img src="assets/2.jpg" width="23%" alt="PulseDSP — экран 2" />
+  <img src="assets/3.jpg" width="23%" alt="PulseDSP — экран 3" />
+  <img src="assets/4.jpg" width="23%" alt="PulseDSP — экран 4" />
 </p>
 <p align="center">
-  <img src="assets/4.jpg" width="31%" alt="PulseDSP — экран 4" />
-  <img src="assets/5.jpg" width="31%" alt="PulseDSP — экран 5" />
+  <img src="assets/5.jpg" width="23%" alt="PulseDSP — экран 5" />
+  <img src="assets/6.jpg" width="23%" alt="PulseDSP — экран 6" />
+  <img src="assets/7.jpg" width="23%" alt="PulseDSP — экран 7" />
 </p>
 
 

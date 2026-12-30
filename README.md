@@ -13,13 +13,15 @@ Strictly offline-first by default (no cloud dependencies, analytics, or third-pa
 ## Screenshots
 
 <p align="center">
-  <img src="assets/1.jpg" width="31%" alt="PulseDSP — screen 1" />
-  <img src="assets/2.jpg" width="31%" alt="PulseDSP — screen 2" />
-  <img src="assets/3.jpg" width="31%" alt="PulseDSP — screen 3" />
+  <img src="assets/1.jpg" width="23%" alt="PulseDSP — screen 1" />
+  <img src="assets/2.jpg" width="23%" alt="PulseDSP — screen 2" />
+  <img src="assets/3.jpg" width="23%" alt="PulseDSP — screen 3" />
+  <img src="assets/4.jpg" width="23%" alt="PulseDSP — screen 4" />
 </p>
 <p align="center">
-  <img src="assets/4.jpg" width="31%" alt="PulseDSP — screen 4" />
-  <img src="assets/5.jpg" width="31%" alt="PulseDSP — screen 5" />
+  <img src="assets/5.jpg" width="23%" alt="PulseDSP — screen 5" />
+  <img src="assets/6.jpg" width="23%" alt="PulseDSP — screen 6" />
+  <img src="assets/7.jpg" width="23%" alt="PulseDSP — screen 7" />
 </p>
 
 
