@@ -27,18 +27,20 @@ Strictly offline-first by default (no cloud dependencies, analytics, or third-pa
 
 ### Audio Pipeline & DSP (`CoreDSP`, `Float32` PCM)
 ```text
-RingBuffer -> Varispeed Resampler -> ReplayGain (pre-compressor) -> Compressor -> 10-Band Biquad EQ -> Stereo Width (Mid/Side) -> Peak Limiter (-0.5 dB) -> Output
+RingBuffer -> Varispeed Resampler -> ReplayGain (pre-compressor) -> Bass Mono -> Crossfeed -> Compressor -> 10-Band Biquad EQ -> Stereo Width (Mid/Side) -> Balance -> Auto Gain Match -> Peak Limiter (-0.5 dB) -> Output
 ```
 
 - **Varispeed (speed + pitch):** Hermite cubic interpolation in the `0.50x – 2.00x` range (`0.01x` step) with **Zero-CPU Bypass** at `1.00x`.
 - **ReplayGain 2.0 (Settings-only):** built-in pure C++17 `LoudnessMeter` (ITU-R BS.1770-4 / EBU R128), reads existing `REPLAYGAIN_*` / `R128_*` tags without decoding, fast parallel Android scanning via `dr_mp3` / `dr_flac` / `dr_wav` (no Binder IPC) and `AVAssetReader` on iOS, **Off / Track / Album** modes, `-12..+12 dB` preamp, normalized **before the compressor** for consistent threshold drive. Never modifies audio files.
 - **Compressor:** Built-in C++17 compressor (RoughRider3-style punch, sidechain HPF, presets, manual `Threshold`, `Ratio`, `Attack`, `Release`, `Mix`, zero-idle-cost **GR Meter**, **Bypass**, global **A/B Bypass**, and **Output Level** `-18.0 dB` .. `+12.0 dB`).
   - **iOS:** Uses **Audio Damage RoughRider3 (AUv3)** by default (`LoadOutOfProcess`, full state persistence, landscape plugin window); the built-in C++ compressor is available as a **Fallback** mode.
-  - **Android:** `AudioSessionId` binding + `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` and an `AAudio` / `OpenSL ES` backend switch for compatibility with root DSP modules (JamesDSP, ViPER4Android, Dolby Atmos).
+  - **Android:** `AudioSessionId` binding + `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION`, `AAudio` / `OpenSL ES` backend switch, default `INDEPENDENT` PulseFX compatibility mode with auto-bypass for root DSP modules (JamesDSP, ViPER4Android, Dolby Atmos), and transient notification ducking (`0.30` instead of pausing).
 - **10-Band Biquad EQ (`32 Hz – 16 kHz`):** Includes **Bypass** and **Zero-CPU Bypass** when flat.
+- **Bass Mono, Crossfeed & Balance:** Optional low-end mono summing, headphone crossfeed, and stereo balance with zero-cost bypass when neutral.
 - **Stereo Width (Mid/Side):** `0.00x – 2.00x` width factor (mono → Zero-CPU Bypass at `1.00x` → wider soundstage) placed before the limiter.
+- **Auto Gain Match:** Automatic loudness matching across the DSP chain when enabled (skipped cleanly on global bypass when disabled).
 - **Peak Limiter (`-0.5 dB`):** Toggleable anti-clipping limiter.
-- **Power Efficiency:** Adaptive audio buffer (`~23 ms` with screen active / `~150 ms` `PowerSaving` in background), UI timers stopped in background, `CoreDSP` fast paths & denormal flushing, and static blurred artwork generated once per track change.
+- **Power Efficiency:** Adaptive audio buffer (`~23 ms` with screen active / `~150 ms` `PowerSaving` in background), UI timers stopped in background, `CoreDSP` fast paths & denormal flushing, Android `RGB_565` thumbnails & Baseline Profile (`profileinstaller`), and static blurred artwork generated once per track change.
 
 ### Library, Albums & Playlists
 - Local folder scanning (`Documents` + direct UIKit folder picker / `securityScopedBookmark` on iOS; SAF folders and `Music/PulseDSP` on Android) with incremental metadata caching and cover art up to `800×800 px` (`256 px` thumbnails, `48 MB` LRU caches).
@@ -51,12 +53,12 @@ RingBuffer -> Varispeed Resampler -> ReplayGain (pre-compressor) -> Compressor -
 - Source priority: local `[TrackName].lrc` / `.txt` and streaming embedded tag readers (FLAC `VORBIS_COMMENT`, MP3 ID3v2 `USLT`/`TXXX` — unaffected by large cover art) -> optional online search (disabled by default in **Settings**): **LRCLIB** (`lrclib.net`) -> **NetEase** (`music.163.com`).
 - **Enhanced LRC** word-by-word sync (`<mm:ss.xx>word`): preserved and shifted together with the line when baking timing offset into `.lrc` or stamping timecodes (cleared on manual line text edits so edited text saves properly).
 - Exact `.lrc` saving via Android SAF (`application/octet-stream`, preventing `.lrc.txt` and `(1)/(2)` duplicates) and atomic/serialized `lyrics_offsets.json` persistence on both platforms.
-- 120 FPS synced lyrics: `O(log N)` binary search, spring animation, tap-to-seek, *Jump to current line* button, *Save to `.lrc`*, and live active-line preview in the `.lrc` editor.
+- 120 FPS synced lyrics: `O(log N)` binary search, **audio output latency compensation**, spring animation, tap-to-seek, *Jump to current line* button, *Save to `.lrc`*, and live active-line preview (with aligned latency compensation) in the `.lrc` editor.
 
 ### Unified Native UI
 - Bottom capsule tab bar with 3 tabs: **Home**, **Library**, **Settings** (automatic system language detection RU/EN on first launch, configurable backdrop blur intensity, and JSON settings backup/restore).
-- **Adaptive Landscape / Tablet Layout:** two-pane full player on iOS and Android (adaptive `compactVertical` controls for short screens, title-centered heart alignment, swipe-down dismiss on both panes) and `NavigationRail` on Android.
-- **Smooth Navigation & Gestures:** iOS `NavigationStack`-style push/pop transitions on Android (`AnimatedContent`, single alpha layer, zero black flashes) and rapid non-blocking artwork swipes on iOS.
+- **Adaptive Landscape / Tablet Layout:** two-pane full player on iOS and Android (adaptive `compactVertical` controls for short screens, tuned title/artist/progress-bar spacing, title-centered heart alignment, swipe-down dismiss on both panes) and `NavigationRail` on Android.
+- **Smooth Navigation & Gestures:** iOS `NavigationStack`-style push/pop transitions on Android (`AnimatedContent`, single alpha layer, zero black flashes), smooth `FullPlayer` open/dismiss animations on both platforms, and rapid non-blocking artwork swipes on iOS.
 - **Sleep Timer:** `5–60 min`, *End of track*, *Custom*, smooth `6 s` fade-out (`fadeMultiplier` outside `CoreDSP/`), auto-cancel on manual pause/queue change, and minimalist `🌙 Nm` header badge.
 - Reliable persistence of playback queue, active track, playback position (plus per-track positions for long tracks `> 10 min`), Shuffle, and Repeat across full app restarts.
 
