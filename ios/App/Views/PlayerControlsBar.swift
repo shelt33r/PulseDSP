@@ -65,6 +65,8 @@ struct PlayerProgressSectionView: View {
                     .font(Font.system(size: 12, weight: .bold).monospacedDigit())
                     .foregroundColor(.white.opacity(0.65))
                     .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 1)
 
                 Spacer(minLength: 6)
 

@@ -107,6 +107,7 @@ object PulseTheme {
             fontFamily = LocalPulseFontFamily.current,
             platformStyle = PulsePlatformStyle,
             fontSize = 12.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Medium,
             fontFeatureSettings = "tnum"
         )
