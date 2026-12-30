@@ -222,7 +222,7 @@ struct FullPlayerView: View {
         let isCompactHeight = availableHeight < 380
 
         return ScrollView(showsIndicators: false) {
-            VStack(spacing: isCompactHeight ? 12 : 16) {
+            VStack(spacing: isCompactHeight ? 14 : 16) {
                 twoPaneTrackHeader(
                     titleSize: 23,
                     artistSize: 15,
