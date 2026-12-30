@@ -109,6 +109,7 @@ struct PlayerControlsBar: View {
                 techLabel: techLabel,
                 onSeek: { playback.seek(to: $0) }
             )
+            .padding(.bottom, compactVertical ? 4 : 0)
 
             // Transport Row: Shuffle, Prev, Play/Pause, Next, Repeat (all >= 44x44 pt hit targets)
             HStack {

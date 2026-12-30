@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -101,6 +102,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -130,6 +132,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -195,6 +198,7 @@ fun FullPlayerScreen(
     lyricsAlignment: LyricsAlignmentOption = LyricsAlignmentOption.CENTER,
     onlineLyricsEnabled: Boolean = false,
     onDismiss: () -> Unit,
+    onSwipeDismissComplete: () -> Unit = onDismiss,
     onOpenDSP: () -> Unit,
     onOpenLrcEditor: (Track) -> Unit,
     onImportLrc: () -> Unit,
@@ -244,6 +248,7 @@ fun FullPlayerScreen(
     val lyricsDismissThresholdPx = with(density) { 95.dp.toPx() }
     val playerDragOffsetY = remember { Animatable(0f) }
     val lyricsDragOffsetY = remember { Animatable(0f) }
+    var containerHeightPx by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     var playerDragJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var lyricsDragJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -257,7 +262,15 @@ fun FullPlayerScreen(
         playerDragJob?.cancel()
         playerDragJob = scope.launch {
             if (playerDragOffsetY.value > playerDismissThresholdPx) {
-                onDismiss()
+                if (containerHeightPx > 0f) {
+                    playerDragOffsetY.animateTo(
+                        targetValue = containerHeightPx,
+                        animationSpec = tween(durationMillis = 190, easing = FastOutLinearInEasing)
+                    )
+                    onSwipeDismissComplete()
+                } else {
+                    onDismiss()
+                }
             } else {
                 playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
             }
@@ -311,6 +324,7 @@ fun FullPlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { containerHeightPx = it.height.toFloat() }
             .graphicsLayer {
                 val dragY = playerDragOffsetY.value
                 translationY = dragY
@@ -482,11 +496,13 @@ fun FullPlayerScreen(
                                             textAlign = TextAlign.Center,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 44.dp)
+                                            modifier = Modifier
+                                                .padding(horizontal = 44.dp)
+                                                .offset(y = (-6).dp)
                                         )
                                     }
 
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Spacer(modifier = Modifier.height(10.dp))
 
                                     PlayerControlsBar(
                                         playback = playback,
@@ -2340,7 +2356,8 @@ private fun PlayerProgressSection(
     playback: PlaybackController,
     accentColor: Color,
     totalDuration: Double,
-    techLabel: String
+    techLabel: String,
+    modifier: Modifier = Modifier
 ) {
     val currentTime by playback.currentTimeSec.collectAsState()
     var isDragging by remember { mutableStateOf(false) }
@@ -2349,7 +2366,10 @@ private fun PlayerProgressSection(
     val shownTime = if (isDragging) dragSeconds else currentTime
     val pct = (shownTime / totalDuration).toFloat().coerceIn(0f, 1f)
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2467,7 +2487,8 @@ private fun PlayerControlsBar(
             playback = playback,
             accentColor = accentColor,
             totalDuration = totalDuration,
-            techLabel = techLabel
+            techLabel = techLabel,
+            modifier = if (compactVertical) Modifier.padding(bottom = 6.dp) else Modifier
         )
 
         Row(

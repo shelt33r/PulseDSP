@@ -1541,7 +1541,8 @@ class LibraryManager(private val context: Context) {
         artworkFileName?.let { artworkMemCache.get(it) }
 
     /**
-     * Loads a crisp ARGB_8888 thumbnail sized for cards/lists/mini-player.
+     * Loads a crisp RGB_565 thumbnail sized for cards/lists/mini-player (half RAM/GPU vs ARGB_8888;
+     * BitmapFactory preserves alpha automatically if a source PNG has transparency).
      * Uses normalized size buckets so similar UI elements share cached bitmaps.
      */
     suspend fun loadSizedArtwork(artworkFileName: String?, targetSizePx: Int): Bitmap? {
@@ -1555,7 +1556,7 @@ class LibraryManager(private val context: Context) {
             artworkMemCache.get(name)?.let { return@withContext it }
             val file = File(artworkDir, name)
             if (!file.exists()) return@withContext null
-            val bmp = decodeBitmapCapped(file, bucket, Bitmap.Config.ARGB_8888) ?: return@withContext null
+            val bmp = decodeBitmapCapped(file, bucket, Bitmap.Config.RGB_565) ?: return@withContext null
             bmp.prepareToDraw()
             thumbnailMemCache.put(cacheKey, bmp)
             bmp
@@ -1575,7 +1576,7 @@ class LibraryManager(private val context: Context) {
             backdropSourceCache.get(name)?.let { return@withContext it }
             val file = File(artworkDir, name)
             if (!file.exists()) return@withContext null
-            val bmp = decodeBitmapCapped(file, 160, Bitmap.Config.ARGB_8888) ?: return@withContext null
+            val bmp = decodeBitmapCapped(file, 160, Bitmap.Config.RGB_565) ?: return@withContext null
             backdropSourceCache.put(name, bmp)
             bmp
         }

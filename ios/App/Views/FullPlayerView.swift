@@ -222,13 +222,13 @@ struct FullPlayerView: View {
         let isCompactHeight = availableHeight < 380
 
         return ScrollView(showsIndicators: false) {
-            VStack(spacing: isCompactHeight ? 6 : 16) {
+            VStack(spacing: isCompactHeight ? 12 : 16) {
                 twoPaneTrackHeader(
                     titleSize: 23,
                     artistSize: 15,
                     artistOpacity: 0.72,
                     titleLineLimit: 2,
-                    spacing: 2,
+                    spacing: 4,
                     buttonSize: 44,
                     heartSize: 20,
                     heartOpacity: 0.85,
@@ -338,16 +338,16 @@ struct FullPlayerView: View {
         return Group {
             if centerHeartOnTitle {
                 VStack(spacing: spacing) {
-                    HStack(alignment: .center, spacing: 8) {
-                        Color.clear.frame(width: buttonSize, height: buttonSize)
-                        Text(track?.title ?? "")
-                            .font(.system(size: titleSize, weight: .bold))
-                            .foregroundColor(.white)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(titleLineLimit)
-                            .frame(maxWidth: .infinity)
-                        heartButton
-                    }
+                    Text(track?.title ?? "")
+                        .font(.system(size: titleSize, weight: .bold))
+                        .foregroundColor(.white)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(titleLineLimit)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, buttonSize + 8)
+                        .overlay(alignment: .trailing) {
+                            heartButton
+                        }
                     Text(track?.artist ?? "")
                         .font(.system(size: artistSize, weight: .medium))
                         .foregroundColor(.white.opacity(artistOpacity))

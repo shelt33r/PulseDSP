@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -180,6 +182,7 @@ fun RootScreen(
     var activeHomePlaylist by remember { mutableStateOf<HomePlaylistTarget?>(null) }
     var isHomeSearchOpen by rememberSaveable { mutableStateOf(false) }
     var isPlayerOpen by rememberSaveable { mutableStateOf(false) }
+    var suppressPlayerExitAnim by remember { mutableStateOf(false) }
     var isDspOpen by rememberSaveable { mutableStateOf(false) }
     var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var lrcEditorTrack by remember { mutableStateOf<Track?>(null) }
@@ -214,6 +217,9 @@ fun RootScreen(
 
     LaunchedEffect(isPlayerOpen, lrcEditorTrack) {
         onHighFreqProgressChange(isPlayerOpen || lrcEditorTrack != null)
+        if (isPlayerOpen) {
+            suppressPlayerExitAnim = false
+        }
     }
 
     LaunchedEffect(currentTrack?.id) {
@@ -776,10 +782,14 @@ fun RootScreen(
                 animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
                 initialOffsetY = { it }
             ),
-            exit = slideOutVertically(
-                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                targetOffsetY = { it }
-            )
+            exit = if (suppressPlayerExitAnim) {
+                ExitTransition.None
+            } else {
+                slideOutVertically(
+                    animationSpec = tween(durationMillis = 210, easing = FastOutLinearInEasing),
+                    targetOffsetY = { it }
+                )
+            }
         ) {
             FullPlayerScreen(
                 library = library,
@@ -797,7 +807,14 @@ fun RootScreen(
                 lyricsFontSizeSp = lyricsFontSizeSp,
                 lyricsAlignment = lyricsAlignment,
                 onlineLyricsEnabled = lyricsOnlineLrclib || lyricsOnlineNetease,
-                onDismiss = { isPlayerOpen = false },
+                onDismiss = {
+                    suppressPlayerExitAnim = false
+                    isPlayerOpen = false
+                },
+                onSwipeDismissComplete = {
+                    suppressPlayerExitAnim = true
+                    isPlayerOpen = false
+                },
                 onOpenDSP = { isDspOpen = true },
                 onOpenLrcEditor = { lrcEditorTrack = it },
                 onImportLrc = { lrcImportLauncher.launch(arrayOf("text/plain", "*/*")) },

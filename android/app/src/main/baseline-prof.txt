@@ -1,0 +1,16 @@
+# Baseline Profile rules for PulseDSP (Android ART AOT pre-compilation)
+# Hot startup, navigation, library/home rendering, playback, and full-screen player classes.
+HSPLdev/shelt33r/pulsedsp/PulseDSPApplication;->**(**)**
+HSPLdev/shelt33r/pulsedsp/MainActivity;->**(**)**
+HSPLdev/shelt33r/pulsedsp/ui/screens/RootScreenKt;->**(**)**
+HSPLdev/shelt33r/pulsedsp/ui/screens/HomeScreenKt;->**(**)**
+HSPLdev/shelt33r/pulsedsp/ui/screens/LibraryScreenKt;->**(**)**
+HSPLdev/shelt33r/pulsedsp/ui/screens/FullPlayerScreenKt;->**(**)**
+HSPLdev/shelt33r/pulsedsp/ui/screens/TrackCollectionScreenKt;->**(**)**
+HSPLdev/shelt33r/pulsedsp/ui/screens/SearchScreenKt;->**(**)**
+HSPLdev/shelt33r/pulsedsp/ui/components/CommonComponentsKt;->**(**)**
+HSPLdev/shelt33r/pulsedsp/ui/theme/ArtworkBackdropCache;->**(**)**
+HSPLdev/shelt33r/pulsedsp/ui/theme/PulseThemeKt;->**(**)**
+HSPLdev/shelt33r/pulsedsp/library/LibraryManager;->**(**)**
+HSPLdev/shelt33r/pulsedsp/audio/PlaybackController;->**(**)**
+HSPLdev/shelt33r/pulsedsp/lyrics/LyricsManager;->**(**)**
