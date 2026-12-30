@@ -98,6 +98,14 @@ final class PlaybackController: ObservableObject {
     private var isHighFreqProgress: Bool = false
     private var originalQueueBeforeShuffle: [Track] = []
     private var isRestoringState: Bool = false
+
+    // Event-driven play count tracking (zero polling timers).
+    private static let minPlayCountThresholdSec: TimeInterval = 5.0
+    private static let maxPlayCountThresholdSec: TimeInterval = 30.0
+    private var playTrackingTrack: Track?
+    private var playTrackingAccumSec: TimeInterval = 0.0
+    private var playTrackingSegmentStart: TimeInterval?
+    private var playTrackingRecorded: Bool = false
     private var hasUserPlaybackAction: Bool = false
 
     deinit {
@@ -221,6 +229,11 @@ final class PlaybackController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 self.isPlaying = playing
+                if playing {
+                    self.startPlayTrackingSegment()
+                } else {
+                    self.flushPlayTracking(keepRunning: false)
+                }
                 self.updateTimerState()
                 self.publishNowPlayingInfo()
             }
@@ -228,6 +241,7 @@ final class PlaybackController: ObservableObject {
         engine.onRoutePaused = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
+                self.flushPlayTracking(keepRunning: false)
                 self.isPlaying = false
                 self.updateTimerState()
                 self.publishNowPlayingInfo()
@@ -365,6 +379,11 @@ final class PlaybackController: ObservableObject {
         Self.configureAudioSession()
         engine.play()
         isPlaying = true
+        if playTrackingTrack?.id != currentTrack?.id {
+            beginPlayTracking(for: currentTrack, playing: true)
+        } else {
+            startPlayTrackingSegment()
+        }
         updateTimerState()
         publishNowPlayingInfo()
     }
@@ -372,6 +391,7 @@ final class PlaybackController: ObservableObject {
     func pause() {
         // Cancel sleep timer on manual pause.
         cancelSleepTimer()
+        flushPlayTracking(keepRunning: false)
         engine.pause()
         isPlaying = false
         if engine.durationSeconds > 0 {
@@ -441,6 +461,7 @@ final class PlaybackController: ObservableObject {
             }
             self.sleepTimerEndDate = nil
             self.sleepTimerEndOfTrack = false
+            self.flushPlayTracking(keepRunning: false)
             self.engine.pause()
             self.isPlaying = false
             self.engine.setFadeMultiplier(1.0)
@@ -453,6 +474,7 @@ final class PlaybackController: ObservableObject {
     func nextTrack() {
         guard !queue.isEmpty else { return }
         if repeatMode == .one {
+            restartPlayTracking(playing: isPlaying)
             seek(to: 0)
             return
         }
@@ -499,6 +521,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func seek(to seconds: TimeInterval) {
+        flushPlayTracking(keepRunning: isPlaying)
         let clamped = duration > 0 ? max(0, min(seconds, duration)) : max(0, seconds)
         engine.seek(toSeconds: clamped)
         currentTime = clamped
@@ -529,6 +552,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func handleTrackFinished() {
+        flushPlayTracking(keepRunning: false)
         if let finished = currentTrack {
             longTrackPositions.removeValue(forKey: finished.id)
         }
@@ -544,8 +568,12 @@ final class PlaybackController: ObservableObject {
             return
         }
         if repeatMode == .one {
+            Self.configureAudioSession()
+            engine.play()
+            isPlaying = true
+            restartPlayTracking(playing: true)
+            updateTimerState()
             seek(to: 0)
-            play()
             return
         }
         if currentIndex + 1 < queue.count {
@@ -588,7 +616,7 @@ final class PlaybackController: ObservableObject {
         do {
             try engine.load(track.fileURL, initialPositionSeconds: initialPos, startPlaying: true)
             isPlaying = true
-            library?.recordPlay(for: track)
+            beginPlayTracking(for: track, playing: true)
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 guard let self = self, self.currentTrack?.id == track.id else { return }
@@ -603,6 +631,7 @@ final class PlaybackController: ObservableObject {
             publishNowPlayingInfo(elapsedOverride: initialPos)
             persistStateNow()
         } catch {
+            beginPlayTracking(for: nil, playing: false)
             isPlaying = false
             updateTimerState()
             publishNowPlayingInfo()
@@ -695,6 +724,7 @@ final class PlaybackController: ObservableObject {
         currentTime = clampedPos
         activeFormatLabel = track.formatLabel
         isPlaying = false
+        beginPlayTracking(for: track, playing: false)
         seekRevision &+= 1
         onTrackChangedForLyrics?(track)
         prewarmBackdrop(for: track)
@@ -847,6 +877,60 @@ final class PlaybackController: ObservableObject {
                 }
             }
         }
+    }
+
+    // MARK: - Event-Driven Play Count Tracking
+
+    private var effectivePlayRate: Double {
+        let rate = dspSettings.globalBypass ? 1.0 : Double(dspSettings.speed)
+        return rate > 0.0 && rate.isFinite ? rate : 1.0
+    }
+
+    private func playCountThreshold(for track: Track) -> TimeInterval {
+        let trackDuration = (currentTrack?.id == track.id && duration > 0) ? duration : track.duration
+        guard trackDuration > 0, trackDuration.isFinite else {
+            return Self.maxPlayCountThresholdSec
+        }
+        return min(Self.maxPlayCountThresholdSec, max(Self.minPlayCountThresholdSec, trackDuration * 0.5))
+    }
+
+    private func startPlayTrackingSegment() {
+        guard playTrackingTrack != nil, playTrackingSegmentStart == nil else { return }
+        playTrackingSegmentStart = ProcessInfo.processInfo.systemUptime
+    }
+
+    private func flushPlayTracking(keepRunning: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let start = playTrackingSegmentStart {
+            let wallDelta = max(0.0, now - start)
+            playTrackingAccumSec += wallDelta * effectivePlayRate
+            playTrackingSegmentStart = nil
+        }
+        if !playTrackingRecorded,
+           let track = playTrackingTrack,
+           playTrackingAccumSec >= playCountThreshold(for: track) {
+            playTrackingRecorded = true
+            library?.recordPlay(for: track)
+        }
+        if keepRunning, playTrackingTrack != nil {
+            playTrackingSegmentStart = now
+        }
+    }
+
+    private func beginPlayTracking(for track: Track?, playing: Bool) {
+        flushPlayTracking(keepRunning: false)
+        playTrackingTrack = track
+        playTrackingAccumSec = 0.0
+        playTrackingRecorded = false
+        playTrackingSegmentStart = (track != nil && playing) ? ProcessInfo.processInfo.systemUptime : nil
+    }
+
+    private func restartPlayTracking(playing: Bool) {
+        flushPlayTracking(keepRunning: false)
+        playTrackingTrack = currentTrack
+        playTrackingAccumSec = 0.0
+        playTrackingRecorded = false
+        playTrackingSegmentStart = (currentTrack != nil && playing) ? ProcessInfo.processInfo.systemUptime : nil
     }
 
     // MARK: - Event-Driven MPNowPlayingInfoCenter & MPRemoteCommandCenter

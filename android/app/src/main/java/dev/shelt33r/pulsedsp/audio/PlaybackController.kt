@@ -145,6 +145,11 @@ class PlaybackController(
     val playbackAnchor: StateFlow<PlaybackAnchor> = _playbackAnchor.asStateFlow()
 
     private var originalQueueBeforeShuffle: List<Track> = emptyList()
+    // Event-driven play count tracking (zero polling timers).
+    private var playTrackingTrack: Track? = null
+    private var playTrackingAccumSec: Double = 0.0
+    private var playTrackingSegmentStartNanos: Long? = null
+    private var playTrackingRecorded: Boolean = false
     private val playbackStateFile = File(context.filesDir, "playback_state.json")
     private val stateWriteLock = Any()
     @Volatile
@@ -158,6 +163,7 @@ class PlaybackController(
         engine.onTrackFinished = { handleTrackFinished() }
         engine.onSeekCompleted = { posSec -> handleNativeSeekCompleted(posSec) }
         engine.onError = { _ ->
+            flushPlayTracking(keepRunning = false)
             _isPlaying.value = false
             stopPeriodicSaveJob()
             releaseWakeLock()
@@ -452,6 +458,11 @@ class PlaybackController(
         acquireWakeLock()
         engine.play()
         _isPlaying.value = true
+        if (playTrackingTrack?.id != _currentTrack.value?.id) {
+            beginPlayTracking(_currentTrack.value, playing = true)
+        } else {
+            startPlayTrackingSegment()
+        }
         startPeriodicSaveJob()
         updateAnchor(playing = true)
         notifyMediaSession()
@@ -462,6 +473,7 @@ class PlaybackController(
         // Cancel sleep timer on manual pause.
         cancelSleepTimer()
         cancelLatencyStabilizationRefresh()
+        flushPlayTracking(keepRunning = false)
         engine.pause()
         _isPlaying.value = false
         stopPeriodicSaveJob()
@@ -482,6 +494,7 @@ class PlaybackController(
      */
     fun pauseForTaskRemoval() {
         cancelSleepTimer()
+        flushPlayTracking(keepRunning = false)
         engine.pause()
         _isPlaying.value = false
         stopPeriodicSaveJob()
@@ -514,6 +527,7 @@ class PlaybackController(
             }
             _sleepTimerEndEpochMs.value = null
             _sleepTimerEndOfTrack.value = false
+            flushPlayTracking(keepRunning = false)
             engine.pause()
             _isPlaying.value = false
             stopPeriodicSaveJob()
@@ -589,6 +603,7 @@ class PlaybackController(
         val q = _queue.value
         if (q.isEmpty()) return
         if (_repeatMode.value == RepeatMode.ONE) {
+            restartPlayTracking(playing = _isPlaying.value)
             seekToSeconds(0.0)
             return
         }
@@ -640,6 +655,7 @@ class PlaybackController(
     }
 
     fun seekToSeconds(seconds: Double) {
+        flushPlayTracking(keepRunning = _isPlaying.value)
         val dur = _durationSec.value
         val clamped = if (dur > 0.0) seconds.coerceIn(0.0, dur) else seconds.coerceAtLeast(0.0)
         engine.seekToSeconds(clamped)
@@ -898,6 +914,7 @@ class PlaybackController(
     }
 
     private fun handleTrackFinished() {
+        flushPlayTracking(keepRunning = false)
         _currentTrack.value?.let { finished ->
             longTrackPositions.remove(finished.id)
         }
@@ -917,8 +934,17 @@ class PlaybackController(
         val q = _queue.value
         if (q.isEmpty()) return
         if (_repeatMode.value == RepeatMode.ONE) {
+            refreshPulseFxModuleState()
+            sessionManager.openSession()
+            focusAndNoisy.requestFocus()
+            focusAndNoisy.registerNoisyReceiver()
+            acquireWakeLock()
+            engine.play()
+            _isPlaying.value = true
+            restartPlayTracking(playing = true)
+            startPeriodicSaveJob()
             seekToSeconds(0.0)
-            play()
+            scheduleLatencyStabilizationRefresh(includeDiagnostics = false)
             return
         }
         val idx = _currentIndex.value
@@ -978,9 +1004,9 @@ class PlaybackController(
         if (ok) {
             acquireWakeLock()
             _isPlaying.value = true
+            beginPlayTracking(track, playing = true)
             startPeriodicSaveJob()
             updateAnchor(positionMs = 0L, playing = true)
-            library.recordPlay(track)
             notifyMediaSession()
             persistStateAsync()
 
@@ -1192,6 +1218,62 @@ class PlaybackController(
                 notifyMediaSession()
             }
         }
+    }
+
+    private fun effectivePlayRate(): Double {
+        val rate = if (_dspSettings.value.globalBypass) 1.0 else _dspSettings.value.speed.toDouble()
+        return if (rate > 0.0 && rate.isFinite()) rate else 1.0
+    }
+
+    private fun playCountThresholdSec(track: Track): Double {
+        val trackDur = if (_currentTrack.value?.id == track.id && _durationSec.value > 0.0) {
+            _durationSec.value
+        } else {
+            track.durationSec
+        }
+        if (trackDur <= 0.0 || !trackDur.isFinite()) return 30.0
+        return (trackDur * 0.5).coerceIn(5.0, 30.0)
+    }
+
+    private fun startPlayTrackingSegment() {
+        if (playTrackingTrack != null && playTrackingSegmentStartNanos == null) {
+            playTrackingSegmentStartNanos = System.nanoTime()
+        }
+    }
+
+    private fun flushPlayTracking(keepRunning: Boolean) {
+        val now = System.nanoTime()
+        val start = playTrackingSegmentStartNanos
+        if (start != null) {
+            val wallDeltaSec = ((now - start).coerceAtLeast(0L)) / 1_000_000_000.0
+            playTrackingAccumSec += wallDeltaSec * effectivePlayRate()
+            playTrackingSegmentStartNanos = null
+        }
+        val track = playTrackingTrack
+        if (!playTrackingRecorded && track != null && playTrackingAccumSec >= playCountThresholdSec(track)) {
+            playTrackingRecorded = true
+            library.recordPlay(track)
+        }
+        if (keepRunning && playTrackingTrack != null) {
+            playTrackingSegmentStartNanos = now
+        }
+    }
+
+    private fun beginPlayTracking(track: Track?, playing: Boolean) {
+        flushPlayTracking(keepRunning = false)
+        playTrackingTrack = track
+        playTrackingAccumSec = 0.0
+        playTrackingRecorded = false
+        playTrackingSegmentStartNanos = if (track != null && playing) System.nanoTime() else null
+    }
+
+    private fun restartPlayTracking(playing: Boolean) {
+        flushPlayTracking(keepRunning = false)
+        val track = _currentTrack.value
+        playTrackingTrack = track
+        playTrackingAccumSec = 0.0
+        playTrackingRecorded = false
+        playTrackingSegmentStartNanos = if (track != null && playing) System.nanoTime() else null
     }
 
     private fun notifyMediaSession() {
