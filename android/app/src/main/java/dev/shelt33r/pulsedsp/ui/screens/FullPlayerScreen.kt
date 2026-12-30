@@ -1752,7 +1752,12 @@ private fun SyncedLyricsList(
                 0L
             }
             val decoderPositionMs = anchor.positionMs + elapsedSourceMs
-            val audibleMs = (decoderPositionMs + offsetMs).coerceAtLeast(0L)
+            val latencySourceMs = if (anchor.isPlaying) {
+                (anchor.outputLatencyMs.coerceIn(0.0, 1500.0) * varispeedRate).toLong()
+            } else {
+                0L
+            }
+            val audibleMs = (decoderPositionMs - latencySourceMs + offsetMs).coerceAtLeast(0L)
 
             val nextIndex = findActiveLyricIndexBinary(lines, audibleMs)
             if (nextIndex != activeLineIndex) {
@@ -1965,7 +1970,12 @@ private fun WordSyncedLyricLine(
             } else {
                 0L
             }
-            val effectiveMs = (anchor.positionMs + elapsedMs + offsetMs).coerceAtLeast(0L)
+            val latencySourceMs = if (anchor.isPlaying) {
+                (anchor.outputLatencyMs.coerceIn(0.0, 1500.0) * rate).toLong()
+            } else {
+                0L
+            }
+            val effectiveMs = (anchor.positionMs + elapsedMs - latencySourceMs + offsetMs).coerceAtLeast(0L)
             var best = -1
             for (i in words.indices) {
                 if (words[i].timeMs <= effectiveMs) best = i else break

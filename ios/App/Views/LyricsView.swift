@@ -396,7 +396,11 @@ private struct SyncedLyricsScrollView: View {
     @discardableResult
     private func syncActiveLine(animated: Bool) -> Int {
         let baseMs = Int((playback.precisePositionSeconds * 1000.0).rounded())
-        let currentMs = max(0, baseMs + currentOffsetMs)
+        let speed = playback.dspSettings.globalBypass ? 1.0 : max(0.5, min(2.0, Double(playback.dspSettings.speed)))
+        let latencyMs = playback.isPlaying
+            ? Int((min(1.5, max(0.0, playback.outputLatencySeconds)) * speed * 1000.0).rounded())
+            : 0
+        let currentMs = max(0, baseMs - latencyMs + currentOffsetMs)
         let next = Self.findActiveLyricIndex(lines: lines, currentMs: currentMs)
         if next != activeLineIndex {
             if animated {
@@ -505,7 +509,12 @@ private struct WordSyncedLyricText: View {
     @MainActor
     @discardableResult
     private func syncActiveWord() -> Int {
-        let effectiveMs = max(0, Int((playback.precisePositionSeconds * 1000.0).rounded()) + offsetMs)
+        let baseMs = Int((playback.precisePositionSeconds * 1000.0).rounded())
+        let speed = playback.dspSettings.globalBypass ? 1.0 : max(0.5, min(2.0, Double(playback.dspSettings.speed)))
+        let latencyMs = playback.isPlaying
+            ? Int((min(1.5, max(0.0, playback.outputLatencySeconds)) * speed * 1000.0).rounded())
+            : 0
+        let effectiveMs = max(0, baseMs - latencyMs + offsetMs)
         var best = -1
         for (idx, w) in words.enumerated() {
             if w.timeMs <= effectiveMs {

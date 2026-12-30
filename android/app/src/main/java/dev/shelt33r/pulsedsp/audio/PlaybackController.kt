@@ -98,6 +98,7 @@ class PlaybackController(
     )
 
     private var duckJob: Job? = null
+    private var latencyRefreshJob: Job? = null
     private var currentFadeMul: Float = 1.0f
 
     private val focusAndNoisy = AudioFocusAndNoisyManager(
@@ -107,12 +108,7 @@ class PlaybackController(
         onDuckChanged = { ducked -> setDucking(ducked) },
         onOutputRouteChanged = {
             engine.onAudioOutputRouteChanged()
-            scope.launch {
-                delay(250)
-                engine.refreshOutputLatency()
-                updateAnchor()
-                refreshDiagnostics()
-            }
+            scheduleLatencyStabilizationRefresh(includeDiagnostics = true)
         }
     )
 
@@ -421,6 +417,32 @@ class PlaybackController(
         }
     }
 
+    private fun scheduleLatencyStabilizationRefresh(includeDiagnostics: Boolean = false) {
+        latencyRefreshJob?.cancel()
+        latencyRefreshJob = scope.launch {
+            delay(250)
+            val lat1 = engine.refreshOutputLatency()
+            if (includeDiagnostics || kotlin.math.abs(lat1 - _playbackAnchor.value.outputLatencyMs) >= 8.0) {
+                updateAnchor(outputLatencyMs = lat1)
+            }
+            if (includeDiagnostics) {
+                refreshDiagnostics()
+            }
+            delay(750)
+            if (_isPlaying.value) {
+                val lat2 = engine.refreshOutputLatency()
+                if (kotlin.math.abs(lat2 - _playbackAnchor.value.outputLatencyMs) >= 8.0) {
+                    updateAnchor(outputLatencyMs = lat2)
+                }
+            }
+        }
+    }
+
+    private fun cancelLatencyStabilizationRefresh() {
+        latencyRefreshJob?.cancel()
+        latencyRefreshJob = null
+    }
+
     fun play() {
         if (_currentTrack.value == null) return
         refreshPulseFxModuleState()
@@ -433,11 +455,13 @@ class PlaybackController(
         startPeriodicSaveJob()
         updateAnchor(playing = true)
         notifyMediaSession()
+        scheduleLatencyStabilizationRefresh(includeDiagnostics = false)
     }
 
     fun pause() {
         // Cancel sleep timer on manual pause.
         cancelSleepTimer()
+        cancelLatencyStabilizationRefresh()
         engine.pause()
         _isPlaying.value = false
         stopPeriodicSaveJob()
@@ -547,6 +571,7 @@ class PlaybackController(
     fun stop() {
         hasUserPlaybackAction = true
         cancelSleepTimer()
+        cancelLatencyStabilizationRefresh()
         engine.stop()
         _isPlaying.value = false
         stopPeriodicSaveJob()
@@ -970,6 +995,7 @@ class PlaybackController(
                 updateAnchor(outputLatencyMs = latencyMs)
                 refreshDiagnostics()
                 notifyMediaSession()
+                scheduleLatencyStabilizationRefresh(includeDiagnostics = false)
             }
         } else {
             _isPlaying.value = false
