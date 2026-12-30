@@ -109,7 +109,7 @@ public:
     void processPostCompressor(float* interleaved, size_t frames) noexcept;
 
     /// Optional A/B Auto Gain Match hooks for staged renderers (iOS AURenderCallback / processFull).
-    /// Returns true if global bypass + gain match handled the block (caller skips compressor/post-compressor).
+    /// Returns true if global bypass handled the block (caller skips compressor/post-compressor).
     bool beginAutoGainMatchBlock(float* interleaved, size_t frames, float& outDrySumSq) noexcept;
     void endAutoGainMatchBlock(const float* interleaved, size_t frames, float drySumSq) noexcept;
 

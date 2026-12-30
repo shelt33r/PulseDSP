@@ -473,12 +473,13 @@ bool DSPPipeline::beginAutoGainMatchBlock(float* interleaved, size_t frames, flo
     if (!interleaved || frames == 0) {
         return false;
     }
+    const bool bypassed = globalBypass_.load(std::memory_order_relaxed);
     if (!autoGainMatch_.load(std::memory_order_relaxed)) {
         matchedDryGain_ = 1.0f;
         smoothedMatchedDryGain_ = 1.0f;
-        return false;
+        return bypassed;
     }
-    if (globalBypass_.load(std::memory_order_relaxed)) {
+    if (bypassed) {
         if (std::fabs(matchedDryGain_ - 1.0f) > 0.01f || std::fabs(smoothedMatchedDryGain_ - 1.0f) > 0.01f) {
             constexpr float kSmooth = 0.005f;
             for (size_t i = 0; i < frames; ++i) {
