@@ -124,22 +124,24 @@ fun ArtworkImage(
     }
 
     val imageBitmap = remember(bmp) { bmp?.asImageBitmap() }
+    val clipShape = remember(cornerRadius) {
+        if (cornerRadius > 0.dp) RoundedCornerShape(cornerRadius) else null
+    }
+    val clippedModifier = if (clipShape != null) modifier.clip(clipShape) else modifier
 
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(ArtworkPlaceholderBrush),
-        contentAlignment = Alignment.Center
-    ) {
-        if (imageBitmap != null) {
-            Image(
-                bitmap = imageBitmap,
-                contentDescription = track?.title,
-                contentScale = ContentScale.Crop,
-                filterQuality = if (thumbnail) FilterQuality.Medium else FilterQuality.High,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
+    if (imageBitmap != null) {
+        Image(
+            bitmap = imageBitmap,
+            contentDescription = track?.title,
+            contentScale = ContentScale.Crop,
+            filterQuality = if (thumbnail) FilterQuality.Low else FilterQuality.High,
+            modifier = clippedModifier
+        )
+    } else {
+        Box(
+            modifier = clippedModifier.background(ArtworkPlaceholderBrush),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
                 contentDescription = null,

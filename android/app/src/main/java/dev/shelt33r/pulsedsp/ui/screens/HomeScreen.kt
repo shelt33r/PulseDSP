@@ -531,7 +531,7 @@ private fun TopArtistCircleCard(
         ArtworkImage(
             library = library,
             track = artistMix.avatarTrack ?: artistMix.tracks.firstOrNull(),
-            cornerRadius = 48.dp,
+            cornerRadius = 0.dp,
             targetSizePx = avatarSizePx,
             modifier = Modifier
                 .size(92.dp)

@@ -306,15 +306,22 @@ fun FullPlayerScreen(
         }
     }
 
+    val dragCornerShapes = remember { Array(19) { idx -> RoundedCornerShape((idx * 2).dp) } }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
                 val dragY = playerDragOffsetY.value
                 translationY = dragY
-                if (dragY > 0f) {
-                    clip = true
-                    shape = RoundedCornerShape((dragY * 0.10f).coerceIn(0f, 36f).dp)
+                if (dragY > 0.5f) {
+                    val bucket = ((dragY * 0.10f) * 0.5f).toInt().coerceIn(0, dragCornerShapes.lastIndex)
+                    if (bucket > 0) {
+                        clip = true
+                        shape = dragCornerShapes[bucket]
+                    } else {
+                        clip = false
+                    }
                 } else {
                     clip = false
                 }
@@ -1084,9 +1091,11 @@ private fun SwipeableArtworkCarousel(
         val cardSizePx = with(density) { artSize.toPx() }
         val gapPx = with(density) { 18.dp.toPx() }
         val stridePx = cardSizePx + gapPx
+        val showNextNeighbor by remember { derivedStateOf { artworkOffsetX.value > 0.5f } }
+        val showPrevNeighbor by remember { derivedStateOf { artworkOffsetX.value < -0.5f } }
 
         // Left neighbor: next track (revealed when swiping right →)
-        if (nextTrackItem != null && artworkOffsetX.value > 0.5f) {
+        if (nextTrackItem != null && showNextNeighbor) {
             ArtworkImage(
                 library = library,
                 track = nextTrackItem,
@@ -1101,7 +1110,7 @@ private fun SwipeableArtworkCarousel(
         }
 
         // Right neighbor: previous track (revealed when swiping left ←)
-        if (prevTrackItem != null && artworkOffsetX.value < -0.5f) {
+        if (prevTrackItem != null && showPrevNeighbor) {
             ArtworkImage(
                 library = library,
                 track = prevTrackItem,
@@ -1116,6 +1125,7 @@ private fun SwipeableArtworkCarousel(
         }
 
         // Center: active track artwork
+        val artworkShape = remember(cornerRadiusDp) { RoundedCornerShape(cornerRadiusDp.dp) }
         ArtworkImage(
             library = library,
             track = track,
@@ -1126,7 +1136,12 @@ private fun SwipeableArtworkCarousel(
                 .graphicsLayer {
                     translationX = artworkOffsetX.value
                 }
-                .shadow(if (isPlaying) 24.dp else 10.dp, RoundedCornerShape(cornerRadiusDp.dp))
+                .shadow(
+                    elevation = 10.dp,
+                    shape = artworkShape,
+                    ambientColor = Color.Black.copy(alpha = 0.25f),
+                    spotColor = Color.Black.copy(alpha = 0.30f)
+                )
         )
     }
 }
@@ -1853,20 +1868,7 @@ private fun SyncedLyricsList(
             horizontalAlignment = if (isCentered) Alignment.CenterHorizontally else Alignment.Start,
             modifier = Modifier
                 .fillMaxSize()
-                .nestedScroll(nestedConn)
-                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .drawWithCache {
-                    val maskBrush = Brush.verticalGradient(
-                        0.00f to Color.Transparent,
-                        0.10f to Color.Black,
-                        0.88f to Color.Black,
-                        1.00f to Color.Transparent
-                    )
-                    onDrawWithContent {
-                        drawContent()
-                        drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
-                    }
-                },
+                .nestedScroll(nestedConn),
             contentPadding = PaddingValues(top = topPad, bottom = bottomPad, start = 24.dp, end = 24.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
@@ -1877,6 +1879,22 @@ private fun SyncedLyricsList(
             ) { index, line ->
                 val isActive = index == activeLineIndex
                 val distance = if (activeLineIndex >= 0) abs(index - activeLineIndex) else 2
+                val edgeAlphaProvider: () -> Float = remember(listState, index) {
+                    {
+                        val info = listState.layoutInfo
+                        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+                        if (item == null) {
+                            1f
+                        } else {
+                            val vpStart = info.viewportStartOffset
+                            val vpHeight = (info.viewportEndOffset - vpStart).coerceAtLeast(1).toFloat()
+                            val centerNorm = ((item.offset + item.size * 0.5f) - vpStart) / vpHeight
+                            val topFade = (centerNorm / 0.12f).coerceIn(0f, 1f)
+                            val bottomFade = ((1f - centerNorm) / 0.14f).coerceIn(0f, 1f)
+                            minOf(topFade, bottomFade)
+                        }
+                    }
+                }
                 CenteredLyricLine(
                     line = line,
                     isActive = isActive,
@@ -1886,6 +1904,7 @@ private fun SyncedLyricsList(
                     lyricsFontOption = lyricsFontOption,
                     lyricsFontSizeSp = lyricsFontSizeSp,
                     lyricsAlignment = lyricsAlignment,
+                    edgeAlpha = edgeAlphaProvider,
                     onClick = {
                         line.timeMs?.let { tappedMs ->
                             userScrollPauseUntilMs = 0L
@@ -1972,6 +1991,7 @@ private fun WordSyncedLyricLine(
     lyricsFontOption: LyricsFontOption,
     lyricsFontSizeSp: Float,
     lyricsAlignment: LyricsAlignmentOption,
+    edgeAlpha: () -> Float = { 1f },
     onClick: () -> Unit
 ) {
     val anchor by playback.playbackAnchor.collectAsState()
@@ -2043,6 +2063,9 @@ private fun WordSyncedLyricLine(
         textAlign = if (isCentered) TextAlign.Center else TextAlign.Start,
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                alpha = edgeAlpha()
+            }
             .clickable(onClick = onClick)
     )
 }
@@ -2057,6 +2080,7 @@ private fun CenteredLyricLine(
     lyricsFontOption: LyricsFontOption,
     lyricsFontSizeSp: Float,
     lyricsAlignment: LyricsAlignmentOption,
+    edgeAlpha: () -> Float = { 1f },
     onClick: () -> Unit
 ) {
     val words = line.words
@@ -2068,6 +2092,7 @@ private fun CenteredLyricLine(
             lyricsFontOption = lyricsFontOption,
             lyricsFontSizeSp = lyricsFontSizeSp,
             lyricsAlignment = lyricsAlignment,
+            edgeAlpha = edgeAlpha,
             onClick = onClick
         )
         return
@@ -2105,7 +2130,7 @@ private fun CenteredLyricLine(
                 val s = animScaleState.value
                 scaleX = s
                 scaleY = s
-                alpha = animAlphaState.value
+                alpha = animAlphaState.value * edgeAlpha()
                 transformOrigin = TransformOrigin(if (isCentered) 0.5f else 0.0f, 0.5f)
             }
             .clickable(onClick = onClick)

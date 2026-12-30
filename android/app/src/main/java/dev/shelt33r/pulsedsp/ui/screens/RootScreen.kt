@@ -772,8 +772,14 @@ fun RootScreen(
         // Full-Screen Player Modal
         AnimatedVisibility(
             visible = isPlayerOpen,
-            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+            enter = slideInVertically(
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                initialOffsetY = { it }
+            ),
+            exit = slideOutVertically(
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                targetOffsetY = { it }
+            )
         ) {
             FullPlayerScreen(
                 library = library,
