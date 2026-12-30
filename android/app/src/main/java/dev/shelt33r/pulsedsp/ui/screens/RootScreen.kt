@@ -124,6 +124,42 @@ private data class HomePlaylistTarget(
     val tracks: List<Track>
 )
 
+private sealed interface RootRoute {
+    val depth: Int
+
+    data class Tab(val tab: AppTab) : RootRoute {
+        override val depth: Int = 0
+    }
+
+    data object HomeSearch : RootRoute {
+        override val depth: Int = 1
+    }
+
+    data class HomePlaylist(val target: HomePlaylistTarget) : RootRoute {
+        override val depth: Int = 1
+    }
+
+    data class Collection(val collection: LibraryCollection) : RootRoute {
+        override val depth: Int = 1
+    }
+
+    data class Artist(val artistName: String) : RootRoute {
+        override val depth: Int = 1
+    }
+
+    data class FolderDetail(val folder: FolderSelection) : RootRoute {
+        override val depth: Int = 2
+    }
+
+    data class AlbumDetail(val albumKey: String) : RootRoute {
+        override val depth: Int = 2
+    }
+
+    data class PlaylistDetail(val playlistId: String) : RootRoute {
+        override val depth: Int = 2
+    }
+}
+
 @Composable
 fun RootScreen(
     library: LibraryManager,
@@ -323,167 +359,158 @@ fun RootScreen(
         }
       Box(modifier = Modifier.weight(1f).fillMaxSize()) {
         // Main Tab / Collection Content (smooth iOS-style push/pop transitions)
-        val navDepth = when {
-            isHomeSearchOpen -> 1
-            selectedTab == AppTab.HOME && activeHomePlaylist != null -> 1
+        val currentRoute: RootRoute = when {
             selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE -> {
-                if (selectedFolder != null || selectedAlbumKey != null || selectedPlaylistId != null) 2 else 1
+                when (activeCollection) {
+                    LibraryCollection.FOLDERS -> selectedFolder?.let { RootRoute.FolderDetail(it) }
+                        ?: RootRoute.Collection(LibraryCollection.FOLDERS)
+                    LibraryCollection.PLAYLISTS -> selectedPlaylistId?.let { RootRoute.PlaylistDetail(it) }
+                        ?: RootRoute.Collection(LibraryCollection.PLAYLISTS)
+                    LibraryCollection.ALBUMS -> selectedAlbumKey?.let { RootRoute.AlbumDetail(it) }
+                        ?: RootRoute.Collection(LibraryCollection.ALBUMS)
+                    LibraryCollection.ARTIST -> RootRoute.Artist(selectedArtistName.orEmpty())
+                    LibraryCollection.ON_DEVICE, LibraryCollection.FAVORITES -> RootRoute.Collection(activeCollection)
+                    LibraryCollection.NONE -> RootRoute.Tab(selectedTab)
+                }
             }
-            else -> 0
+            isHomeSearchOpen -> RootRoute.HomeSearch
+            selectedTab == AppTab.HOME && activeHomePlaylist != null -> RootRoute.HomePlaylist(activeHomePlaylist!!)
+            else -> RootRoute.Tab(selectedTab)
         }
-        val navRouteKey = Triple(
-            selectedTab to isHomeSearchOpen,
-            (if (selectedTab == AppTab.LIBRARY) activeCollection else LibraryCollection.NONE) to (activeHomePlaylist != null),
-            navDepth
-        )
         AnimatedContent(
-            targetState = navRouteKey,
+            targetState = currentRoute,
             transitionSpec = {
-                val fromDepth = initialState.third
-                val toDepth = targetState.third
-                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 210, easing = FastOutSlowInEasing)
-                val fadeSpec = tween<Float>(durationMillis = 170, easing = FastOutSlowInEasing)
+                val fromDepth = initialState.depth
+                val toDepth = targetState.depth
+                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
                 when {
                     toDepth > fromDepth -> {
-                        // Push: new screen slides in on top from right; old slides slightly left (no double alpha layer)
-                        ((slideInHorizontally(slideSpec) { it / 4 } + fadeIn(fadeSpec)) togetherWith
-                            slideOutHorizontally(slideSpec) { -it / 8 })
-                            .using(null)
-                            .apply { targetContentZIndex = 1f }
+                        if (screenBlurEnabled) {
+                            // Full side-by-side slide so transparent screens over the shared backdrop never overlap
+                            (slideInHorizontally(slideSpec) { it } togetherWith
+                                slideOutHorizontally(slideSpec) { -it })
+                                .using(null)
+                                .apply { targetContentZIndex = toDepth.toFloat() }
+                        } else {
+                            // Crisp opaque iOS-style push (no alpha blending between screens)
+                            (slideInHorizontally(slideSpec) { it } togetherWith
+                                slideOutHorizontally(slideSpec) { -it / 4 })
+                                .using(null)
+                                .apply { targetContentZIndex = toDepth.toFloat() }
+                        }
                     }
                     toDepth < fromDepth -> {
-                        // Pop: old screen slides out on top to right; real previous screen glides back from left
-                        (slideInHorizontally(slideSpec) { -it / 8 } togetherWith
-                            (slideOutHorizontally(slideSpec) { it / 4 } + fadeOut(fadeSpec)))
-                            .using(null)
-                            .apply { targetContentZIndex = 0f }
+                        if (screenBlurEnabled) {
+                            // Full side-by-side slide so transparent screens over the shared backdrop never overlap
+                            (slideInHorizontally(slideSpec) { -it } togetherWith
+                                slideOutHorizontally(slideSpec) { it })
+                                .using(null)
+                                .apply { targetContentZIndex = toDepth.toFloat() }
+                        } else {
+                            // Crisp opaque iOS-style pop (no alpha blending between screens)
+                            (slideInHorizontally(slideSpec) { -it / 4 } togetherWith
+                                slideOutHorizontally(slideSpec) { it })
+                                .using(null)
+                                .apply { targetContentZIndex = toDepth.toFloat() }
+                        }
                     }
                     else -> {
-                        (fadeIn(tween(150)) togetherWith fadeOut(tween(120))).using(null)
+                        // Non-overlapping quick crossfade for tab switches so text doesn't double
+                        (fadeIn(tween(110, delayMillis = 55, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(65, easing = FastOutSlowInEasing)))
+                            .using(null)
+                            .apply { targetContentZIndex = toDepth.toFloat() }
                     }
                 }
             },
             label = "rootNavTransition"
         ) { route ->
-        val routeTab = route.first.first
-        val routeSearchOpen = route.first.second
-        val routeCollection = route.second.first
-        val routeHasHomePlaylist = route.second.second
-        if (routeTab == AppTab.LIBRARY && routeCollection != LibraryCollection.NONE) {
-            val onCollectionBack: () -> Unit = {
-                when (routeCollection) {
-                    LibraryCollection.FOLDERS -> if (selectedFolder != null) selectedFolder = null else activeCollection = LibraryCollection.NONE
-                    LibraryCollection.PLAYLISTS -> if (selectedPlaylistId != null) selectedPlaylistId = null else activeCollection = LibraryCollection.NONE
-                    LibraryCollection.ALBUMS -> if (selectedAlbumKey != null) selectedAlbumKey = null else activeCollection = LibraryCollection.NONE
-                    LibraryCollection.ARTIST -> {
+        val swipeBackEnabled = (route == currentRoute) && !isPlayerOpen && !isDspOpen && !isSettingsOpen
+        when (route) {
+            is RootRoute.FolderDetail -> {
+                SwipeBackContainer(
+                    enabled = swipeBackEnabled,
+                    onBack = { selectedFolder = null }
+                ) {
+                    val folderTracks = remember(tracks, route.folder.treeUri) {
+                        library.tracksForFolder(route.folder.treeUri, tracks)
+                    }
+                    TrackCollectionScreen(
+                        title = route.folder.displayName,
+                        tracks = folderTracks,
+                        showSortPicker = true,
+                        library = library,
+                        playback = playback,
+                        bottomContentPadding = bottomContentPadding,
+                        onBack = { selectedFolder = null },
+                        onOpenLrcEditor = { lrcEditorTrack = it },
+                        onOpenDSP = { isDspOpen = true },
+                        oledMode = playlistOledMode
+                    )
+                }
+            }
+            is RootRoute.PlaylistDetail -> {
+                SwipeBackContainer(
+                    enabled = swipeBackEnabled,
+                    onBack = { selectedPlaylistId = null }
+                ) {
+                    PlaylistDetailScreen(
+                        playlistId = route.playlistId,
+                        library = library,
+                        playback = playback,
+                        playlistManager = library.playlistManager,
+                        bottomContentPadding = bottomContentPadding,
+                        onBack = { selectedPlaylistId = null },
+                        onOpenLrcEditor = { lrcEditorTrack = it },
+                        onOpenDSP = { isDspOpen = true }
+                    )
+                }
+            }
+            is RootRoute.AlbumDetail -> {
+                SwipeBackContainer(
+                    enabled = swipeBackEnabled,
+                    onBack = { selectedAlbumKey = null }
+                ) {
+                    val albumsVersion by library.albumsVersion.collectAsState()
+                    val album = remember(route.albumKey, albumsVersion) {
+                        library.albumGroup(route.albumKey, tracks)
+                    }
+                    val syncedAlbumTracks = remember(tracks, album) {
+                        val list = album?.tracks ?: emptyList()
+                        if (list.isEmpty()) emptyList()
+                        else {
+                            val byId = tracks.associateBy { it.id }
+                            list.map { byId[it.id] ?: it }
+                        }
+                    }
+                    TrackCollectionScreen(
+                        title = album?.title ?: route.albumKey,
+                        tracks = syncedAlbumTracks,
+                        showSortPicker = false,
+                        library = library,
+                        playback = playback,
+                        bottomContentPadding = bottomContentPadding,
+                        onBack = { selectedAlbumKey = null },
+                        onOpenLrcEditor = { lrcEditorTrack = it },
+                        onOpenDSP = { isDspOpen = true },
+                        oledMode = playlistOledMode,
+                        artworkTrack = album?.coverTrack
+                    )
+                }
+            }
+            is RootRoute.Artist -> {
+                SwipeBackContainer(
+                    enabled = swipeBackEnabled,
+                    onBack = {
                         selectedArtistName = null
                         activeCollection = LibraryCollection.NONE
                     }
-                    else -> activeCollection = LibraryCollection.NONE
-                }
-            }
-            SwipeBackContainer(
-                enabled = !isPlayerOpen && !isDspOpen && !isSettingsOpen,
-                onBack = onCollectionBack
-            ) {
-            when (routeCollection) {
-                LibraryCollection.FOLDERS -> {
-                    val folderTarget = selectedFolder
-                    if (folderTarget != null) {
-                        val folderTracks = remember(tracks, folderTarget.treeUri) {
-                            library.tracksForFolder(folderTarget.treeUri, tracks)
-                        }
-                        TrackCollectionScreen(
-                            title = folderTarget.displayName,
-                            tracks = folderTracks,
-                            showSortPicker = true,
-                            library = library,
-                            playback = playback,
-                            bottomContentPadding = bottomContentPadding,
-                            onBack = { selectedFolder = null },
-                            onOpenLrcEditor = { lrcEditorTrack = it },
-                            onOpenDSP = { isDspOpen = true },
-                            oledMode = playlistOledMode
-                        )
-                    } else {
-                        LibraryFoldersScreen(
-                            library = library,
-                            bottomContentPadding = bottomContentPadding,
-                            onBack = { activeCollection = LibraryCollection.NONE },
-                            onOpenFolder = { treeUri, displayName ->
-                                selectedFolder = FolderSelection(treeUri, displayName)
-                            },
-                            onOpenFolderPicker = { folderPickerLauncher.launch(null) }
-                        )
+                ) {
+                    val artistTracks = remember(tracks, route.artistName) {
+                        library.tracksForArtist(route.artistName, tracks)
                     }
-                }
-                LibraryCollection.PLAYLISTS -> {
-                    val pid = selectedPlaylistId
-                    if (pid != null) {
-                        PlaylistDetailScreen(
-                            playlistId = pid,
-                            library = library,
-                            playback = playback,
-                            playlistManager = library.playlistManager,
-                            bottomContentPadding = bottomContentPadding,
-                            onBack = { selectedPlaylistId = null },
-                            onOpenLrcEditor = { lrcEditorTrack = it },
-                            onOpenDSP = { isDspOpen = true }
-                        )
-                    } else {
-                        LibraryPlaylistsScreen(
-                            library = library,
-                            playlistManager = library.playlistManager,
-                            bottomContentPadding = bottomContentPadding,
-                            onBack = { activeCollection = LibraryCollection.NONE },
-                            onOpenPlaylist = { id -> selectedPlaylistId = id }
-                        )
-                    }
-                }
-                LibraryCollection.ALBUMS -> {
-                    val albumKey = selectedAlbumKey
-                    if (albumKey != null) {
-                        val albumsVersion by library.albumsVersion.collectAsState()
-                        val album = remember(albumKey, albumsVersion) {
-                            library.albumGroup(albumKey, tracks)
-                        }
-                        val syncedAlbumTracks = remember(tracks, album) {
-                            val list = album?.tracks ?: emptyList()
-                            if (list.isEmpty()) emptyList()
-                            else {
-                                val byId = tracks.associateBy { it.id }
-                                list.map { byId[it.id] ?: it }
-                            }
-                        }
-                        TrackCollectionScreen(
-                            title = album?.title ?: albumKey,
-                            tracks = syncedAlbumTracks,
-                            showSortPicker = false,
-                            library = library,
-                            playback = playback,
-                            bottomContentPadding = bottomContentPadding,
-                            onBack = { selectedAlbumKey = null },
-                            onOpenLrcEditor = { lrcEditorTrack = it },
-                            onOpenDSP = { isDspOpen = true },
-                            oledMode = playlistOledMode,
-                            artworkTrack = album?.coverTrack
-                        )
-                    } else {
-                        LibraryAlbumsScreen(
-                            library = library,
-                            bottomContentPadding = bottomContentPadding,
-                            onBack = { activeCollection = LibraryCollection.NONE },
-                            onOpenAlbum = { key -> selectedAlbumKey = key }
-                        )
-                    }
-                }
-                LibraryCollection.ARTIST -> {
-                    val artistName = selectedArtistName ?: ""
-                    val artistTracks = remember(tracks, artistName) {
-                        library.tracksForArtist(artistName, tracks)
-                    }
-                    val displayArtist = remember(artistTracks, artistName) {
-                        artistTracks.firstNotNullOfOrNull { LibraryManager.validArtistName(it.artist) } ?: artistName
+                    val displayArtist = remember(artistTracks, route.artistName) {
+                        artistTracks.firstNotNullOfOrNull { LibraryManager.validArtistName(it.artist) } ?: route.artistName
                     }
                     val coverTrack = remember(artistTracks) {
                         artistTracks.firstOrNull { it.artworkFileName != null } ?: artistTracks.firstOrNull()
@@ -505,131 +532,157 @@ fun RootScreen(
                         artworkTrack = coverTrack
                     )
                 }
-                LibraryCollection.ON_DEVICE, LibraryCollection.FAVORITES -> {
-                    val collectionTitle = if (routeCollection == LibraryCollection.ON_DEVICE) s.onThisDevice else s.favorites
-                    val collectionTracks = remember(tracks, routeCollection) {
-                        if (routeCollection == LibraryCollection.ON_DEVICE) tracks else library.favoriteTracks(tracks)
+            }
+            is RootRoute.Collection -> {
+                SwipeBackContainer(
+                    enabled = swipeBackEnabled,
+                    onBack = { activeCollection = LibraryCollection.NONE }
+                ) {
+                    when (route.collection) {
+                        LibraryCollection.FOLDERS -> {
+                            LibraryFoldersScreen(
+                                library = library,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { activeCollection = LibraryCollection.NONE },
+                                onOpenFolder = { treeUri, displayName ->
+                                    selectedFolder = FolderSelection(treeUri, displayName)
+                                },
+                                onOpenFolderPicker = { folderPickerLauncher.launch(null) }
+                            )
+                        }
+                        LibraryCollection.PLAYLISTS -> {
+                            LibraryPlaylistsScreen(
+                                library = library,
+                                playlistManager = library.playlistManager,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { activeCollection = LibraryCollection.NONE },
+                                onOpenPlaylist = { id -> selectedPlaylistId = id }
+                            )
+                        }
+                        LibraryCollection.ALBUMS -> {
+                            LibraryAlbumsScreen(
+                                library = library,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { activeCollection = LibraryCollection.NONE },
+                                onOpenAlbum = { key -> selectedAlbumKey = key }
+                            )
+                        }
+                        LibraryCollection.ON_DEVICE, LibraryCollection.FAVORITES -> {
+                            val collectionTitle = if (route.collection == LibraryCollection.ON_DEVICE) s.onThisDevice else s.favorites
+                            val collectionTracks = remember(tracks, route.collection) {
+                                if (route.collection == LibraryCollection.ON_DEVICE) tracks else library.favoriteTracks(tracks)
+                            }
+                            TrackCollectionScreen(
+                                title = collectionTitle,
+                                tracks = collectionTracks,
+                                showSortPicker = route.collection == LibraryCollection.ON_DEVICE,
+                                library = library,
+                                playback = playback,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { activeCollection = LibraryCollection.NONE },
+                                onOpenLrcEditor = { lrcEditorTrack = it },
+                                onOpenDSP = { isDspOpen = true },
+                                oledMode = playlistOledMode
+                            )
+                        }
+                        LibraryCollection.ARTIST, LibraryCollection.NONE -> Unit
+                    }
+                }
+            }
+            RootRoute.HomeSearch -> {
+                SearchScreen(
+                    library = library,
+                    playback = playback,
+                    bottomContentPadding = bottomContentPadding,
+                    onBack = { isHomeSearchOpen = false },
+                    onOpenLrcEditor = { lrcEditorTrack = it },
+                    onOpenDSP = { isDspOpen = true }
+                )
+            }
+            is RootRoute.HomePlaylist -> {
+                SwipeBackContainer(
+                    enabled = swipeBackEnabled,
+                    onBack = { activeHomePlaylist = null }
+                ) {
+                    val syncedTracks = remember(tracks, route.target) {
+                        val byId = tracks.associateBy { it.id }
+                        route.target.tracks.mapNotNull { byId[it.id] ?: it }
                     }
                     TrackCollectionScreen(
-                        title = collectionTitle,
-                        tracks = collectionTracks,
-                        showSortPicker = routeCollection == LibraryCollection.ON_DEVICE,
+                        title = route.target.title,
+                        tracks = syncedTracks,
+                        showSortPicker = false,
                         library = library,
                         playback = playback,
                         bottomContentPadding = bottomContentPadding,
-                        onBack = { activeCollection = LibraryCollection.NONE },
+                        onBack = { activeHomePlaylist = null },
                         onOpenLrcEditor = { lrcEditorTrack = it },
                         onOpenDSP = { isDspOpen = true },
                         oledMode = playlistOledMode
                     )
                 }
-                LibraryCollection.NONE -> Unit
             }
-            }
-        } else if (routeSearchOpen) {
-            SearchScreen(
-                library = library,
-                playback = playback,
-                bottomContentPadding = bottomContentPadding,
-                onBack = { isHomeSearchOpen = false },
-                onOpenLrcEditor = { lrcEditorTrack = it },
-                onOpenDSP = { isDspOpen = true }
-            )
-        } else if (routeTab == AppTab.HOME && routeHasHomePlaylist && activeHomePlaylist != null) {
-            val playlist = activeHomePlaylist!!
-            val syncedTracks = remember(tracks, playlist) {
-                val byId = tracks.associateBy { it.id }
-                playlist.tracks.mapNotNull { byId[it.id] ?: it }
-            }
-            TrackCollectionScreen(
-                title = playlist.title,
-                tracks = syncedTracks,
-                showSortPicker = false,
-                library = library,
-                playback = playback,
-                bottomContentPadding = bottomContentPadding,
-                onBack = { activeHomePlaylist = null },
-                onOpenLrcEditor = { lrcEditorTrack = it },
-                onOpenDSP = { isDspOpen = true },
-                oledMode = playlistOledMode
-            )
-        } else {
-            when (routeTab) {
-                AppTab.HOME -> HomeScreen(
-                    library = library,
-                    playback = playback,
-                    customHomeTitle = customHomeTitle,
-                    bottomContentPadding = bottomContentPadding,
-                    onOpenSearch = { isHomeSearchOpen = true },
-                    onOpenFolderPicker = { folderPickerLauncher.launch(null) },
-                    onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
-                    onOpenAllTracks = {
-                        selectedTab = AppTab.LIBRARY
-                        selectedFolder = null
-                        activeCollection = LibraryCollection.ON_DEVICE
-                    },
-                    onOpenPlaylist = { title, list ->
-                        activeHomePlaylist = HomePlaylistTarget(title, list)
-                    }
-                )
-                AppTab.LIBRARY -> LibraryScreen(
-                    library = library,
-                    playback = playback,
-                    bottomContentPadding = bottomContentPadding,
-                    onOpenOnDevice = {
-                        selectedFolder = null
-                        activeCollection = LibraryCollection.ON_DEVICE
-                    },
-                    onOpenFavorites = {
-                        selectedFolder = null
-                        selectedAlbumKey = null
-                        selectedArtistName = null
-                        selectedPlaylistId = null
-                        activeCollection = LibraryCollection.FAVORITES
-                    },
-                    onOpenPlaylists = {
-                        selectedFolder = null
-                        selectedAlbumKey = null
-                        selectedArtistName = null
-                        selectedPlaylistId = null
-                        activeCollection = LibraryCollection.PLAYLISTS
-                    },
-                    onOpenAlbums = {
-                        selectedFolder = null
-                        selectedAlbumKey = null
-                        selectedArtistName = null
-                        activeCollection = LibraryCollection.ALBUMS
-                    },
-                    onOpenFolders = {
-                        selectedFolder = null
-                        selectedAlbumKey = null
-                        selectedArtistName = null
-                        activeCollection = LibraryCollection.FOLDERS
-                    },
-                    onOpenFolderPicker = { folderPickerLauncher.launch(null) },
-                    onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
-                    onOpenSettings = { isSettingsOpen = true },
-                    onOpenSearch = { isHomeSearchOpen = true },
-                    onOpenLrcEditor = { lrcEditorTrack = it },
-                    onOpenDSP = { isDspOpen = true }
-                )
-                AppTab.SETTINGS -> HomeScreen(
-                    library = library,
-                    playback = playback,
-                    customHomeTitle = customHomeTitle,
-                    bottomContentPadding = bottomContentPadding,
-                    onOpenSearch = { isHomeSearchOpen = true },
-                    onOpenFolderPicker = { folderPickerLauncher.launch(null) },
-                    onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
-                    onOpenAllTracks = {
-                        selectedTab = AppTab.LIBRARY
-                        selectedFolder = null
-                        activeCollection = LibraryCollection.ON_DEVICE
-                    },
-                    onOpenPlaylist = { title, list ->
-                        activeHomePlaylist = HomePlaylistTarget(title, list)
-                    }
-                )
+            is RootRoute.Tab -> {
+                when (route.tab) {
+                    AppTab.HOME, AppTab.SETTINGS -> HomeScreen(
+                        library = library,
+                        playback = playback,
+                        customHomeTitle = customHomeTitle,
+                        bottomContentPadding = bottomContentPadding,
+                        onOpenSearch = { isHomeSearchOpen = true },
+                        onOpenFolderPicker = { folderPickerLauncher.launch(null) },
+                        onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
+                        onOpenAllTracks = {
+                            selectedTab = AppTab.LIBRARY
+                            selectedFolder = null
+                            activeCollection = LibraryCollection.ON_DEVICE
+                        },
+                        onOpenPlaylist = { title, list ->
+                            activeHomePlaylist = HomePlaylistTarget(title, list)
+                        }
+                    )
+                    AppTab.LIBRARY -> LibraryScreen(
+                        library = library,
+                        playback = playback,
+                        bottomContentPadding = bottomContentPadding,
+                        onOpenOnDevice = {
+                            selectedFolder = null
+                            activeCollection = LibraryCollection.ON_DEVICE
+                        },
+                        onOpenFavorites = {
+                            selectedFolder = null
+                            selectedAlbumKey = null
+                            selectedArtistName = null
+                            selectedPlaylistId = null
+                            activeCollection = LibraryCollection.FAVORITES
+                        },
+                        onOpenPlaylists = {
+                            selectedFolder = null
+                            selectedAlbumKey = null
+                            selectedArtistName = null
+                            selectedPlaylistId = null
+                            activeCollection = LibraryCollection.PLAYLISTS
+                        },
+                        onOpenAlbums = {
+                            selectedFolder = null
+                            selectedAlbumKey = null
+                            selectedArtistName = null
+                            activeCollection = LibraryCollection.ALBUMS
+                        },
+                        onOpenFolders = {
+                            selectedFolder = null
+                            selectedAlbumKey = null
+                            selectedArtistName = null
+                            activeCollection = LibraryCollection.FOLDERS
+                        },
+                        onOpenFolderPicker = { folderPickerLauncher.launch(null) },
+                        onOpenImportFile = { fileImportLauncher.launch(arrayOf("audio/*")) },
+                        onOpenSettings = { isSettingsOpen = true },
+                        onOpenSearch = { isHomeSearchOpen = true },
+                        onOpenLrcEditor = { lrcEditorTrack = it },
+                        onOpenDSP = { isDspOpen = true }
+                    )
+                }
             }
         }
         }

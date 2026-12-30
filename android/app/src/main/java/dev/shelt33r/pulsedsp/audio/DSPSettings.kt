@@ -25,6 +25,16 @@ enum class ReplayGainMode(val rawValue: Int) {
     }
 }
 
+enum class PulseFxCompatMode(val rawValue: Int) {
+    AUTO_BYPASS(0),
+    INDEPENDENT(1);
+
+    companion object {
+        fun fromRaw(raw: Int): PulseFxCompatMode =
+            entries.firstOrNull { it.rawValue == raw } ?: AUTO_BYPASS
+    }
+}
+
 data class CompressorPresetParams(
     val thresholdDb: Float,
     val ratio: Float,
@@ -73,7 +83,8 @@ data class DSPSettings(
     val replayGainMode: ReplayGainMode = ReplayGainMode.OFF,
     val replayGainPreampDb: Float = 0.0f,
     val globalBypass: Boolean = false,
-    val audioBackend: AudioBackendOption = AudioBackendOption.AUTO_AAUDIO
+    val audioBackend: AudioBackendOption = AudioBackendOption.AUTO_AAUDIO,
+    val pulseFxCompatMode: PulseFxCompatMode = PulseFxCompatMode.AUTO_BYPASS
 ) {
     val isEqFlat: Boolean
         get() = eqBands.all { kotlin.math.abs(it) < 0.05f }
@@ -125,7 +136,8 @@ data class DSPSettings(
                     replayGainMode = ReplayGainMode.fromRaw(obj.optInt("replayGainMode", 0)),
                     replayGainPreampDb = obj.optDouble("replayGainPreampDb", 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(-12f, 12f) else 0f },
                     globalBypass = obj.optBoolean("globalBypass", false),
-                    audioBackend = AudioBackendOption.fromRaw(obj.optInt("audioBackend", 0))
+                    audioBackend = AudioBackendOption.fromRaw(obj.optInt("audioBackend", 0)),
+                    pulseFxCompatMode = PulseFxCompatMode.fromRaw(obj.optInt("pulseFxCompatMode", 0))
                 )
             } catch (_: Throwable) {
                 DSPSettings()
@@ -156,6 +168,7 @@ data class DSPSettings(
             put("replayGainPreampDb", replayGainPreampDb.toDouble())
             put("globalBypass", globalBypass)
             put("audioBackend", audioBackend.rawValue)
+            put("pulseFxCompatMode", pulseFxCompatMode.rawValue)
         }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()

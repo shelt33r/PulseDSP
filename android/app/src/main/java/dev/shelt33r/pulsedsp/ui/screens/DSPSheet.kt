@@ -61,6 +61,7 @@ import dev.shelt33r.pulsedsp.audio.AudioBackendOption
 import dev.shelt33r.pulsedsp.audio.BuiltInCompressorPreset
 import dev.shelt33r.pulsedsp.audio.DSPSettings
 import dev.shelt33r.pulsedsp.audio.PlaybackController
+import dev.shelt33r.pulsedsp.audio.PulseFxCompatMode
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import dev.shelt33r.pulsedsp.ui.theme.oledCardBorder
@@ -77,6 +78,13 @@ fun DSPSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dsp by playback.dspSettings.collectAsState()
     val diag by playback.diagnostics.collectAsState()
+    val pulseFxDetected by playback.isPulseFxModuleDetected.collectAsState()
+    val pulseFxAutoBypassed by playback.isAutoBypassedByPulseFx.collectAsState()
+
+    // One-shot check when DSP sheet opens (zero background polling).
+    LaunchedEffect(Unit) {
+        playback.refreshPulseFxModuleState()
+    }
 
     var showEQDetails by remember { mutableStateOf(false) }
     var showCompDetails by remember { mutableStateOf(true) }
@@ -144,6 +152,24 @@ fun DSPSheet(
                     .padding(top = 14.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
+
+            if (pulseFxAutoBypassed) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PulseTheme.Accent.copy(alpha = 0.16f))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        text = s.pulseFxActiveBanner,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = Color.White,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
 
             // Section 1: Varispeed
             DspSection(
@@ -737,6 +763,64 @@ fun DSPSheet(
             }
 
             // Section 5: Android Output Backend & Root DSP (JamesDSP / ViPER4Android / Dolby Atmos)
+            DspSection(
+                title = s.pulseFxCompatSection,
+                footer = s.pulseFxCompatFooter
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    PulseFxCompatMode.entries.forEach { option ->
+                        val selected = dsp.pulseFxCompatMode == option
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) PulseTheme.Accent else Color.Transparent)
+                                .clickable {
+                                    playback.updateDspSettings { it.copy(pulseFxCompatMode = option) }
+                                }
+                                .padding(vertical = 9.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = when (option) {
+                                    PulseFxCompatMode.AUTO_BYPASS -> s.pulseFxCompatAutoBypass
+                                    PulseFxCompatMode.INDEPENDENT -> s.pulseFxCompatIndependent
+                                },
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("PulseFX-CoreDSP-Module", fontSize = 14.sp, color = PulseTheme.SecondaryText)
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = if (pulseFxDetected) s.pulseFxStatusDetected else s.pulseFxStatusNotDetected,
+                        style = PulseTheme.TechMonoStyle.copy(fontSize = 13.sp),
+                        color = if (pulseFxDetected) Color(0xFF4ADE80) else PulseTheme.SecondaryText
+                    )
+                }
+            }
+
+            // Section 6: Android Output Backend & Root DSP (JamesDSP / ViPER4Android / Dolby Atmos)
             DspSection(
                 title = s.audioOutputSection,
                 footer = "${s.audioOutputFooter} AudioSessionId: ${diag.audioSessionId}."

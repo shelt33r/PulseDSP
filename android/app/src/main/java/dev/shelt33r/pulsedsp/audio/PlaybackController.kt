@@ -80,6 +80,12 @@ class PlaybackController(
     private val _dspSettings = MutableStateFlow(DSPSettings.load(context))
     val dspSettings: StateFlow<DSPSettings> = _dspSettings.asStateFlow()
 
+    private val _isPulseFxModuleDetected = MutableStateFlow(false)
+    val isPulseFxModuleDetected: StateFlow<Boolean> = _isPulseFxModuleDetected.asStateFlow()
+
+    private val _isAutoBypassedByPulseFx = MutableStateFlow(false)
+    val isAutoBypassedByPulseFx: StateFlow<Boolean> = _isAutoBypassedByPulseFx.asStateFlow()
+
     private val engine = NativeAudioEngine(
         sessionId = sessionManager.audioSessionId,
         useOpenSLES = _dspSettings.value.audioBackend == AudioBackendOption.COMPAT_OPENSL_ES
@@ -162,6 +168,7 @@ class PlaybackController(
             engine.setExternalEffectSessionState(isActive, 0.0)
             updateAnchor()
         }
+        refreshPulseFxModuleState()
         applyDspToEngine(_dspSettings.value)
         focusAndNoisy.registerAudioDeviceCallback()
         refreshDiagnostics()
@@ -412,6 +419,7 @@ class PlaybackController(
 
     fun play() {
         if (_currentTrack.value == null) return
+        refreshPulseFxModuleState()
         sessionManager.openSession()
         focusAndNoisy.requestFocus()
         focusAndNoisy.registerNoisyReceiver()
@@ -630,12 +638,30 @@ class PlaybackController(
         }
     }
 
+    fun refreshPulseFxModuleState() {
+        val detected = PulseFxModuleDetector.isPulseFxModuleInstalled()
+        val prevDetected = _isPulseFxModuleDetected.value
+        val prevAutoBypass = _isAutoBypassedByPulseFx.value
+        val autoBypass = detected && _dspSettings.value.pulseFxCompatMode == PulseFxCompatMode.AUTO_BYPASS
+        _isPulseFxModuleDetected.value = detected
+        _isAutoBypassedByPulseFx.value = autoBypass
+        if (prevDetected != detected || prevAutoBypass != autoBypass) {
+            applyDspToEngine(_dspSettings.value)
+            refreshDiagnostics()
+        }
+    }
+
     fun updateDspSettings(transform: (DSPSettings) -> DSPSettings) {
         val prev = _dspSettings.value
         val next = transform(prev)
         if (prev == next) return
         _dspSettings.value = next
         next.save(context)
+
+        val autoBypassForPulseFx = _isPulseFxModuleDetected.value &&
+            next.pulseFxCompatMode == PulseFxCompatMode.AUTO_BYPASS
+        val compatChanged = _isAutoBypassedByPulseFx.value != autoBypassForPulseFx
+        _isAutoBypassedByPulseFx.value = autoBypassForPulseFx
 
         if (prev.audioBackend != next.audioBackend) {
             engine.setAudioBackend(next.audioBackend == AudioBackendOption.COMPAT_OPENSL_ES)
@@ -648,7 +674,7 @@ class PlaybackController(
                 refreshDiagnostics()
             }
         }
-        if (prev.globalBypass != next.globalBypass || next.globalBypass) {
+        if (prev.globalBypass != next.globalBypass || next.globalBypass || compatChanged) {
             applyDspToEngine(next)
             updateAnchor()
             notifyMediaSession()
@@ -660,57 +686,59 @@ class PlaybackController(
             updateAnchor()
             notifyMediaSession()
         }
-        if (prev.compressorPreset != next.compressorPreset) {
-            engine.setCompressorPreset(next.compressorPreset.rawValue)
-        }
-        if (prev.compressorThresholdDb != next.compressorThresholdDb ||
-            prev.compressorRatio != next.compressorRatio ||
-            prev.compressorAttackMs != next.compressorAttackMs ||
-            prev.compressorReleaseMs != next.compressorReleaseMs ||
-            prev.compressorMix != next.compressorMix
-        ) {
-            engine.setCompressorParams(
-                thresholdDb = next.compressorThresholdDb,
-                ratio = next.compressorRatio,
-                attackMs = next.compressorAttackMs,
-                releaseMs = next.compressorReleaseMs,
-                mix = next.compressorMix
-            )
-        }
-        if (prev.compressorBypass != next.compressorBypass) {
-            engine.setCompressorBypass(next.compressorBypass)
-        }
-        if (prev.compressorOutputDb != next.compressorOutputDb) {
-            engine.setCompressorOutputDb(next.compressorOutputDb)
-        }
-        if (prev.compressorMakeupDb != next.compressorMakeupDb) {
-            engine.setCompressorMakeupDb(next.compressorMakeupDb)
-        }
-        if (prev.compressorSidechainHpfHz != next.compressorSidechainHpfHz) {
-            engine.setCompressorSidechainHpfHz(next.compressorSidechainHpfHz)
-        }
-        if (prev.postEqOutputDb != next.postEqOutputDb ||
-            prev.eqAutoPreamp != next.eqAutoPreamp ||
-            prev.eqBypass != next.eqBypass ||
-            prev.eqBands != next.eqBands
-        ) {
-            engine.setPostEqOutputDb((next.postEqOutputDb + next.eqAutoPreampDb).coerceIn(-18f, 12f))
-        }
-        if (prev.eqBypass != next.eqBypass) {
-            engine.setEqBypass(next.eqBypass)
-        }
-        if (prev.eqBands != next.eqBands) {
-            next.eqBands.forEachIndexed { idx, gain ->
-                if (prev.eqBands.getOrNull(idx) != gain) {
-                    engine.setEqBand(idx, gain)
+        if (!autoBypassForPulseFx) {
+            if (prev.compressorPreset != next.compressorPreset) {
+                engine.setCompressorPreset(next.compressorPreset.rawValue)
+            }
+            if (prev.compressorThresholdDb != next.compressorThresholdDb ||
+                prev.compressorRatio != next.compressorRatio ||
+                prev.compressorAttackMs != next.compressorAttackMs ||
+                prev.compressorReleaseMs != next.compressorReleaseMs ||
+                prev.compressorMix != next.compressorMix
+            ) {
+                engine.setCompressorParams(
+                    thresholdDb = next.compressorThresholdDb,
+                    ratio = next.compressorRatio,
+                    attackMs = next.compressorAttackMs,
+                    releaseMs = next.compressorReleaseMs,
+                    mix = next.compressorMix
+                )
+            }
+            if (prev.compressorBypass != next.compressorBypass) {
+                engine.setCompressorBypass(next.compressorBypass)
+            }
+            if (prev.compressorOutputDb != next.compressorOutputDb) {
+                engine.setCompressorOutputDb(next.compressorOutputDb)
+            }
+            if (prev.compressorMakeupDb != next.compressorMakeupDb) {
+                engine.setCompressorMakeupDb(next.compressorMakeupDb)
+            }
+            if (prev.compressorSidechainHpfHz != next.compressorSidechainHpfHz) {
+                engine.setCompressorSidechainHpfHz(next.compressorSidechainHpfHz)
+            }
+            if (prev.postEqOutputDb != next.postEqOutputDb ||
+                prev.eqAutoPreamp != next.eqAutoPreamp ||
+                prev.eqBypass != next.eqBypass ||
+                prev.eqBands != next.eqBands
+            ) {
+                engine.setPostEqOutputDb((next.postEqOutputDb + next.eqAutoPreampDb).coerceIn(-18f, 12f))
+            }
+            if (prev.eqBypass != next.eqBypass) {
+                engine.setEqBypass(next.eqBypass)
+            }
+            if (prev.eqBands != next.eqBands) {
+                next.eqBands.forEachIndexed { idx, gain ->
+                    if (prev.eqBands.getOrNull(idx) != gain) {
+                        engine.setEqBand(idx, gain)
+                    }
                 }
             }
-        }
-        if (prev.limiterEnabled != next.limiterEnabled) {
-            engine.setLimiterEnabled(next.limiterEnabled)
-        }
-        if (prev.stereoWidth != next.stereoWidth) {
-            engine.setStereoWidth(next.stereoWidth)
+            if (prev.limiterEnabled != next.limiterEnabled) {
+                engine.setLimiterEnabled(next.limiterEnabled)
+            }
+            if (prev.stereoWidth != next.stereoWidth) {
+                engine.setStereoWidth(next.stereoWidth)
+            }
         }
         if (prev.replayGainMode != next.replayGainMode ||
             prev.replayGainPreampDb != next.replayGainPreampDb ||
@@ -752,6 +780,17 @@ class PlaybackController(
             return
         }
         engine.setSpeed(s.speed)
+        if (_isAutoBypassedByPulseFx.value) {
+            // Avoid double DSP when system PulseFX CoreDSP module is active;
+            // keep Varispeed and ReplayGain 2.0 active.
+            engine.setCompressorBypass(true)
+            engine.setEqBypass(true)
+            engine.setPostEqOutputDb(0.0f)
+            engine.setStereoWidth(1.0f)
+            engine.setLimiterEnabled(false)
+            applyCurrentReplayGain(s)
+            return
+        }
         engine.setCompressorPreset(s.compressorPreset.rawValue)
         engine.setCompressorParams(
             thresholdDb = s.compressorThresholdDb,
@@ -826,6 +865,7 @@ class PlaybackController(
         val idx = _currentIndex.value
         if (idx !in q.indices) return
         val track = q[idx]
+        refreshPulseFxModuleState()
 
         _currentTrack.value = track
         _currentTimeSec.value = 0.0
