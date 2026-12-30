@@ -2002,6 +2002,9 @@ private fun SyncedLyricsList(
 @Composable
 private fun WordSyncedLyricLine(
     words: List<dev.shelt33r.pulsedsp.lyrics.LyricWord>,
+    plainText: String,
+    isActive: Boolean,
+    distance: Int,
     playback: PlaybackController,
     offsetMs: Int,
     lyricsFontOption: LyricsFontOption,
@@ -2030,8 +2033,8 @@ private fun WordSyncedLyricLine(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(isLifecycleActive, anchor, words, offsetMs) {
-        if (!isLifecycleActive) return@LaunchedEffect
+    LaunchedEffect(isActive, isLifecycleActive, anchor, words, offsetMs) {
+        if (!isActive || !isLifecycleActive) return@LaunchedEffect
         while (isActive) {
             val rate = anchor.playbackRate.coerceIn(0.50f, 2.00f)
             val elapsedMs = if (anchor.isPlaying) {
@@ -2058,29 +2061,56 @@ private fun WordSyncedLyricLine(
         }
     }
 
-    val annotated = remember(words, activeWordIndex) {
-        buildAnnotatedString {
-            words.forEachIndexed { idx, w ->
-                val alpha = if (idx <= activeWordIndex) 1.0f else 0.36f
-                pushStyle(SpanStyle(color = Color.White.copy(alpha = alpha)))
-                append(w.text)
-                pop()
+    val targetScale = if (isActive) 1.0f else 0.90f
+    val targetAlpha = when {
+        isActive -> 1.0f
+        distance == 1 -> 0.45f
+        else -> 0.24f
+    }
+    val animScaleState = animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+        label = "wordLyricScale"
+    )
+    val animAlphaState = animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+        label = "wordLyricAlpha"
+    )
+
+    val annotated = remember(words, activeWordIndex, isActive, plainText) {
+        if (!isActive) {
+            null
+        } else {
+            buildAnnotatedString {
+                words.forEachIndexed { idx, w ->
+                    val alpha = if (idx <= activeWordIndex) 1.0f else 0.36f
+                    pushStyle(SpanStyle(color = Color.White.copy(alpha = alpha)))
+                    append(w.text)
+                    pop()
+                }
             }
         }
     }
 
     val isCentered = lyricsAlignment == LyricsAlignmentOption.CENTER
     Text(
-        text = annotated,
+        text = annotated ?: androidx.compose.ui.text.AnnotatedString(plainText),
         fontFamily = lyricsFontOption.toFontFamily(),
         fontSize = lyricsFontSizeSp.sp,
         lineHeight = (lyricsFontSizeSp * 1.24f).sp,
         fontWeight = FontWeight.Bold,
+        color = Color.White,
         textAlign = if (isCentered) TextAlign.Center else TextAlign.Start,
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                alpha = edgeAlpha()
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                val s = animScaleState.value
+                scaleX = s
+                scaleY = s
+                alpha = animAlphaState.value * edgeAlpha()
+                transformOrigin = TransformOrigin(if (isCentered) 0.5f else 0.0f, 0.5f)
             }
             .clickable(onClick = onClick)
     )
@@ -2100,9 +2130,12 @@ private fun CenteredLyricLine(
     onClick: () -> Unit
 ) {
     val words = line.words
-    if (isActive && !words.isNullOrEmpty()) {
+    if (!words.isNullOrEmpty()) {
         WordSyncedLyricLine(
             words = words,
+            plainText = line.text.ifBlank { "•••" },
+            isActive = isActive,
+            distance = distance,
             playback = playback,
             offsetMs = offsetMs,
             lyricsFontOption = lyricsFontOption,
@@ -2143,6 +2176,7 @@ private fun CenteredLyricLine(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 val s = animScaleState.value
                 scaleX = s
                 scaleY = s

@@ -170,9 +170,11 @@ private struct SyncedLyricsScrollView: View {
                                 let targetScale: CGFloat = isActive ? 1.0 : 0.90
 
                                 Group {
-                                    if isActive, let words = line.words, !words.isEmpty {
+                                    if let words = line.words, !words.isEmpty {
                                         WordSyncedLyricText(
                                             words: words,
+                                            plainText: line.text.isEmpty ? "•••" : line.text,
+                                            isActive: isActive,
                                             offsetMs: currentOffsetMs,
                                             fontDesign: fontDesign,
                                             fontSize: fontSize,
@@ -181,14 +183,15 @@ private struct SyncedLyricsScrollView: View {
                                     } else {
                                         Text(line.text.isEmpty ? "•••" : line.text)
                                             .font(.system(size: fontSize, weight: .bold, design: fontDesign))
-                                            .foregroundColor(.white.opacity(targetOpacity))
+                                            .foregroundColor(.white)
                                             .multilineTextAlignment(alignmentOption.textAlignment)
                                             .lineSpacing(4)
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: alignmentOption.frameAlignment)
-                                    .scaleEffect(targetScale, anchor: alignmentOption.scaleAnchor)
-                                    .padding(.horizontal, 24)
+                                .opacity(targetOpacity)
+                                .scaleEffect(targetScale, anchor: alignmentOption.scaleAnchor)
+                                .padding(.horizontal, 24)
                                     .background {
                                         if isActive && showJumpToCurrent {
                                             GeometryReader { rowGeo in
@@ -466,6 +469,8 @@ private struct WordSyncedLyricText: View {
     @EnvironmentObject private var playback: PlaybackController
 
     let words: [LyricWord]
+    let plainText: String
+    let isActive: Bool
     let offsetMs: Int
     let fontDesign: Font.Design
     let fontSize: CGFloat
@@ -475,24 +480,33 @@ private struct WordSyncedLyricText: View {
     @State private var wordTimer: Timer? = nil
 
     var body: some View {
-        let combined: Text = words.enumerated().reduce(Text("")) { acc, entry in
-            let isLit = entry.offset <= activeWordIndex
-            let piece = Text(entry.element.text)
-                .foregroundColor(.white.opacity(isLit ? 1.0 : 0.36))
-            return acc + piece
-        }
+        let displayText: Text = {
+            if !isActive {
+                return Text(plainText)
+                    .foregroundColor(.white)
+            }
+            return words.enumerated().reduce(Text("")) { acc, entry in
+                let isLit = entry.offset <= activeWordIndex
+                let piece = Text(entry.element.text)
+                    .foregroundColor(.white.opacity(isLit ? 1.0 : 0.36))
+                return acc + piece
+            }
+        }()
 
-        combined
+        displayText
             .font(.system(size: fontSize, weight: .bold, design: fontDesign))
             .multilineTextAlignment(alignmentOption.textAlignment)
             .lineSpacing(4)
             .onAppear { rescheduleWordTimer() }
             .onDisappear { invalidateWordTimer() }
+            .onChange(of: isActive) { active in
+                if active { rescheduleWordTimer() } else { invalidateWordTimer() }
+            }
             .onChange(of: scenePhase) { phase in
                 if phase == .active { rescheduleWordTimer() } else { invalidateWordTimer() }
             }
             .onChange(of: playback.isPlaying) { playing in
-                if playing { rescheduleWordTimer() } else { invalidateWordTimer(); syncActiveWord() }
+                if playing { rescheduleWordTimer() } else { invalidateWordTimer(); if isActive { syncActiveWord() } }
             }
             .onChange(of: playback.seekRevision) { _ in rescheduleWordTimer() }
             .onChange(of: playback.dspSettings.speed) { _ in rescheduleWordTimer() }
@@ -532,7 +546,7 @@ private struct WordSyncedLyricText: View {
     @MainActor
     private func rescheduleWordTimer() {
         invalidateWordTimer()
-        guard scenePhase == .active else { return }
+        guard isActive, scenePhase == .active else { return }
         let currentMs = syncActiveWord()
         guard playback.isPlaying else { return }
 
