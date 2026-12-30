@@ -47,7 +47,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,28 +98,38 @@ fun LibraryPlaylistsScreen(
     var nameInput by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
     var importSummary by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     val m3uImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            val content = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: return@rememberLauncherForActivityResult
-            val entries = M3uCodec.parse(content)
-            val result = M3uCodec.matchEntries(
-                entries = entries,
-                library = tracks,
-                relativePathOf = { it.fileName },
-                fileNameOf = { it.fileName }
-            )
-            val rawName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.ifBlank { "M3U" } ?: "M3U"
-            playlistManager.createPlaylist(rawName, result.matched)
-            importSummary = if (s.isEnglish) {
-                "Imported «$rawName»: added ${result.matched.size}, not found ${result.unmatched.size}"
-            } else {
-                "Импортировано «$rawName»: добавлено ${result.matched.size}, не найдено ${result.unmatched.size}"
+        val tracksSnapshot = tracks
+        val isEnglish = s.isEnglish
+        scope.launch {
+            try {
+                val (rawName, result) = withContext(Dispatchers.IO) {
+                    val content = context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() } ?: return@withContext null
+                    val entries = M3uCodec.parse(content)
+                    val matched = M3uCodec.matchEntries(
+                        entries = entries,
+                        library = tracksSnapshot,
+                        relativePathOf = { it.fileName },
+                        fileNameOf = { it.fileName }
+                    )
+                    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.ifBlank { "M3U" } ?: "M3U"
+                    name to matched
+                } ?: return@launch
+                playlistManager.createPlaylist(rawName, result.matched)
+                importSummary = if (isEnglish) {
+                    "Imported «$rawName»: added ${result.matched.size}, not found ${result.unmatched.size}"
+                } else {
+                    "Импортировано «$rawName»: добавлено ${result.matched.size}, не найдено ${result.unmatched.size}"
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
     }
 

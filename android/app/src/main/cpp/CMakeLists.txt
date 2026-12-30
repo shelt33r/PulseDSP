@@ -42,7 +42,7 @@ target_compile_options(pulsedsp_native PRIVATE
     -Wall
     -Wextra
     -Wno-unused-parameter
-    $<$<CONFIG:Release>:-O3 -fvisibility=hidden -ffunction-sections -fdata-sections -DNDEBUG>
+    $<$<CONFIG:Release>:-O3 -fno-math-errno -fvisibility=hidden -ffunction-sections -fdata-sections -DNDEBUG>
     $<$<NOT:$<CONFIG:Release>>:-O2>
 )
 

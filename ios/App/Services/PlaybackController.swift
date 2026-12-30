@@ -55,8 +55,10 @@ final class PlaybackController: ObservableObject {
 
     @Published var dspSettings: DSPSettings {
         didSet {
-            dspSettings.save()
-            applyDSPSettings()
+            scheduleDspSettingsSave()
+            let oldRate: Float = oldValue.globalBypass ? 1.0 : oldValue.speed
+            let newRate: Float = dspSettings.globalBypass ? 1.0 : dspSettings.speed
+            applyDSPSettings(publishNowPlaying: oldRate != newRate)
         }
     }
 
@@ -87,6 +89,7 @@ final class PlaybackController: ObservableObject {
     let replayGainManager = ReplayGainManager()
     private weak var library: LibraryManager?
     private var uiTimer: Timer?
+    private var dspSaveWorkItem: DispatchWorkItem?
     private var sleepDispatchTimer: DispatchSourceTimer?
     private var sleepFadeTask: Task<Void, Never>?
     private var lastPeriodicSaveAt: TimeInterval = 0
@@ -244,8 +247,29 @@ final class PlaybackController: ObservableObject {
                 publishNowPlayingInfo()
             }
         } else {
+            flushPendingDspSettingsSave()
             persistStateNow()
         }
+    }
+
+    private func scheduleDspSettingsSave() {
+        dspSaveWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.dspSaveWorkItem = nil
+                self.dspSettings.save()
+            }
+        }
+        dspSaveWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+    }
+
+    private func flushPendingDspSettingsSave() {
+        guard dspSaveWorkItem != nil else { return }
+        dspSaveWorkItem?.cancel()
+        dspSaveWorkItem = nil
+        dspSettings.save()
     }
 
     func setHighFrequencyProgressEnabled(_ enabled: Bool) {
@@ -722,7 +746,7 @@ final class PlaybackController: ObservableObject {
         persistStateNow()
     }
 
-    func applyDSPSettings() {
+    func applyDSPSettings(publishNowPlaying: Bool = true) {
         engine.setAutoGainMatch(dspSettings.autoGainMatch)
         engine.setGlobalBypass(dspSettings.globalBypass)
         if dspSettings.globalBypass {
@@ -738,7 +762,9 @@ final class PlaybackController: ObservableObject {
             engine.setReplayGainDb(0.0)
             engine.setLimiterEnabled(false)
             refreshDiagnostics()
-            publishNowPlayingInfo()
+            if publishNowPlaying {
+                publishNowPlayingInfo()
+            }
             return
         }
         engine.setSpeed(dspSettings.speed)
@@ -768,7 +794,9 @@ final class PlaybackController: ObservableObject {
         engine.setCrossfeedLevel(dspSettings.crossfeedLevel)
         applyCurrentReplayGain()
         refreshDiagnostics()
-        publishNowPlayingInfo()
+        if publishNowPlaying {
+            publishNowPlayingInfo()
+        }
     }
 
     func applyCurrentReplayGain() {
@@ -811,7 +839,7 @@ final class PlaybackController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 self.currentTime = self.engine.currentPositionSeconds
-                if self.engine.durationSeconds > 0 {
+                if self.engine.durationSeconds > 0, self.duration != self.engine.durationSeconds {
                     self.duration = self.engine.durationSeconds
                 }
                 if CACurrentMediaTime() - self.lastPeriodicSaveAt >= Self.periodicSaveIntervalSec {

@@ -278,7 +278,7 @@ size_t DSPPipeline::renderPreCompressor(float* interleavedOut,
     // Apply ReplayGain BEFORE the compressor so every track hits the threshold at a consistent level.
     const float targetRgLin = replayGainLin_.load(std::memory_order_relaxed);
     if (produced > 0) {
-        if (std::fabs(targetRgLin - smoothedReplayGainLin_) > 1e-4f || std::fabs(targetRgLin - 1.0f) > 1e-4f) {
+        if (std::fabs(targetRgLin - smoothedReplayGainLin_) > 1e-4f) {
             constexpr float kSmooth = 0.005f;
             for (size_t i = 0; i < produced; ++i) {
                 smoothedReplayGainLin_ += (targetRgLin - smoothedReplayGainLin_) * kSmooth;
@@ -287,6 +287,12 @@ size_t DSPPipeline::renderPreCompressor(float* interleavedOut,
             }
         } else {
             smoothedReplayGainLin_ = targetRgLin;
+            if (std::fabs(targetRgLin - 1.0f) > 1e-4f) {
+                const size_t n = produced * 2;
+                for (size_t i = 0; i < n; ++i) {
+                    interleavedOut[i] *= targetRgLin;
+                }
+            }
         }
     }
 
@@ -323,7 +329,7 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
     // Apply compressor Output Level only when compressor is active (not bypassed).
     if (!compressorBypass_.load(std::memory_order_relaxed)) {
         const float targetLin = compressorOutputGainLin_.load(std::memory_order_relaxed);
-        if (std::fabs(targetLin - smoothedOutputGainLin_) > 1e-4f || std::fabs(targetLin - 1.0f) > 1e-4f) {
+        if (std::fabs(targetLin - smoothedOutputGainLin_) > 1e-4f) {
             constexpr float kSmooth = 0.005f;
             for (size_t i = 0; i < frames; ++i) {
                 smoothedOutputGainLin_ += (targetLin - smoothedOutputGainLin_) * kSmooth;
@@ -332,6 +338,12 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
             }
         } else {
             smoothedOutputGainLin_ = targetLin;
+            if (std::fabs(targetLin - 1.0f) > 1e-4f) {
+                const size_t n = frames * 2;
+                for (size_t i = 0; i < n; ++i) {
+                    interleaved[i] *= targetLin;
+                }
+            }
         }
     } else {
         smoothedOutputGainLin_ = compressorOutputGainLin_.load(std::memory_order_relaxed);
@@ -341,41 +353,76 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
     eq_.process(interleaved, frames);
 
     const float targetPostEqLin = postEqOutputGainLin_.load(std::memory_order_relaxed);
-    const bool postEqActive = std::fabs(targetPostEqLin - smoothedPostEqGainLin_) > 1e-4f || std::fabs(targetPostEqLin - 1.0f) > 1e-4f;
+    const bool postEqRamping = std::fabs(targetPostEqLin - smoothedPostEqGainLin_) > 1e-4f;
+    const bool postEqActive = postEqRamping || std::fabs(targetPostEqLin - 1.0f) > 1e-4f;
     const float targetWidth = stereoWidth_.load(std::memory_order_relaxed);
-    const bool widthActive = std::fabs(targetWidth - smoothedStereoWidth_) > 1e-4f || std::fabs(targetWidth - 1.0f) > 1e-4f;
+    const bool widthRamping = std::fabs(targetWidth - smoothedStereoWidth_) > 1e-4f;
+    const bool widthActive = widthRamping || std::fabs(targetWidth - 1.0f) > 1e-4f;
 
     if (postEqActive && widthActive) {
-        constexpr float kSmooth = 0.005f;
-        for (size_t i = 0; i < frames; ++i) {
-            smoothedPostEqGainLin_ += (targetPostEqLin - smoothedPostEqGainLin_) * kSmooth;
-            smoothedStereoWidth_ += (targetWidth - smoothedStereoWidth_) * kSmooth;
-            const float l = interleaved[i * 2] * smoothedPostEqGainLin_;
-            const float r = interleaved[i * 2 + 1] * smoothedPostEqGainLin_;
-            const float mid = 0.5f * (l + r);
-            const float side = 0.5f * (l - r) * smoothedStereoWidth_;
-            interleaved[i * 2] = mid + side;
-            interleaved[i * 2 + 1] = mid - side;
+        if (!postEqRamping && !widthRamping) {
+            smoothedPostEqGainLin_ = targetPostEqLin;
+            smoothedStereoWidth_ = targetWidth;
+            for (size_t i = 0; i < frames; ++i) {
+                const float l = interleaved[i * 2] * targetPostEqLin;
+                const float r = interleaved[i * 2 + 1] * targetPostEqLin;
+                const float mid = 0.5f * (l + r);
+                const float side = 0.5f * (l - r) * targetWidth;
+                interleaved[i * 2] = mid + side;
+                interleaved[i * 2 + 1] = mid - side;
+            }
+        } else {
+            constexpr float kSmooth = 0.005f;
+            for (size_t i = 0; i < frames; ++i) {
+                smoothedPostEqGainLin_ += (targetPostEqLin - smoothedPostEqGainLin_) * kSmooth;
+                smoothedStereoWidth_ += (targetWidth - smoothedStereoWidth_) * kSmooth;
+                const float l = interleaved[i * 2] * smoothedPostEqGainLin_;
+                const float r = interleaved[i * 2 + 1] * smoothedPostEqGainLin_;
+                const float mid = 0.5f * (l + r);
+                const float side = 0.5f * (l - r) * smoothedStereoWidth_;
+                interleaved[i * 2] = mid + side;
+                interleaved[i * 2 + 1] = mid - side;
+            }
         }
     } else if (postEqActive) {
-        constexpr float kSmooth = 0.005f;
-        for (size_t i = 0; i < frames; ++i) {
-            smoothedPostEqGainLin_ += (targetPostEqLin - smoothedPostEqGainLin_) * kSmooth;
-            interleaved[i * 2] *= smoothedPostEqGainLin_;
-            interleaved[i * 2 + 1] *= smoothedPostEqGainLin_;
+        if (!postEqRamping) {
+            smoothedPostEqGainLin_ = targetPostEqLin;
+            const size_t n = frames * 2;
+            for (size_t i = 0; i < n; ++i) {
+                interleaved[i] *= targetPostEqLin;
+            }
+        } else {
+            constexpr float kSmooth = 0.005f;
+            for (size_t i = 0; i < frames; ++i) {
+                smoothedPostEqGainLin_ += (targetPostEqLin - smoothedPostEqGainLin_) * kSmooth;
+                interleaved[i * 2] *= smoothedPostEqGainLin_;
+                interleaved[i * 2 + 1] *= smoothedPostEqGainLin_;
+            }
         }
         smoothedStereoWidth_ = targetWidth;
     } else if (widthActive) {
         smoothedPostEqGainLin_ = targetPostEqLin;
-        constexpr float kSmooth = 0.005f;
-        for (size_t i = 0; i < frames; ++i) {
-            smoothedStereoWidth_ += (targetWidth - smoothedStereoWidth_) * kSmooth;
-            const float l = interleaved[i * 2];
-            const float r = interleaved[i * 2 + 1];
-            const float mid = 0.5f * (l + r);
-            const float side = 0.5f * (l - r) * smoothedStereoWidth_;
-            interleaved[i * 2] = mid + side;
-            interleaved[i * 2 + 1] = mid - side;
+        if (!widthRamping) {
+            smoothedStereoWidth_ = targetWidth;
+            for (size_t i = 0; i < frames; ++i) {
+                const float l = interleaved[i * 2];
+                const float r = interleaved[i * 2 + 1];
+                const float mid = 0.5f * (l + r);
+                const float side = 0.5f * (l - r) * targetWidth;
+                interleaved[i * 2] = mid + side;
+                interleaved[i * 2 + 1] = mid - side;
+            }
+        } else {
+            constexpr float kSmooth = 0.005f;
+            for (size_t i = 0; i < frames; ++i) {
+                smoothedStereoWidth_ += (targetWidth - smoothedStereoWidth_) * kSmooth;
+                const float l = interleaved[i * 2];
+                const float r = interleaved[i * 2 + 1];
+                const float mid = 0.5f * (l + r);
+                const float side = 0.5f * (l - r) * smoothedStereoWidth_;
+                interleaved[i * 2] = mid + side;
+                interleaved[i * 2 + 1] = mid - side;
+            }
         }
     } else {
         smoothedPostEqGainLin_ = targetPostEqLin;
@@ -441,10 +488,10 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
     // L/R Balance (attenuation-only, smoothed)
     const float targetBalL = balanceGainL_.load(std::memory_order_relaxed);
     const float targetBalR = balanceGainR_.load(std::memory_order_relaxed);
-    if (std::fabs(targetBalL - smoothedBalL_) > 1e-4f ||
-        std::fabs(targetBalR - smoothedBalR_) > 1e-4f ||
-        std::fabs(targetBalL - 1.0f) > 1e-4f ||
-        std::fabs(targetBalR - 1.0f) > 1e-4f) {
+    const bool balRamping =
+        std::fabs(targetBalL - smoothedBalL_) > 1e-4f ||
+        std::fabs(targetBalR - smoothedBalR_) > 1e-4f;
+    if (balRamping) {
         constexpr float kSmooth = 0.005f;
         for (size_t i = 0; i < frames; ++i) {
             smoothedBalL_ += (targetBalL - smoothedBalL_) * kSmooth;
@@ -455,6 +502,12 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
     } else {
         smoothedBalL_ = targetBalL;
         smoothedBalR_ = targetBalR;
+        if (std::fabs(targetBalL - 1.0f) > 1e-4f || std::fabs(targetBalR - 1.0f) > 1e-4f) {
+            for (size_t i = 0; i < frames; ++i) {
+                interleaved[i * 2] *= targetBalL;
+                interleaved[i * 2 + 1] *= targetBalR;
+            }
+        }
     }
 
     if (peakMeterEnabled_.load(std::memory_order_relaxed)) {

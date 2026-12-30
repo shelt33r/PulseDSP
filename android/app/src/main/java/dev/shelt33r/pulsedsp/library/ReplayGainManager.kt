@@ -192,14 +192,18 @@ class ReplayGainManager(
                                     }
                                     if (flushBatch != null) {
                                         dao.upsertAll(flushBatch!!)
-                                        _records.value = stateMutex.withLock { existing.toMap() }
+                                        if (done % 60 < 12 || done == total) {
+                                            _records.value = stateMutex.withLock { existing.toMap() }
+                                        }
                                     }
-                                    _scannedCount.value = newCount
-                                    _scanProgress.value = ReplayGainScanProgress(
-                                        processedCount = done,
-                                        totalCount = total,
-                                        currentFileName = track.fileName
-                                    )
+                                    if (done == 1 || done % 4 == 0 || done == total) {
+                                        _scannedCount.value = newCount
+                                        _scanProgress.value = ReplayGainScanProgress(
+                                            processedCount = done,
+                                            totalCount = total,
+                                            currentFileName = track.fileName
+                                        )
+                                    }
                                 }
                             }
                         }.awaitAll()

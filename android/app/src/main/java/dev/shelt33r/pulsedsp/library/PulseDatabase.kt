@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
@@ -126,10 +127,19 @@ data class PlaylistItemEntity(
     val fallbackPath: String? = null
 )
 
+data class TrackLibrarySummary(
+    val count: Int,
+    val maxModifiedMs: Long?,
+    val unparsedCount: Int
+)
+
 @Dao
 interface TrackDao {
     @Query("SELECT * FROM tracks")
     suspend fun getAll(): List<TrackEntity>
+
+    @Query("SELECT COUNT(*) AS count, MAX(modifiedMs) AS maxModifiedMs, SUM(CASE WHEN modifiedMs < 0 THEN 1 ELSE 0 END) AS unparsedCount FROM tracks")
+    suspend fun getLibrarySummary(): TrackLibrarySummary
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(tracks: List<TrackEntity>)
@@ -205,6 +215,29 @@ interface PlaylistDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertItems(items: List<PlaylistItemEntity>)
+
+    @Transaction
+    suspend fun deletePlaylistWithItems(playlistId: String) {
+        deleteItemsForPlaylist(playlistId)
+        deletePlaylist(playlistId)
+    }
+
+    @Transaction
+    suspend fun addItemsAndTouchPlaylist(items: List<PlaylistItemEntity>, playlist: PlaylistEntity) {
+        if (items.isNotEmpty()) upsertItems(items)
+        upsertPlaylist(playlist)
+    }
+
+    @Transaction
+    suspend fun replacePlaylistItems(
+        playlistId: String,
+        items: List<PlaylistItemEntity>,
+        playlist: PlaylistEntity
+    ) {
+        deleteItemsForPlaylist(playlistId)
+        if (items.isNotEmpty()) upsertItems(items)
+        upsertPlaylist(playlist)
+    }
 }
 
 @Database(

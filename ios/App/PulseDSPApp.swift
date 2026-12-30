@@ -31,7 +31,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         PlaybackController.registerRemoteCommandsIfNeeded()
         URLCache.shared = URLCache(memoryCapacity: 12 * 1024 * 1024, diskCapacity: 32 * 1024 * 1024)
         Self.detectAndPersistTabletLayoutOnce()
-        LibraryManager.ensureDocumentsFolderVisible()
         return true
     }
 

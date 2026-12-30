@@ -158,44 +158,46 @@ void BiquadEQ::process(float* interleaved, size_t frames) noexcept {
         if (!std::isfinite(v) || std::fabs(v) < 1e-25) v = 0.0;
     };
 
-    for (size_t i = 0; i < frames; ++i) {
-        const float rawL = interleaved[i * 2];
-        const float rawR = interleaved[i * 2 + 1];
-        double xL = std::isfinite(rawL) ? static_cast<double>(rawL) : 0.0;
-        double xR = std::isfinite(rawR) ? static_cast<double>(rawR) : 0.0;
+    constexpr size_t kChunkFrames = 256;
+    for (size_t offset = 0; offset < frames; offset += kChunkFrames) {
+        const size_t chunk = (frames - offset < kChunkFrames) ? (frames - offset) : kChunkFrames;
+        float* ptr = interleaved + offset * 2;
 
+        // Sanitize non-finite input samples once per chunk before cascading bands.
+        for (size_t i = 0; i < chunk; ++i) {
+            if (!std::isfinite(ptr[i * 2])) ptr[i * 2] = 0.0f;
+            if (!std::isfinite(ptr[i * 2 + 1])) ptr[i * 2 + 1] = 0.0f;
+        }
+
+        // Band-outer loop keeps coefficients and filter state in registers across the chunk.
         for (size_t k = 0; k < activeCount; ++k) {
             const size_t b = activeBands[k];
-            const Coeffs& c = coeffs_[b];
-            State& s = state_[b];
+            const Coeffs c = coeffs_[b];
+            double z1L = state_[b].z1L;
+            double z2L = state_[b].z2L;
+            double z1R = state_[b].z1R;
+            double z2R = state_[b].z2R;
 
-            const double yL = c.b0 * xL + s.z1L;
-            s.z1L = c.b1 * xL - c.a1 * yL + s.z2L;
-            s.z2L = c.b2 * xL - c.a2 * yL;
+            for (size_t i = 0; i < chunk; ++i) {
+                const double xL = static_cast<double>(ptr[i * 2]);
+                const double yL = c.b0 * xL + z1L;
+                z1L = c.b1 * xL - c.a1 * yL + z2L;
+                z2L = c.b2 * xL - c.a2 * yL;
+                ptr[i * 2] = static_cast<float>(yL);
 
-            const double yR = c.b0 * xR + s.z1R;
-            s.z1R = c.b1 * xR - c.a1 * yR + s.z2R;
-            s.z2R = c.b2 * xR - c.a2 * yR;
-
-            xL = yL;
-            xR = yR;
-        }
-
-        interleaved[i * 2] = static_cast<float>(xL);
-        interleaved[i * 2 + 1] = static_cast<float>(xR);
-
-        if ((i & 255u) == 255u) {
-            for (size_t k = 0; k < activeCount; ++k) {
-                State& s = state_[activeBands[k]];
-                flush(s.z1L); flush(s.z2L); flush(s.z1R); flush(s.z2R);
+                const double xR = static_cast<double>(ptr[i * 2 + 1]);
+                const double yR = c.b0 * xR + z1R;
+                z1R = c.b1 * xR - c.a1 * yR + z2R;
+                z2R = c.b2 * xR - c.a2 * yR;
+                ptr[i * 2 + 1] = static_cast<float>(yR);
             }
-        }
-    }
 
-    // Avoid denormal state (very slow on many ARM cores) during silence/tails.
-    for (size_t k = 0; k < activeCount; ++k) {
-        State& s = state_[activeBands[k]];
-        flush(s.z1L); flush(s.z2L); flush(s.z1R); flush(s.z2R);
+            flush(z1L); flush(z2L); flush(z1R); flush(z2R);
+            state_[b].z1L = z1L;
+            state_[b].z2L = z2L;
+            state_[b].z1R = z1R;
+            state_[b].z2R = z2R;
+        }
     }
 }
 

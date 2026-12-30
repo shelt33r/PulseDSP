@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -99,11 +100,15 @@ class LibraryManager(private val context: Context) {
     private val backdropSourceCache = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
+    private val artworkJpegCache = object : LruCache<String, ByteArray>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
 
     fun clearMemoryCaches() {
         artworkMemCache.evictAll()
         thumbnailMemCache.evictAll()
         backdropSourceCache.evictAll()
+        artworkJpegCache.evictAll()
     }
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
@@ -211,9 +216,8 @@ class LibraryManager(private val context: Context) {
         if (scanJob?.isActive == true) return
         scope.launch {
             if (scanJob?.isActive == true) return@launch
-            val existing = trackDao.getAll()
-            val hasUnparsed = existing.any { it.modifiedMs < 0L }
-            if (hasUnparsed) {
+            val summary = trackDao.getLibrarySummary()
+            if (summary.unparsedCount > 0) {
                 rescan(force = false, showProgress = true, userTriggered = false)
                 return@launch
             }
@@ -221,8 +225,8 @@ class LibraryManager(private val context: Context) {
             val currentFolders = folderDao.getAll()
             _folders.value = currentFolders
 
-            val dbCount = existing.size
-            val dbMaxMod = existing.maxOfOrNull { it.modifiedMs } ?: 0L
+            val dbCount = summary.count
+            val dbMaxMod = summary.maxModifiedMs ?: 0L
 
             val (fsCount, fsMaxMod) = computeQuickLibraryFingerprint(currentFolders)
             if (fsCount < 0) {
@@ -392,11 +396,13 @@ class LibraryManager(private val context: Context) {
                 resultMap[c.id] = parsed
                 pendingBatch.add(parsed)
 
-                if (pendingBatch.size >= 12 || processed == parseTotal) {
+                if (pendingBatch.size >= 60 || processed == parseTotal) {
                     trackDao.upsertAll(pendingBatch.toList())
                     pendingBatch.clear()
                     _tracks.value = sorted(resultMap.values.map { it.toDomain() }, _sortOrder.value)
-                    _albumsVersion.value++
+                    if (processed == parseTotal) {
+                        _albumsVersion.value++
+                    }
                 }
             }
         }
@@ -896,6 +902,7 @@ class LibraryManager(private val context: Context) {
         var trackNumber = candidate.msTrackNumber.coerceAtLeast(0)
         var durationSec = candidate.msDurationSec
         var sampleRateHz = 44100
+        var sampleRateResolved = false
         var bitrateKbps = 0
         var artworkFileName: String? = null
 
@@ -929,7 +936,10 @@ class LibraryManager(private val context: Context) {
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
-                    ?.toIntOrNull()?.takeIf { it > 0 }?.let { sampleRateHz = it }
+                    ?.toIntOrNull()?.takeIf { it > 0 }?.let {
+                        sampleRateHz = it
+                        sampleRateResolved = true
+                    }
             }
 
             mmr.embeddedPicture?.let { bytes ->
@@ -944,7 +954,7 @@ class LibraryManager(private val context: Context) {
         }
 
         // Exact sample rate / bitrate fallback via MediaExtractor on API 28-30 or if MMR missed it
-        if (sampleRateHz == 44100 || durationSec <= 0.0 || bitrateKbps <= 0) {
+        if (!sampleRateResolved || durationSec <= 0.0 || bitrateKbps <= 0) {
             val extractor = MediaExtractor()
             try {
                 if (uri.scheme == "content") {
@@ -1634,10 +1644,22 @@ class LibraryManager(private val context: Context) {
         return bmp
     }
 
+    fun artworkJpegBytes(track: Track?): ByteArray? {
+        val name = track?.artworkFileName ?: return null
+        artworkJpegCache.get(name)?.let { return it }
+        val bmp = artworkBitmap(track) ?: return null
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        val bytes = out.toByteArray()
+        artworkJpegCache.put(name, bytes)
+        return bytes
+    }
+
     fun clearArtworkCache() {
         artworkMemCache.evictAll()
         thumbnailMemCache.evictAll()
         backdropSourceCache.evictAll()
+        artworkJpegCache.evictAll()
         scope.launch {
             artworkDir.listFiles()?.forEach { it.delete() }
             trackDao.deleteAll()

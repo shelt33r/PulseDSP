@@ -561,16 +561,39 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessComputeGainDb(
     return pulsedsp::LoudnessMeter::computeGainDb(lufs, samplePeak, targetLufs, preampDb);
 }
 
+namespace {
+struct CachedLrcClass {
+    jclass cls = nullptr;
+    jmethodID ctor = nullptr;
+};
+
+const CachedLrcClass& getCachedLrcClass(JNIEnv* env) {
+    static std::mutex cacheMutex;
+    static CachedLrcClass cache;
+    std::lock_guard<std::mutex> lock(cacheMutex);
+    if (!cache.cls) {
+        jclass local = env->FindClass("dev/shelt33r/pulsedsp/audio/NativeLrcLine");
+        if (local) {
+            jmethodID ctor = env->GetMethodID(local, "<init>", "(JLjava/lang/String;)V");
+            if (ctor) {
+                cache.cls = reinterpret_cast<jclass>(env->NewGlobalRef(local));
+                cache.ctor = ctor;
+            }
+            env->DeleteLocalRef(local);
+        }
+    }
+    return cache;
+}
+} // namespace
+
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeParseLrc(
     JNIEnv* env, jobject /*thiz*/, jstring content) {
-    jclass lineClass = env->FindClass("dev/shelt33r/pulsedsp/audio/NativeLrcLine");
-    if (!lineClass) return nullptr;
+    const CachedLrcClass& cached = getCachedLrcClass(env);
+    if (!cached.cls || !cached.ctor) return nullptr;
 
     if (!content) {
-        jobjectArray empty = env->NewObjectArray(0, lineClass, nullptr);
-        env->DeleteLocalRef(lineClass);
-        return empty;
+        return env->NewObjectArray(0, cached.cls, nullptr);
     }
 
     const char* utfChars = env->GetStringUTFChars(content, nullptr);
@@ -580,14 +603,8 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeParseLrc(
     }
 
     const pulsedsp::LrcDocument doc = pulsedsp::LrcParser::parse(str);
-    jmethodID ctor = env->GetMethodID(lineClass, "<init>", "(JLjava/lang/String;)V");
-    if (!ctor) {
-        env->DeleteLocalRef(lineClass);
-        return nullptr;
-    }
-    jobjectArray result = env->NewObjectArray(static_cast<jsize>(doc.lines.size()), lineClass, nullptr);
+    jobjectArray result = env->NewObjectArray(static_cast<jsize>(doc.lines.size()), cached.cls, nullptr);
     if (!result) {
-        env->DeleteLocalRef(lineClass);
         return nullptr;
     }
 
@@ -600,7 +617,7 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeParseLrc(
             failed = true;
             break;
         }
-        jobject item = env->NewObject(lineClass, ctor, static_cast<jlong>(doc.lines[i].timeMs), jText);
+        jobject item = env->NewObject(cached.cls, cached.ctor, static_cast<jlong>(doc.lines[i].timeMs), jText);
         if (!item || env->ExceptionCheck()) {
             if (env->ExceptionCheck()) env->ExceptionClear();
             if (item) env->DeleteLocalRef(item);
@@ -615,11 +632,8 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeParseLrc(
 
     if (failed) {
         env->DeleteLocalRef(result);
-        jobjectArray empty = env->NewObjectArray(0, lineClass, nullptr);
-        env->DeleteLocalRef(lineClass);
-        return empty;
+        return env->NewObjectArray(0, cached.cls, nullptr);
     }
 
-    env->DeleteLocalRef(lineClass);
     return result;
 }

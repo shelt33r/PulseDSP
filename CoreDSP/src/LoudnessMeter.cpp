@@ -82,6 +82,9 @@ void LoudnessMeter::reset() noexcept {
     subBlockWriteIdx_ = 0;
     subBlocksFilled_ = 0;
     blockEnergies_.clear();
+    if (blockEnergies_.capacity() < 3600) {
+        blockEnergies_.reserve(3600); // ~6 min of 100 ms hops without reallocations
+    }
     samplePeak_ = 0.0f;
 }
 

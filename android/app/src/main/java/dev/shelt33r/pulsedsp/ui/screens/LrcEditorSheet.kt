@@ -78,7 +78,6 @@ fun LrcEditorSheet(
 ) {
     val s = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val currentTime by playback.currentTimeSec.collectAsState()
     val isPlaying by playback.isPlaying.collectAsState()
 
     val lines = remember(track.id) {
@@ -88,9 +87,6 @@ fun LrcEditorSheet(
         }
     }
     var selectedIndex by remember { mutableIntStateOf(0) }
-
-    val currentMs = (currentTime * 1000.0).toLong().coerceAtLeast(0L)
-    val currentStamp = LyricLine.formatTimestampMs(currentMs)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -150,7 +146,7 @@ fun LrcEditorSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                IconButton(onClick = { playback.seekToSeconds((currentTime - 3.0).coerceAtLeast(0.0)) }) {
+                IconButton(onClick = { playback.seekToSeconds((playback.currentTimeSec.value - 3.0).coerceAtLeast(0.0)) }) {
                     Icon(Icons.Rounded.Replay5, contentDescription = "-3с", tint = Color.White)
                 }
                 Box(
@@ -167,21 +163,13 @@ fun LrcEditorSheet(
                         tint = Color.White
                     )
                 }
-                IconButton(onClick = { playback.seekToSeconds(currentTime + 3.0) }) {
+                IconButton(onClick = { playback.seekToSeconds(playback.currentTimeSec.value + 3.0) }) {
                     Icon(Icons.Rounded.Forward5, contentDescription = "+3с", tint = Color.White)
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                Text(
-                    text = currentStamp,
-                    style = PulseTheme.TechMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                    color = Color.White,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(PulseTheme.CardSurface)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                )
+                LiveTimestampChip(playback = playback)
             }
 
             // Global LRC timing offset controls (non-destructive, persisted per track)
@@ -277,16 +265,24 @@ fun LrcEditorSheet(
             }
 
             // Editable lines with live playback sync preview (respects timing offset)
-            val effectiveMs = (currentMs + offsetMs).coerceAtLeast(0L)
-            val playingIndex = remember(lines.size, effectiveMs) {
-                var best = -1
-                for (i in lines.indices) {
-                    val t = lines[i].timeMs
-                    if (t != null && t <= effectiveMs) {
-                        best = i
+            val playingIndex by androidx.compose.runtime.produceState(
+                initialValue = -1,
+                key1 = playback,
+                key2 = offsetMs
+            ) {
+                playback.currentTimeSec.collect { sec ->
+                    val effectiveMs = ((sec * 1000.0).toLong().coerceAtLeast(0L) + offsetMs).coerceAtLeast(0L)
+                    var best = -1
+                    for (i in lines.indices) {
+                        val t = lines[i].timeMs
+                        if (t != null && t <= effectiveMs) {
+                            best = i
+                        }
+                    }
+                    if (value != best) {
+                        value = best
                     }
                 }
-                best
             }
             val listState = rememberLazyListState()
             androidx.compose.runtime.LaunchedEffect(playingIndex, isPlaying) {
@@ -422,6 +418,7 @@ fun LrcEditorSheet(
                 Button(
                     onClick = {
                         if (selectedIndex in lines.indices) {
+                            val currentMs = (playback.currentTimeSec.value * 1000.0).toLong().coerceAtLeast(0L)
                             val currentLine = lines[selectedIndex]
                             val oldMs = currentLine.timeMs
                             val shiftedWords = if (oldMs != null && currentLine.words != null) {
@@ -449,13 +446,35 @@ fun LrcEditorSheet(
                 ) {
                     Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "${s.insertTimecode} $currentStamp",
-                        style = PulseTheme.TechMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                        color = Color.White
-                    )
+                    LiveInsertTimecodeLabel(prefix = s.insertTimecode, playback = playback)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun LiveTimestampChip(playback: PlaybackController) {
+    val currentTime by playback.currentTimeSec.collectAsState()
+    val currentMs = (currentTime * 1000.0).toLong().coerceAtLeast(0L)
+    Text(
+        text = LyricLine.formatTimestampMs(currentMs),
+        style = PulseTheme.TechMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        color = Color.White,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(PulseTheme.CardSurface)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
+private fun LiveInsertTimecodeLabel(prefix: String, playback: PlaybackController) {
+    val currentTime by playback.currentTimeSec.collectAsState()
+    val currentMs = (currentTime * 1000.0).toLong().coerceAtLeast(0L)
+    Text(
+        text = "$prefix ${LyricLine.formatTimestampMs(currentMs)}",
+        style = PulseTheme.TechMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        color = Color.White
+    )
 }

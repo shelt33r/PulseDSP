@@ -311,7 +311,7 @@ final class LibraryManager: ObservableObject {
                     }
                 }
 
-                if newlyParsedSinceFlush >= 20 {
+                if newlyParsedSinceFlush >= 60 {
                     newlyParsedSinceFlush = 0
                     let snapshot = Self.sorted(discovered, by: currentSort)
                     await MainActor.run {
@@ -898,7 +898,8 @@ final class LibraryManager: ObservableObject {
             return img
         }.value
         if let decoded {
-            artworkMemCache.setObject(decoded, forKey: key)
+            let cost = decoded.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+            artworkMemCache.setObject(decoded, forKey: key, cost: cost)
         }
         return decoded
     }
@@ -926,7 +927,8 @@ final class LibraryManager: ObservableObject {
             return UIImage(contentsOfFile: fileURL.path)
         }.value
         if let decoded {
-            thumbnailMemCache.setObject(decoded, forKey: key)
+            let cost = decoded.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+            thumbnailMemCache.setObject(decoded, forKey: key, cost: cost)
         }
         return decoded
     }
@@ -939,7 +941,8 @@ final class LibraryManager: ObservableObject {
         }
         let fileURL = artworkDir.appendingPathComponent(name)
         guard let img = UIImage(contentsOfFile: fileURL.path) else { return nil }
-        artworkMemCache.setObject(img, forKey: key)
+        let cost = img.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        artworkMemCache.setObject(img, forKey: key, cost: cost)
         return img
     }
 
@@ -962,7 +965,8 @@ final class LibraryManager: ObservableObject {
             ]
             if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) {
                 let thumb = UIImage(cgImage: cgThumb)
-                thumbnailMemCache.setObject(thumb, forKey: key)
+                let cost = cgThumb.bytesPerRow * cgThumb.height
+                thumbnailMemCache.setObject(thumb, forKey: key, cost: cost)
                 return thumb
             }
         }

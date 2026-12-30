@@ -15,7 +15,6 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
-import java.io.ByteArrayOutputStream
 
 @OptIn(UnstableApi::class)
 class PulseMedia3Player(
@@ -23,6 +22,11 @@ class PulseMedia3Player(
     private val controller: PlaybackController,
     private val library: LibraryManager
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
+
+    private var cachedQueueRef: List<Track> = emptyList()
+    private var cachedCurrentIdx: Int = -1
+    private var cachedArtworkFileName: String? = null
+    private var cachedMediaItems: List<MediaItemData> = emptyList()
 
     init {
         controller.onMediaSessionStateChanged = {
@@ -33,6 +37,7 @@ class PulseMedia3Player(
     override fun getState(): State {
         val queue = controller.queue.value
         val currentIdx = controller.currentIndex.value
+        val currentArtwork = queue.getOrNull(currentIdx)?.artworkFileName
         val isPlaying = controller.isPlaying.value
         val speed = controller.dspSettings.value.speed
         val repeatMode = when (controller.repeatMode.value) {
@@ -41,39 +46,52 @@ class PulseMedia3Player(
             RepeatMode.ONE -> Player.REPEAT_MODE_ONE
         }
 
-        val mediaItems = queue.mapIndexed { index, track ->
-            val artworkBytes = if (index == currentIdx) {
-                library.artworkBitmap(track)?.let { bmpToBytes(it) }
-            } else {
-                null
-            }
-            val metadata = MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setArtist(track.artist)
-                .setAlbumTitle(track.album)
-                .apply {
-                    if (artworkBytes != null) {
-                        setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-                    }
+        val mediaItems = if (
+            queue === cachedQueueRef &&
+            currentIdx == cachedCurrentIdx &&
+            currentArtwork == cachedArtworkFileName
+        ) {
+            cachedMediaItems
+        } else {
+            queue.mapIndexed { index, track ->
+                val artworkBytes = if (index == currentIdx) {
+                    library.artworkJpegBytes(track)
+                } else {
+                    null
                 }
-                .build()
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album)
+                    .apply {
+                        if (artworkBytes != null) {
+                            setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                        }
+                    }
+                    .build()
 
-            val durUs = if (track.durationSec > 0.0) {
-                (track.durationSec * 1_000_000.0).toLong()
-            } else {
-                C.TIME_UNSET
+                val durUs = if (track.durationSec > 0.0) {
+                    (track.durationSec * 1_000_000.0).toLong()
+                } else {
+                    C.TIME_UNSET
+                }
+
+                MediaItemData.Builder("${track.id}#$index")
+                    .setMediaItem(
+                        MediaItem.Builder()
+                            .setMediaId(track.id)
+                            .setMediaMetadata(metadata)
+                            .build()
+                    )
+                    .setMediaMetadata(metadata)
+                    .setDurationUs(durUs)
+                    .build()
+            }.also {
+                cachedQueueRef = queue
+                cachedCurrentIdx = currentIdx
+                cachedArtworkFileName = currentArtwork
+                cachedMediaItems = it
             }
-
-            MediaItemData.Builder("${track.id}#$index")
-                .setMediaItem(
-                    MediaItem.Builder()
-                        .setMediaId(track.id)
-                        .setMediaMetadata(metadata)
-                        .build()
-                )
-                .setMediaMetadata(metadata)
-                .setDurationUs(durUs)
-                .build()
         }
 
         val commands = Player.Commands.Builder()
@@ -172,11 +190,5 @@ class PulseMedia3Player(
         val clamped = ((playbackParameters.speed.coerceIn(0.50f, 2.00f)) * 100f).toInt() / 100f
         controller.updateDspSettings { it.copy(speed = clamped) }
         return Futures.immediateVoidFuture()
-    }
-
-    private fun bmpToBytes(bmp: Bitmap): ByteArray {
-        val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
-        return out.toByteArray()
     }
 }

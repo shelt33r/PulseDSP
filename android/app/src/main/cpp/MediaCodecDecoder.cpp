@@ -254,73 +254,94 @@ void MediaCodecDecoder::convertPcmToStereoFloat(const uint8_t* data, size_t byte
 
     ensureSourceCapacity(frameCount);
 
-    auto readSample = [&](const uint8_t* ptr) -> float {
-        switch (pcmEncoding_) {
-            case kPcmEncodingFloat: {
-                float v = 0.0f;
-                std::memcpy(&v, ptr, sizeof(float));
-                return std::isfinite(v) ? std::clamp(v, -1.0f, 1.0f) : 0.0f;
-            }
-            case kPcmEncoding32Bit: {
-                int32_t v = 0;
-                std::memcpy(&v, ptr, sizeof(int32_t));
-                return static_cast<float>(static_cast<double>(v) / 2147483648.0);
-            }
-            case kPcmEncoding24BitPacked: {
-                int32_t v = (static_cast<int32_t>(ptr[0])) |
-                            (static_cast<int32_t>(ptr[1]) << 8) |
-                            (static_cast<int32_t>(static_cast<int8_t>(ptr[2])) << 16);
-                return static_cast<float>(v) / 8388608.0f;
-            }
-            case kPcmEncoding8Bit: {
-                return (static_cast<float>(ptr[0]) - 128.0f) / 128.0f;
-            }
-            case kPcmEncoding16Bit: {
-                int16_t v = 0;
-                std::memcpy(&v, ptr, sizeof(int16_t));
-                return static_cast<float>(v) / 32768.0f;
-            }
-            default:
-                return 0.0f;
-        }
-    };
-
     const size_t cap = srcRingCapacityFrames_;
     size_t writeIdx = srcWriteIdx_;
     float* ring = srcRing_.data();
     constexpr float kInvSqrt2 = 0.70710678f;
-    for (size_t f = 0; f < frameCount; ++f) {
-        const uint8_t* framePtr = data + f * frameStride;
-        float left = 0.0f;
-        float right = 0.0f;
-        if (ch == 1) {
-            left = readSample(framePtr);
-            right = left;
-        } else if (ch == 2) {
-            left = readSample(framePtr);
-            right = readSample(framePtr + bytesPerSample);
+    constexpr float kInvInt32 = 1.0f / 2147483648.0f;
+    constexpr float kInvInt24 = 1.0f / 8388608.0f;
+    constexpr float kInvInt16 = 1.0f / 32768.0f;
+    constexpr float kInvInt8 = 1.0f / 128.0f;
+
+    auto convertLoop = [&](auto readSample) {
+        if (ch == 2) {
+            for (size_t f = 0; f < frameCount; ++f) {
+                const uint8_t* framePtr = data + f * frameStride;
+                ring[writeIdx * 2] = readSample(framePtr);
+                ring[writeIdx * 2 + 1] = readSample(framePtr + bytesPerSample);
+                if (++writeIdx == cap) writeIdx = 0;
+            }
+        } else if (ch == 1) {
+            for (size_t f = 0; f < frameCount; ++f) {
+                const float mono = readSample(data + f * frameStride);
+                ring[writeIdx * 2] = mono;
+                ring[writeIdx * 2 + 1] = mono;
+                if (++writeIdx == cap) writeIdx = 0;
+            }
         } else if (ch >= 6) {
             // ITU-R BS.775 stereo downmix: FL/FR + 0.7071*FC + 0.7071*BL/BR
-            const float fl = readSample(framePtr);
-            const float fr = readSample(framePtr + bytesPerSample);
-            const float fc = readSample(framePtr + bytesPerSample * 2);
-            const float bl = readSample(framePtr + bytesPerSample * 4);
-            const float br = readSample(framePtr + bytesPerSample * 5);
-            left = (fl + kInvSqrt2 * (fc + bl)) * 0.5f;
-            right = (fr + kInvSqrt2 * (fc + br)) * 0.5f;
+            for (size_t f = 0; f < frameCount; ++f) {
+                const uint8_t* framePtr = data + f * frameStride;
+                const float fl = readSample(framePtr);
+                const float fr = readSample(framePtr + bytesPerSample);
+                const float fc = readSample(framePtr + bytesPerSample * 2);
+                const float bl = readSample(framePtr + bytesPerSample * 4);
+                const float br = readSample(framePtr + bytesPerSample * 5);
+                ring[writeIdx * 2] = (fl + kInvSqrt2 * (fc + bl)) * 0.5f;
+                ring[writeIdx * 2 + 1] = (fr + kInvSqrt2 * (fc + br)) * 0.5f;
+                if (++writeIdx == cap) writeIdx = 0;
+            }
         } else {
             // 3..5 channels: FL/FR + 0.7071*FC
-            const float fl = readSample(framePtr);
-            const float fr = readSample(framePtr + bytesPerSample);
-            const float fc = readSample(framePtr + bytesPerSample * 2);
-            left = (fl + kInvSqrt2 * fc) * kInvSqrt2;
-            right = (fr + kInvSqrt2 * fc) * kInvSqrt2;
+            for (size_t f = 0; f < frameCount; ++f) {
+                const uint8_t* framePtr = data + f * frameStride;
+                const float fl = readSample(framePtr);
+                const float fr = readSample(framePtr + bytesPerSample);
+                const float fc = readSample(framePtr + bytesPerSample * 2);
+                ring[writeIdx * 2] = (fl + kInvSqrt2 * fc) * kInvSqrt2;
+                ring[writeIdx * 2 + 1] = (fr + kInvSqrt2 * fc) * kInvSqrt2;
+                if (++writeIdx == cap) writeIdx = 0;
+            }
         }
-        ring[writeIdx * 2] = left;
-        ring[writeIdx * 2 + 1] = right;
-        if (++writeIdx == cap) {
-            writeIdx = 0;
-        }
+    };
+
+    switch (pcmEncoding_) {
+        case kPcmEncoding16Bit:
+            convertLoop([](const uint8_t* ptr) -> float {
+                int16_t v = 0;
+                std::memcpy(&v, ptr, sizeof(int16_t));
+                return static_cast<float>(v) * kInvInt16;
+            });
+            break;
+        case kPcmEncodingFloat:
+            convertLoop([](const uint8_t* ptr) -> float {
+                float v = 0.0f;
+                std::memcpy(&v, ptr, sizeof(float));
+                return std::isfinite(v) ? std::clamp(v, -1.0f, 1.0f) : 0.0f;
+            });
+            break;
+        case kPcmEncoding24BitPacked:
+            convertLoop([](const uint8_t* ptr) -> float {
+                const int32_t v = (static_cast<int32_t>(ptr[0])) |
+                                  (static_cast<int32_t>(ptr[1]) << 8) |
+                                  (static_cast<int32_t>(static_cast<int8_t>(ptr[2])) << 16);
+                return static_cast<float>(v) * kInvInt24;
+            });
+            break;
+        case kPcmEncoding32Bit:
+            convertLoop([](const uint8_t* ptr) -> float {
+                int32_t v = 0;
+                std::memcpy(&v, ptr, sizeof(int32_t));
+                return static_cast<float>(v) * kInvInt32;
+            });
+            break;
+        case kPcmEncoding8Bit:
+            convertLoop([](const uint8_t* ptr) -> float {
+                return (static_cast<float>(ptr[0]) - 128.0f) * kInvInt8;
+            });
+            break;
+        default:
+            return;
     }
     srcWriteIdx_ = writeIdx;
     srcAvailableFrames_ += frameCount;

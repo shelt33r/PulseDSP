@@ -101,8 +101,7 @@ class PlaylistManager(
 
     fun deletePlaylist(playlistId: String) {
         scope.launch {
-            dao.deleteItemsForPlaylist(playlistId)
-            dao.deletePlaylist(playlistId)
+            dao.deletePlaylistWithItems(playlistId)
             reload()
         }
     }
@@ -126,8 +125,10 @@ class PlaylistManager(
             )
         }
         scope.launch {
-            dao.upsertItems(newItems)
-            dao.upsertPlaylist(existing.copy(updatedAtMs = System.currentTimeMillis()))
+            dao.addItemsAndTouchPlaylist(
+                newItems,
+                existing.copy(updatedAtMs = System.currentTimeMillis())
+            )
             reload()
         }
     }
@@ -138,9 +139,11 @@ class PlaylistManager(
             .filter { it.position != position }
             .mapIndexed { idx, item -> item.copy(position = idx) }
         scope.launch {
-            dao.deleteItemsForPlaylist(playlistId)
-            if (remaining.isNotEmpty()) dao.upsertItems(remaining)
-            dao.upsertPlaylist(existing.copy(updatedAtMs = System.currentTimeMillis()))
+            dao.replacePlaylistItems(
+                playlistId,
+                remaining,
+                existing.copy(updatedAtMs = System.currentTimeMillis())
+            )
             reload()
         }
     }
@@ -153,9 +156,11 @@ class PlaylistManager(
         list.add(toIndex, moved)
         val reindexed = list.mapIndexed { idx, item -> item.copy(position = idx) }
         scope.launch {
-            dao.deleteItemsForPlaylist(playlistId)
-            dao.upsertItems(reindexed)
-            dao.upsertPlaylist(existing.copy(updatedAtMs = System.currentTimeMillis()))
+            dao.replacePlaylistItems(
+                playlistId,
+                reindexed,
+                existing.copy(updatedAtMs = System.currentTimeMillis())
+            )
             reload()
         }
     }

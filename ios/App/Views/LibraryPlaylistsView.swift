@@ -147,7 +147,7 @@ struct LibraryPlaylistsView: View {
     }
 
     private var playlistList: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(playlistManager.playlists.enumerated()), id: \.element.id) { idx, pl in
                 if idx > 0 {
                     Divider().background(PulseTheme.dividerColor).padding(.leading, 54)

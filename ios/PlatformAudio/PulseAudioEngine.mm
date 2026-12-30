@@ -651,16 +651,17 @@ static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained 
     }
 
     const float fadeMul = engine->_fadeMultiplier.load(std::memory_order_relaxed);
+    // De-interleave final DSP output to RemoteIO non-interleaved buffers (folding fadeMul in one pass).
     if (fadeMul != 1.0f) {
-        for (UInt32 i = 0; i < frames * 2; ++i) {
-            engine->_rtInterleaved[i] *= fadeMul;
+        for (UInt32 i = 0; i < frames; ++i) {
+            outL[i] = engine->_rtInterleaved[i * 2] * fadeMul;
+            outR[i] = engine->_rtInterleaved[i * 2 + 1] * fadeMul;
         }
-    }
-
-    // De-interleave final DSP output to RemoteIO non-interleaved buffers
-    for (UInt32 i = 0; i < frames; ++i) {
-        outL[i] = engine->_rtInterleaved[i * 2];
-        outR[i] = engine->_rtInterleaved[i * 2 + 1];
+    } else {
+        for (UInt32 i = 0; i < frames; ++i) {
+            outL[i] = engine->_rtInterleaved[i * 2];
+            outR[i] = engine->_rtInterleaved[i * 2 + 1];
+        }
     }
     if (safeTailFrames > frames) {
         const UInt32 rem = safeTailFrames - frames;
