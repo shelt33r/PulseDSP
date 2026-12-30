@@ -56,25 +56,50 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Generate temporary debug.keystore for APK signing
+      - name: Configure APK signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PULSEDSP_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PULSEDSP_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PULSEDSP_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.PULSEDSP_KEY_PASSWORD }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
-          KEYSTORE_PATH="$HOME/.config/.android/debug.keystore"
-          mkdir -p "$(dirname "$KEYSTORE_PATH")"
-          if [ ! -f "$KEYSTORE_PATH" ]; then
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_PATH" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+              echo "::error::One of PULSEDSP_KEYSTORE_PASSWORD / PULSEDSP_KEY_ALIAS / PULSEDSP_KEY_PASSWORD secrets is missing"
+              exit 1
+            fi
+            umask 077
+            KEYSTORE_PATH="$RUNNER_TEMP/pulsedsp-release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            echo "PULSEDSP_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "PULSEDSP_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "PULSEDSP_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "PULSEDSP_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Using release keystore from GitHub Secrets (alias: $KEY_ALIAS)"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            echo "::error::PULSEDSP_KEYSTORE_BASE64 secret is required for tagged releases (refusing to sign with debug.keystore)"
+            exit 1
+          else
+            echo "::warning::PULSEDSP_KEYSTORE_BASE64 secret not set — falling back to temporary debug.keystore"
+            KEYSTORE_PATH="$HOME/.config/.android/debug.keystore"
+            mkdir -p "$(dirname "$KEYSTORE_PATH")"
+            if [ ! -f "$KEYSTORE_PATH" ]; then
+              keytool -genkeypair -v \
+                -keystore "$KEYSTORE_PATH" \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+            echo "PULSEDSP_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "PULSEDSP_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "PULSEDSP_KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
+            echo "PULSEDSP_KEY_PASSWORD=android" >> "$GITHUB_ENV"
           fi
-          echo "PULSEDSP_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "PULSEDSP_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
-          echo "PULSEDSP_KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
-          echo "PULSEDSP_KEY_PASSWORD=android" >> "$GITHUB_ENV"
 
       - name: Resolve Android build version
         env:
@@ -118,6 +143,10 @@ jobs:
           fi
           cp "$APK_PATH" "build/${PULSEDSP_APK_NAME}"
           echo "Android build version: **PulseDSP ${PULSEDSP_VERSION_NAME} (${PULSEDSP_VERSION_CODE})**" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Wipe temporary release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pulsedsp-release.jks"
 
       - name: Upload PulseDSP.apk artifact
         uses: actions/upload-artifact@v4
