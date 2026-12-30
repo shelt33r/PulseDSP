@@ -17,11 +17,13 @@ class AudioFocusAndNoisyManager(
     private val context: Context,
     private val onPauseRequested: () -> Unit,
     private val onResumeRequested: () -> Unit,
+    private val onDuckChanged: (Boolean) -> Unit = {},
     private val onOutputRouteChanged: () -> Unit = {}
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private var resumeOnFocusGain = false
+    private var isDucked = false
     private var noisyRegistered = false
     private var deviceCallbackRegistered = false
     private var ignoreInitialDeviceCallback = true
@@ -62,6 +64,10 @@ class AudioFocusAndNoisyManager(
         override fun onReceive(ctx: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
                 resumeOnFocusGain = false
+                if (isDucked) {
+                    isDucked = false
+                    onDuckChanged(false)
+                }
                 onPauseRequested()
             }
         }
@@ -71,14 +77,31 @@ class AudioFocusAndNoisyManager(
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 resumeOnFocusGain = false
+                if (isDucked) {
+                    isDucked = false
+                    onDuckChanged(false)
+                }
                 onPauseRequested()
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 resumeOnFocusGain = true
+                if (isDucked) {
+                    isDucked = false
+                    onDuckChanged(false)
+                }
                 onPauseRequested()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                if (!isDucked) {
+                    isDucked = true
+                    onDuckChanged(true)
+                }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
+                if (isDucked) {
+                    isDucked = false
+                    onDuckChanged(false)
+                }
                 if (resumeOnFocusGain) {
                     resumeOnFocusGain = false
                     onResumeRequested()
@@ -94,6 +117,7 @@ class AudioFocusAndNoisyManager(
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build()
         )
+        .setWillPauseWhenDucked(false)
         .setAcceptsDelayedFocusGain(true)
         .setOnAudioFocusChangeListener(focusChangeListener)
         .build()
@@ -105,6 +129,10 @@ class AudioFocusAndNoisyManager(
 
     fun abandonFocus() {
         resumeOnFocusGain = false
+        if (isDucked) {
+            isDucked = false
+            onDuckChanged(false)
+        }
         audioManager.abandonAudioFocusRequest(focusRequest)
     }
 

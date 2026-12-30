@@ -97,10 +97,14 @@ class PlaybackController(
         engine = engine
     )
 
+    private var duckJob: Job? = null
+    private var currentFadeMul: Float = 1.0f
+
     private val focusAndNoisy = AudioFocusAndNoisyManager(
         context = context,
         onPauseRequested = { pause() },
         onResumeRequested = { play() },
+        onDuckChanged = { ducked -> setDucking(ducked) },
         onOutputRouteChanged = {
             engine.onAudioOutputRouteChanged()
             scope.launch {
@@ -503,11 +507,35 @@ class PlaybackController(
         _sleepTimerEndOfTrack.value = true
     }
 
+    private fun setDucking(ducked: Boolean) {
+        duckJob?.cancel()
+        val target = if (ducked) 0.30f else 1.0f
+        val start = currentFadeMul
+        if (kotlin.math.abs(target - start) < 0.01f) {
+            currentFadeMul = target
+            engine.setFadeMultiplier(target)
+            return
+        }
+        val steps = 6
+        val stepMs = if (ducked) 20L else 35L
+        duckJob = scope.launch {
+            for (i in 1..steps) {
+                val frac = i.toFloat() / steps.toFloat()
+                val mul = (start + (target - start) * frac).coerceIn(0f, 1f)
+                currentFadeMul = mul
+                engine.setFadeMultiplier(mul)
+                delay(stepMs)
+            }
+            duckJob = null
+        }
+    }
+
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         _sleepTimerEndEpochMs.value = null
         _sleepTimerEndOfTrack.value = false
+        currentFadeMul = 1.0f
         engine.setFadeMultiplier(1.0f)
     }
 
