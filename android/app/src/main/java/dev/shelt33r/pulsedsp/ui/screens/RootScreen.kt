@@ -25,14 +25,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -320,10 +322,14 @@ fun RootScreen(
       CompositionLocalProvider(LocalScreenBackdropActive provides screenBlurEnabled) {
       Row(modifier = Modifier.fillMaxSize()) {
         if (useSideNav) {
+            val railBg = if (oledMode) Color.Black else Color(0xFF141418)
             NavigationRail(
-                containerColor = if (oledMode) Color.Black else Color(0xFF141418),
+                containerColor = railBg,
                 contentColor = Color.White,
-                modifier = Modifier.statusBarsPadding().navigationBarsPadding()
+                modifier = Modifier
+                    .background(railBg)
+                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start))
             ) {
                 Spacer(Modifier.height(12.dp))
                 val railColors = NavigationRailItemDefaults.colors(
@@ -687,6 +693,42 @@ fun RootScreen(
         }
         }
 
+        // Floating MiniPlayer + Capsule Tab Bar (OLED, matched to iOS proportions)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(
+                    if (useSideNav) WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)
+                    else WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+                )
+                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            currentTrack?.let { track ->
+                val totalDur = maxOf(0.1, if (duration > 0.0) duration else track.durationSec)
+                val progress: () -> Float = remember(currentTimeState, totalDur) {
+                    { (currentTimeState.value / totalDur).toFloat().coerceIn(0f, 1f) }
+                }
+                MiniPlayerCapsule(
+                    library = library,
+                    track = track,
+                    isPlaying = isPlaying,
+                    progress = progress,
+                    onClick = { isPlayerOpen = true },
+                    onPrevious = { playback.previousTrack() },
+                    onTogglePlayPause = { playback.togglePlayPause() },
+                    onNext = { playback.nextTrack() }
+                )
+            }
+
+            if (!useSideNav) {
+                CapsuleTabBar(
+                    selectedTab = if (isSettingsOpen) AppTab.SETTINGS else selectedTab,
+                    onSelectTab = selectTabAction
+                )
+            }
+        }
+
       }
       }
       }
@@ -723,39 +765,6 @@ fun RootScreen(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        // Floating MiniPlayer + Capsule Tab Bar (OLED, matched to iOS proportions)
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = if (useSideNav) 80.dp else 0.dp)
-                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            currentTrack?.let { track ->
-                val totalDur = maxOf(0.1, if (duration > 0.0) duration else track.durationSec)
-                val progress: () -> Float = remember(currentTimeState, totalDur) {
-                    { (currentTimeState.value / totalDur).toFloat().coerceIn(0f, 1f) }
-                }
-                MiniPlayerCapsule(
-                    library = library,
-                    track = track,
-                    isPlaying = isPlaying,
-                    progress = progress,
-                    onClick = { isPlayerOpen = true },
-                    onPrevious = { playback.previousTrack() },
-                    onTogglePlayPause = { playback.togglePlayPause() },
-                    onNext = { playback.nextTrack() }
-                )
-            }
-
-            if (!useSideNav) {
-                CapsuleTabBar(
-                    selectedTab = if (isSettingsOpen) AppTab.SETTINGS else selectedTab,
-                    onSelectTab = selectTabAction
                 )
             }
         }

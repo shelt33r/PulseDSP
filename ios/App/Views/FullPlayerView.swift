@@ -35,6 +35,9 @@ struct FullPlayerView: View {
     @State private var artworkTransitionWorkItem: DispatchWorkItem? = nil
     @State private var pendingSwipeAction: Int = 0
     @State private var isDismissing: Bool = false
+    @GestureState private var isDismissDragging: Bool = false
+    @GestureState private var isHeaderDragging: Bool = false
+    @GestureState private var isCarouselDragging: Bool = false
 
     private var dragCornerRadius: CGFloat {
         playerDragOffset > 0 ? min(36, playerDragOffset * 0.28) : 0
@@ -63,8 +66,46 @@ struct FullPlayerView: View {
         }
         .background { playerBackdrop }
         .contentShape(Rectangle())
-        .offset(y: playerDragOffset)
         .gesture(artworkDismissGesture)
+        .offset(y: playerDragOffset)
+        .onChange(of: isDismissDragging) { active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                guard !isDismissDragging, !isHeaderDragging, !isDismissing, playerDragOffset != 0 else { return }
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                    playerDragOffset = 0
+                }
+            }
+        }
+        .onChange(of: isHeaderDragging) { active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                guard !isHeaderDragging, !isDismissDragging, !isDismissing else { return }
+                if playerDragOffset != 0 {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                        playerDragOffset = 0
+                    }
+                }
+                if lyricsDragOffset != 0 {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                        lyricsDragOffset = 0
+                    }
+                }
+            }
+        }
+        .onChange(of: isCarouselDragging) { active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                guard !isCarouselDragging, pendingSwipeAction == 0 else { return }
+                isArtworkSwiping = false
+                isArtworkHorizontalLock = false
+                if artworkOffsetX != 0 {
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                        artworkOffsetX = 0
+                    }
+                }
+            }
+        }
         .onAppear(perform: handleAppear)
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -150,18 +191,16 @@ struct FullPlayerView: View {
             ? min(size.width * 0.34, max(120, availableHeight - 44))
             : min(size.width * 0.36, availableHeight * 0.88)
 
-        return ArtworkImageView(
-            track: track,
-            cornerRadius: corner,
-            size: coverSize
-        )
-        .background(
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(Color.black.opacity(0.01))
-                .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: 10)
+        return swipeableArtworkCarousel(
+            cardWidth: coverSize,
+            corner: corner,
+            shadowRadius: shadowRadius,
+            shadowOpacity: shadowOpacity,
+            shadowY: 10
         )
         .frame(width: size.width * 0.43)
         .frame(maxHeight: .infinity)
+        .clipped()
     }
 
     private func twoPaneRightPane(size: CGSize, availableHeight: CGFloat) -> some View {
@@ -556,7 +595,10 @@ struct FullPlayerView: View {
     }
 
     private var headerSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 10)
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($isHeaderDragging) { _, state, _ in
+                state = true
+            }
             .onChanged { value in
                 guard !isDismissing else { return }
                 let dy = max(0, value.translation.height)
@@ -612,7 +654,10 @@ struct FullPlayerView: View {
     }
 
     private var artworkDismissGesture: some Gesture {
-        DragGesture(minimumDistance: 12)
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .updating($isDismissDragging) { _, state, _ in
+                state = true
+            }
             .onChanged { value in
                 guard displayMode == .artwork, !isDismissing, !isArtworkHorizontalLock, abs(artworkOffsetX) < 1 else { return }
                 let dx = value.translation.width
@@ -660,124 +705,143 @@ struct FullPlayerView: View {
         return nil
     }
 
+    private func swipeableArtworkCarousel(
+        cardWidth: CGFloat,
+        corner: CGFloat,
+        shadowRadius: CGFloat,
+        shadowOpacity: Double,
+        shadowY: CGFloat
+    ) -> some View {
+        let nextItem = nextTrackItem
+        let prevItem = prevTrackItem
+        let stride = cardWidth + 18
+
+        return ZStack {
+            // Left neighbor: next track (revealed when swiping right →)
+            if let nextT = nextItem, artworkOffsetX > 0.5 {
+                ArtworkImageView(track: nextT, cornerRadius: corner, size: cardWidth)
+                    .offset(x: artworkOffsetX - stride)
+            }
+
+            // Right neighbor: previous track (revealed when swiping left ←)
+            if let prevT = prevItem, artworkOffsetX < -0.5 {
+                ArtworkImageView(track: prevT, cornerRadius: corner, size: cardWidth)
+                    .offset(x: artworkOffsetX + stride)
+            }
+
+            // Center: active track artwork (solid rounded shadow avoids offscreen image shadow pass during animation)
+            ArtworkImageView(track: track, cornerRadius: corner, size: cardWidth)
+                .background(
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .fill(Color.black.opacity(0.01))
+                        .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: shadowY)
+                )
+                .offset(x: artworkOffsetX)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                .updating($isCarouselDragging) { _, state, _ in
+                    state = true
+                }
+                .onChanged { value in
+                    if let workItem = artworkTransitionWorkItem {
+                        workItem.cancel()
+                        artworkTransitionWorkItem = nil
+                        let pending = pendingSwipeAction
+                        pendingSwipeAction = 0
+                        var tx = Transaction()
+                        tx.disablesAnimations = true
+                        withTransaction(tx) {
+                            if pending > 0 {
+                                playback.nextTrack()
+                            } else if pending < 0 {
+                                playback.previousTrackForce()
+                            }
+                            artworkOffsetX = 0
+                        }
+                        isArtworkSwiping = false
+                        isArtworkHorizontalLock = false
+                    }
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    if !isArtworkSwiping {
+                        isArtworkSwiping = true
+                        isArtworkHorizontalLock = abs(dx) > abs(dy) * 1.3
+                    }
+                    if isArtworkHorizontalLock {
+                        if playerDragOffset != 0 {
+                            playerDragOffset = 0
+                        }
+                        if dx > 0 && nextItem == nil {
+                            artworkOffsetX = dx * 0.25
+                        } else if dx < 0 && prevItem == nil {
+                            artworkOffsetX = dx * 0.25
+                        } else {
+                            artworkOffsetX = dx
+                        }
+                    }
+                }
+                .onEnded { value in
+                    let wasHorizontal = isArtworkHorizontalLock
+                    isArtworkSwiping = false
+                    isArtworkHorizontalLock = false
+                    guard wasHorizontal else { return }
+
+                    let dx = value.translation.width
+                    let predictedDx = value.predictedEndTranslation.width
+                    let triggerRight = (dx >= 80 || predictedDx >= 170) && nextItem != nil
+                    let triggerLeft = (dx <= -80 || predictedDx <= -170) && prevItem != nil
+
+                    if triggerRight || triggerLeft {
+                        let targetOffset: CGFloat = triggerRight ? stride : -stride
+                        let action = triggerRight ? 1 : -1
+                        pendingSwipeAction = action
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            artworkOffsetX = targetOffset
+                        }
+                        let workItem = DispatchWorkItem {
+                            guard pendingSwipeAction != 0 else { return }
+                            let pending = pendingSwipeAction
+                            pendingSwipeAction = 0
+                            artworkTransitionWorkItem = nil
+                            var tx = Transaction()
+                            tx.disablesAnimations = true
+                            withTransaction(tx) {
+                                if pending > 0 {
+                                    playback.nextTrack()
+                                } else {
+                                    playback.previousTrackForce()
+                                }
+                                artworkOffsetX = 0
+                            }
+                        }
+                        artworkTransitionWorkItem = workItem
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: workItem)
+                    } else {
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                            artworkOffsetX = 0
+                        }
+                    }
+                }
+        )
+    }
+
     private var artworkModeContent: some View {
         let corner = CGFloat(artworkCornerRadius)
         let shadowRadius: CGFloat = playback.isPlaying ? 24 : 10
         let shadowOpacity: Double = playback.isPlaying ? 0.48 : 0.26
-        let nextItem = nextTrackItem
-        let prevItem = prevTrackItem
 
         return VStack(spacing: 18) {
             GeometryReader { geo in
                 let cardWidth = min(630, min(geo.size.width, geo.size.height))
-                let stride = cardWidth + 18
-
-                ZStack {
-                    // Left neighbor: next track (revealed when swiping right →)
-                    if let nextT = nextItem, artworkOffsetX > 0.5 {
-                        ArtworkImageView(track: nextT, cornerRadius: corner, size: cardWidth)
-                            .offset(x: artworkOffsetX - stride)
-                    }
-
-                    // Right neighbor: previous track (revealed when swiping left ←)
-                    if let prevT = prevItem, artworkOffsetX < -0.5 {
-                        ArtworkImageView(track: prevT, cornerRadius: corner, size: cardWidth)
-                            .offset(x: artworkOffsetX + stride)
-                    }
-
-                    // Center: active track artwork (solid rounded shadow avoids offscreen image shadow pass during animation)
-                    ArtworkImageView(track: track, cornerRadius: corner, size: cardWidth)
-                        .background(
-                            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                                .fill(Color.black.opacity(0.01))
-                                .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: playback.isPlaying ? 12 : 6)
-                        )
-                        .offset(x: artworkOffsetX)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 12)
-                        .onChanged { value in
-                            if let workItem = artworkTransitionWorkItem {
-                                workItem.cancel()
-                                artworkTransitionWorkItem = nil
-                                let pending = pendingSwipeAction
-                                pendingSwipeAction = 0
-                                var tx = Transaction()
-                                tx.disablesAnimations = true
-                                withTransaction(tx) {
-                                    if pending > 0 {
-                                        playback.nextTrack()
-                                    } else if pending < 0 {
-                                        playback.previousTrackForce()
-                                    }
-                                    artworkOffsetX = 0
-                                }
-                                isArtworkSwiping = false
-                                isArtworkHorizontalLock = false
-                            }
-                            let dx = value.translation.width
-                            let dy = value.translation.height
-                            if !isArtworkSwiping {
-                                isArtworkSwiping = true
-                                isArtworkHorizontalLock = abs(dx) > abs(dy) * 1.3
-                            }
-                            if isArtworkHorizontalLock {
-                                if playerDragOffset != 0 {
-                                    playerDragOffset = 0
-                                }
-                                if dx > 0 && nextItem == nil {
-                                    artworkOffsetX = dx * 0.25
-                                } else if dx < 0 && prevItem == nil {
-                                    artworkOffsetX = dx * 0.25
-                                } else {
-                                    artworkOffsetX = dx
-                                }
-                            }
-                        }
-                        .onEnded { value in
-                            let wasHorizontal = isArtworkHorizontalLock
-                            isArtworkSwiping = false
-                            isArtworkHorizontalLock = false
-                            guard wasHorizontal else { return }
-
-                            let dx = value.translation.width
-                            let predictedDx = value.predictedEndTranslation.width
-                            let triggerRight = (dx >= 80 || predictedDx >= 170) && nextItem != nil
-                            let triggerLeft = (dx <= -80 || predictedDx <= -170) && prevItem != nil
-
-                            if triggerRight || triggerLeft {
-                                let targetOffset: CGFloat = triggerRight ? stride : -stride
-                                let action = triggerRight ? 1 : -1
-                                pendingSwipeAction = action
-                                withAnimation(.easeOut(duration: 0.14)) {
-                                    artworkOffsetX = targetOffset
-                                }
-                                let workItem = DispatchWorkItem {
-                                    guard pendingSwipeAction != 0 else { return }
-                                    let pending = pendingSwipeAction
-                                    pendingSwipeAction = 0
-                                    artworkTransitionWorkItem = nil
-                                    var tx = Transaction()
-                                    tx.disablesAnimations = true
-                                    withTransaction(tx) {
-                                        if pending > 0 {
-                                            playback.nextTrack()
-                                        } else {
-                                            playback.previousTrackForce()
-                                        }
-                                        artworkOffsetX = 0
-                                    }
-                                }
-                                artworkTransitionWorkItem = workItem
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: workItem)
-                            } else {
-                                withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
-                                    artworkOffsetX = 0
-                                }
-                            }
-                        }
+                swipeableArtworkCarousel(
+                    cardWidth: cardWidth,
+                    corner: corner,
+                    shadowRadius: shadowRadius,
+                    shadowOpacity: shadowOpacity,
+                    shadowY: playback.isPlaying ? 12 : 6
                 )
             }
             .aspectRatio(1.0, contentMode: .fit)
