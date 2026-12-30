@@ -2,7 +2,7 @@ name: PulseDSP
 options:
   bundleIdPrefix: dev.shelt33r
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "15.0"
   createIntermediateGroups: true
   xcodeVersion: "15.0"
 
@@ -11,7 +11,7 @@ settings:
     SWIFT_VERSION: "5.9"
     CLANG_CXX_LANGUAGE_STANDARD: c++17
     CLANG_CXX_LIBRARY: libc++
-    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     SUPPORTS_MACCATALYST: "NO"
     ENABLE_BITCODE: "NO"
@@ -31,7 +31,7 @@ targets:
   PulseDSP:
     type: application
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "15.0"
     info:
       path: App/Info.plist
       properties:
@@ -117,6 +117,7 @@ targets:
           - Views/LibraryFoldersView.swift
           - Views/LibraryAlbumsView.swift
           - Views/LibraryPlaylistsView.swift
+          - Views/PulseNavigationCompat.swift
       - path: App/IncomingImportHandler.swift
       - path: App/Services/M3uCodec.swift
       - path: App/Services/PlaylistManager.swift
@@ -125,6 +126,7 @@ targets:
       - path: App/Views/LibraryFoldersView.swift
       - path: App/Views/LibraryAlbumsView.swift
       - path: App/Views/LibraryPlaylistsView.swift
+      - path: App/Views/PulseNavigationCompat.swift
       - path: PlatformAudio
         excludes:
           - AUv3LifecycleGuard.h

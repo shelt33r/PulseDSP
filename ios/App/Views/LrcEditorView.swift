@@ -42,7 +42,7 @@ private struct LrcEditorContentView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        PulseSimpleNavigationStack {
             VStack(spacing: 0) {
                 // Mini Transport Bar
                 HStack(spacing: 14) {
@@ -250,7 +250,7 @@ private struct LrcEditorContentView: View {
                         }
                     }
                     .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
+                    .pulseHideScrollContentBackground()
                     .onChange(of: playingIndex) { newIdx in
                         guard playback.isPlaying, let idx = newIdx, lines.indices.contains(idx) else { return }
                         proxy.scrollTo(lines[idx].id, anchor: .center)
@@ -309,7 +309,7 @@ private struct LrcEditorContentView: View {
                         lyricsManager.saveLrc(lines: lines, for: track)
                         dismiss()
                     }
-                    .fontWeight(.semibold)
+                    .font(.body.weight(.semibold))
                     .foregroundColor(PulseTheme.accent)
                 }
             }

@@ -52,7 +52,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $navigationPath) {
+        PulseNavigationStack(path: $navigationPath) {
             ZStack {
                 ScreenAmbientBackdropView(track: playback.currentTrack)
 
@@ -74,7 +74,7 @@ struct LibraryView: View {
                                     .foregroundColor(PulseTheme.secondaryText)
                                 TextField(strings.searchPlaceholder, text: $searchQuery)
                                     .foregroundColor(.white)
-                                    .autocorrectionDisabled()
+                                    .pulseDisableAutocorrection()
                                 if !searchQuery.isEmpty {
                                     Button {
                                         searchQuery = ""
@@ -101,53 +101,68 @@ struct LibraryView: View {
                                 let folders = library.folderGroups(strings: strings)
                                 let albums = library.albumGroups()
                                 VStack(spacing: 0) {
-                                    NavigationLink(value: LibraryRoute.onThisDevice) {
+                                    Button {
+                                        navigationPath.append(.onThisDevice)
+                                    } label: {
                                         LibraryCategoryRow(
                                             icon: "iphone",
                                             title: strings.onThisDevice,
                                             countText: "\(library.tracks.count)"
                                         )
                                     }
+                                    .buttonStyle(.plain)
 
                                     Divider().background(PulseTheme.dividerColor).padding(.leading, 52)
 
-                                    NavigationLink(value: LibraryRoute.favorites) {
+                                    Button {
+                                        navigationPath.append(.favorites)
+                                    } label: {
                                         LibraryCategoryRow(
                                             icon: "heart.fill",
                                             title: strings.favorites,
                                             countText: "\(library.favoriteTracks.count)"
                                         )
                                     }
+                                    .buttonStyle(.plain)
 
                                     Divider().background(PulseTheme.dividerColor).padding(.leading, 52)
 
-                                    NavigationLink(value: LibraryRoute.playlists) {
+                                    Button {
+                                        navigationPath.append(.playlists)
+                                    } label: {
                                         LibraryCategoryRow(
                                             icon: "music.note.list",
                                             title: strings.isEnglish ? "Playlists" : "Плейлисты",
                                             countText: "\(library.playlistManager.playlists.count)"
                                         )
                                     }
+                                    .buttonStyle(.plain)
 
                                     Divider().background(PulseTheme.dividerColor).padding(.leading, 52)
 
-                                    NavigationLink(value: LibraryRoute.albums) {
+                                    Button {
+                                        navigationPath.append(.albums)
+                                    } label: {
                                         LibraryCategoryRow(
                                             icon: "opticaldisc",
                                             title: strings.albums,
                                             countText: "\(albums.count)"
                                         )
                                     }
+                                    .buttonStyle(.plain)
 
                                     Divider().background(PulseTheme.dividerColor).padding(.leading, 52)
 
-                                    NavigationLink(value: LibraryRoute.folders) {
+                                    Button {
+                                        navigationPath.append(.folders)
+                                    } label: {
                                         LibraryCategoryRow(
                                             icon: "folder.fill",
                                             title: strings.folders,
                                             countText: "\(folders.count)"
                                         )
                                     }
+                                    .buttonStyle(.plain)
                                 }
                                 .pulseCardStyle(oled: oledModeEnabled, cornerRadius: 14)
                             }
@@ -201,7 +216,8 @@ struct LibraryView: View {
                     }
                 }
             }
-            .navigationDestination(for: LibraryRoute.self) { route in
+            .pulseHideNavigationBar()
+        } destination: { route in
                 switch route {
                 case .onThisDevice:
                     OnThisDeviceView(
@@ -279,8 +295,6 @@ struct LibraryView: View {
                         onOpenDSP: onOpenDSP
                     )
                 }
-            }
-            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }

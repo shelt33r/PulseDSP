@@ -58,7 +58,7 @@ struct HomeView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $navigationPath) {
+        PulseNavigationStack(path: $navigationPath) {
             ZStack(alignment: .top) {
                 if screenBlurEnabled {
                     ScreenAmbientBackdropView(track: playback.currentTrack)
@@ -151,7 +151,8 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationDestination(for: HomeRoute.self) { route in
+            .pulseHideNavigationBar()
+        } destination: { route in
                 switch route {
                 case .playlist(let title, let tracks):
                     OnThisDeviceView(
@@ -167,8 +168,6 @@ struct HomeView: View {
                         onOpenDSP: onOpenDSP
                     )
                 }
-            }
-            .toolbar(.hidden, for: .navigationBar)
         }
         .onAppear {
             if quickStartTracks.isEmpty && !library.tracks.isEmpty {
@@ -627,7 +626,7 @@ private struct HomeSearchView: View {
                         .foregroundColor(PulseTheme.secondaryText)
                     TextField(strings.searchPlaceholder, text: $query)
                         .foregroundColor(.white)
-                        .autocorrectionDisabled()
+                        .pulseDisableAutocorrection()
                     if !query.isEmpty {
                         Button {
                             query = ""
@@ -670,6 +669,6 @@ private struct HomeSearchView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .pulseHideNavigationBar()
     }
 }
