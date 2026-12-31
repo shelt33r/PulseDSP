@@ -1039,8 +1039,8 @@ private fun SwipeableArtworkCarousel(
                             if (gestureLockedHorizontal) {
                                 change.consume()
                                 val clamped = totalDragX.let { dx ->
-                                    if (dx > 0f && currentNextTrack == null) dx * 0.25f
-                                    else if (dx < 0f && currentPrevTrack == null) dx * 0.25f
+                                    if (dx > 0f && currentPrevTrack == null) dx * 0.25f
+                                    else if (dx < 0f && currentNextTrack == null) dx * 0.25f
                                     else dx
                                 }
                                 artworkDragJob?.cancel()
@@ -1072,8 +1072,8 @@ private fun SwipeableArtworkCarousel(
                             if (gestureLockedHorizontal) {
                                 val nextItem = currentNextTrack
                                 val prevItem = currentPrevTrack
-                                val triggerRight = totalDragX >= thresholdPx && nextItem != null
-                                val triggerLeft = totalDragX <= -thresholdPx && prevItem != null
+                                val triggerRight = totalDragX >= thresholdPx && prevItem != null
+                                val triggerLeft = totalDragX <= -thresholdPx && nextItem != null
                                 artworkDragJob?.cancel()
                                 if (triggerRight || triggerLeft) {
                                     isArtworkTransitioning = true
@@ -1084,7 +1084,7 @@ private fun SwipeableArtworkCarousel(
                                             targetOffset,
                                             tween(160, easing = FastOutSlowInEasing)
                                         )
-                                        if (triggerRight) currentOnNextTrack() else currentOnPreviousTrack()
+                                        if (triggerRight) currentOnPreviousTrack() else currentOnNextTrack()
                                         artworkOffsetX.snapTo(0f)
                                         isArtworkTransitioning = false
                                     }
@@ -1107,14 +1107,14 @@ private fun SwipeableArtworkCarousel(
         val cardSizePx = with(density) { artSize.toPx() }
         val gapPx = with(density) { 18.dp.toPx() }
         val stridePx = cardSizePx + gapPx
-        val showNextNeighbor by remember { derivedStateOf { artworkOffsetX.value > 0.5f } }
-        val showPrevNeighbor by remember { derivedStateOf { artworkOffsetX.value < -0.5f } }
+        val showPrevNeighbor by remember { derivedStateOf { artworkOffsetX.value > 0.5f } }
+        val showNextNeighbor by remember { derivedStateOf { artworkOffsetX.value < -0.5f } }
 
-        // Left neighbor: next track (revealed when swiping right →)
-        if (nextTrackItem != null && showNextNeighbor) {
+        // Left neighbor: previous track (revealed when swiping right →)
+        if (prevTrackItem != null && showPrevNeighbor) {
             ArtworkImage(
                 library = library,
-                track = nextTrackItem,
+                track = prevTrackItem,
                 cornerRadius = cornerRadiusDp.dp,
                 thumbnail = false,
                 modifier = Modifier
@@ -1125,11 +1125,11 @@ private fun SwipeableArtworkCarousel(
             )
         }
 
-        // Right neighbor: previous track (revealed when swiping left ←)
-        if (prevTrackItem != null && showPrevNeighbor) {
+        // Right neighbor: next track (revealed when swiping left ←)
+        if (nextTrackItem != null && showNextNeighbor) {
             ArtworkImage(
                 library = library,
-                track = prevTrackItem,
+                track = nextTrackItem,
                 cornerRadius = cornerRadiusDp.dp,
                 thumbnail = false,
                 modifier = Modifier

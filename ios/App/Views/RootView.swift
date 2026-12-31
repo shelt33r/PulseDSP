@@ -119,6 +119,11 @@ struct RootView: View {
                 if useSideNav {
                     HStack(spacing: 0) {
                         tabletSidebarRail
+                            .padding(.leading, geo.safeAreaInsets.leading)
+                            .background(
+                                (oledModeEnabled ? Color.black : Color(red: 0.08, green: 0.08, blue: 0.10))
+                                    .ignoresSafeArea(.container, edges: .leading)
+                            )
                         ZStack(alignment: .bottom) {
                             tabContent
                             statusBanner
@@ -129,6 +134,7 @@ struct RootView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
+                    .ignoresSafeArea(.container, edges: .horizontal)
                 } else {
                     ZStack(alignment: .bottom) {
                         tabContent
@@ -332,14 +338,26 @@ struct RootView: View {
             FullPlayerView(
                 onDismiss: dismissPlayer,
                 onOpenAlbum: { albumKey in
-                    dismissPlayer()
-                    selectedTab = .library
-                    libraryNavigationPath = [.albumDetail(albumKey)]
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        isPlayerPresented = false
+                        selectedTab = .library
+                    }
+                    DispatchQueue.main.async {
+                        libraryNavigationPath = [.albumDetail(albumKey)]
+                    }
                 },
                 onOpenArtist: { artistName in
-                    dismissPlayer()
-                    selectedTab = .library
-                    libraryNavigationPath = [.artistDetail(artistName)]
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        isPlayerPresented = false
+                        selectedTab = .library
+                    }
+                    DispatchQueue.main.async {
+                        libraryNavigationPath = [.artistDetail(artistName)]
+                    }
                 }
             )
                 .environmentObject(library)
