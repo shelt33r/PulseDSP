@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -325,6 +326,7 @@ fun SettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
@@ -1468,7 +1470,7 @@ private fun ExpandableSettingsSection(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!expanded && summary.isNotBlank()) {
+                if (summary.isNotBlank()) {
                     Text(
                         text = summary,
                         fontSize = 12.5.sp,
