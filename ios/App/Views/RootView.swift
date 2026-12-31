@@ -121,20 +121,19 @@ struct RootView: View {
                         tabletSidebarRail
                             .padding(.leading, geo.safeAreaInsets.leading)
                             .background(
-                                (oledModeEnabled ? Color.black : Color(red: 0.08, green: 0.08, blue: 0.10))
-                                    .ignoresSafeArea(.container, edges: .leading)
+                                oledModeEnabled ? Color.black : Color(red: 0.08, green: 0.08, blue: 0.10)
                             )
                         ZStack(alignment: .bottom) {
                             tabContent
                             statusBanner
                             if playback.currentTrack != nil {
                                 miniPlayer
+                                    .padding(.trailing, geo.safeAreaInsets.trailing)
                                     .padding(.bottom, 10)
                             }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .ignoresSafeArea(.container, edges: .horizontal)
                 } else {
                     ZStack(alignment: .bottom) {
                         tabContent
@@ -145,6 +144,7 @@ struct RootView: View {
                 playerOverlay
             }
         }
+        .ignoresSafeArea(.container, edges: .horizontal)
     }
 
     private var tabletSidebarRail: some View {
