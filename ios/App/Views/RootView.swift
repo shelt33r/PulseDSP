@@ -119,11 +119,16 @@ struct RootView: View {
                 if useSideNav {
                     HStack(spacing: 0) {
                         tabletSidebarRail
+                            .padding(.leading, geo.safeAreaInsets.leading)
+                            .background(
+                                oledModeEnabled ? Color.black : Color(red: 0.08, green: 0.08, blue: 0.10)
+                            )
                         ZStack(alignment: .bottom) {
                             tabContent
                             statusBanner
                             if playback.currentTrack != nil {
                                 miniPlayer
+                                    .padding(.trailing, geo.safeAreaInsets.trailing)
                                     .padding(.bottom, 10)
                             }
                         }
@@ -139,6 +144,7 @@ struct RootView: View {
                 playerOverlay
             }
         }
+        .ignoresSafeArea(.container, edges: .horizontal)
     }
 
     private var tabletSidebarRail: some View {
@@ -332,24 +338,31 @@ struct RootView: View {
             FullPlayerView(
                 onDismiss: dismissPlayer,
                 onOpenAlbum: { albumKey in
-                    dismissPlayer()
-                    selectedTab = .library
-                    libraryNavigationPath = [.albumDetail(albumKey)]
+                    navigateFromPlayer(to: .albumDetail(albumKey))
                 },
                 onOpenArtist: { artistName in
-                    dismissPlayer()
-                    selectedTab = .library
-                    libraryNavigationPath = [.artistDetail(artistName)]
+                    navigateFromPlayer(to: .artistDetail(artistName))
                 }
             )
                 .environmentObject(library)
                 .environmentObject(playback)
                 .environmentObject(lyricsManager)
-                .transition(.asymmetric(
-                    insertion: .move(edge: .bottom),
-                    removal: .identity
-                ))
+                .transition(.move(edge: .bottom))
                 .zIndex(50)
+        }
+    }
+
+    private func navigateFromPlayer(to route: LibraryRoute) {
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            selectedTab = .library
+            libraryNavigationPath = [route]
+        }
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.28)) {
+                isPlayerPresented = false
+            }
         }
     }
 

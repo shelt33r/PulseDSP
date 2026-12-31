@@ -55,7 +55,7 @@ struct QueueView: View {
                 }
             }
             .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            .pulseHideScrollContentBackground()
             .onAppear {
                 if playback.queue.indices.contains(playback.currentIndex) {
                     proxy.scrollTo(playback.currentIndex, anchor: .center)

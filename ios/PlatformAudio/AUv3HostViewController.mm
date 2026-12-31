@@ -4,6 +4,7 @@
 @property (nonatomic, strong) AUAudioUnit *audioUnit;
 @property (nonatomic, strong, nullable) UIViewController *pluginViewController;
 @property (nonatomic, strong) UIButton *closeButton;
+@property (nonatomic, assign) BOOL didRevealPluginView;
 @end
 
 @implementation AUv3HostViewController
@@ -45,6 +46,7 @@
                 strongSelf.pluginViewController = viewController;
                 [strongSelf addChildViewController:viewController];
                 viewController.view.translatesAutoresizingMaskIntoConstraints = NO;
+                viewController.view.alpha = 0.0;
                 [strongSelf.view insertSubview:viewController.view belowSubview:strongSelf.closeButton];
 
                 [NSLayoutConstraint activateConstraints:@[
@@ -54,6 +56,13 @@
                     [viewController.view.trailingAnchor constraintEqualToAnchor:strongSelf.view.safeAreaLayoutGuide.trailingAnchor]
                 ]];
                 [viewController didMoveToParentViewController:strongSelf];
+                [strongSelf revealPluginViewIfReady];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    __strong AUv3HostViewController *laterSelf = weakSelf;
+                    if (laterSelf) {
+                        [laterSelf revealPluginViewNow];
+                    }
+                });
             } else {
                 UILabel *fallback = [[UILabel alloc] init];
                 fallback.text = @"Интерфейс плагина недоступен";
@@ -67,6 +76,27 @@
                 ]];
             }
         });
+    }];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self revealPluginViewIfReady];
+}
+
+- (void)revealPluginViewIfReady {
+    if (self.didRevealPluginView || !self.pluginViewController) return;
+    CGSize size = self.view.bounds.size;
+    if (size.width > size.height) {
+        [self revealPluginViewNow];
+    }
+}
+
+- (void)revealPluginViewNow {
+    if (self.didRevealPluginView || !self.pluginViewController) return;
+    self.didRevealPluginView = YES;
+    [UIView animateWithDuration:0.16 animations:^{
+        self.pluginViewController.view.alpha = 1.0;
     }];
 }
 

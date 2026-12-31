@@ -246,6 +246,7 @@ struct DSPSheetView: View {
                                     Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
 
                                     Button {
+                                        OrientationLock.shared.setLandscape(true)
                                         showAUv3Window = true
                                     } label: {
                                         HStack(spacing: 10) {

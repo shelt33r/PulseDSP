@@ -194,6 +194,6 @@ struct OnThisDeviceView: View {
             .padding(.bottom, 10)
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .pulseHideNavigationBar()
     }
 }

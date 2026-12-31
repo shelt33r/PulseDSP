@@ -37,7 +37,7 @@ struct LibraryAlbumsView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .pulseHideNavigationBar()
     }
 
     @ViewBuilder

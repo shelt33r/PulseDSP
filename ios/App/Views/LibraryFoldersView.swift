@@ -36,7 +36,7 @@ struct LibraryFoldersView: View {
 
             topBar
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .pulseHideNavigationBar()
     }
 
     @ViewBuilder

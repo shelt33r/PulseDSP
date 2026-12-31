@@ -52,7 +52,7 @@ struct LibraryPlaylistsView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .pulseHideNavigationBar()
         .sheet(isPresented: $showCreateAlert) {
             PlaylistNamePromptSheet(
                 title: strings.isEnglish ? "New Playlist" : "Новый плейлист",
@@ -400,9 +400,9 @@ struct PlaylistDetailView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .pulseHideNavigationBar()
         .sheet(isPresented: $showAddTracksSheet) {
-            NavigationStack {
+            PulseSimpleNavigationStack {
                 ZStack {
                     PulseTheme.background(oled: oledModeEnabled).ignoresSafeArea()
                     VStack(spacing: 10) {
@@ -554,8 +554,7 @@ private struct PlaylistNamePromptSheet: View {
             .padding(.top, 22)
             .padding(.bottom, 16)
         }
-        .presentationDetents([.height(210)])
-        .presentationDragIndicator(.visible)
+        .pulseCompactSheet(height: 210)
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 isFieldFocused = true

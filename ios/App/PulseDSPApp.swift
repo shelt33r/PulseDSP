@@ -11,12 +11,18 @@ final class OrientationLock {
         let fallbackMask: UIInterfaceOrientationMask =
             UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
         let mask: UIInterfaceOrientationMask = landscape ? .landscape : fallbackMask
-        for scene in UIApplication.shared.connectedScenes {
-            guard let windowScene = scene as? UIWindowScene else { continue }
-            for window in windowScene.windows {
-                window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        if #available(iOS 16.0, *) {
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else { continue }
+                for window in windowScene.windows {
+                    window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+                }
+                windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
             }
-            windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+        } else {
+            let targetOrientation: UIInterfaceOrientation = landscape ? .landscapeRight : .portrait
+            UIDevice.current.setValue(targetOrientation.rawValue, forKey: "orientation")
+            UIViewController.attemptRotationToDeviceOrientation()
         }
     }
 }

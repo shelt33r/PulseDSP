@@ -248,7 +248,7 @@ struct FullPlayerView: View {
             .padding(.bottom, isCompactHeight ? 4 : 8)
             .frame(maxWidth: .infinity, minHeight: availableHeight, alignment: .center)
         }
-        .scrollDisabled(availableHeight >= 300)
+        .pulseScrollDisabled(availableHeight >= 300)
         .transition(.opacity)
     }
 
@@ -717,15 +717,15 @@ struct FullPlayerView: View {
         let stride = cardWidth + 18
 
         return ZStack {
-            // Left neighbor: next track (revealed when swiping right →)
-            if let nextT = nextItem, artworkOffsetX > 0.5 {
-                ArtworkImageView(track: nextT, cornerRadius: corner, size: cardWidth)
+            // Left neighbor: previous track (revealed when swiping right →)
+            if let prevT = prevItem, artworkOffsetX > 0.5 {
+                ArtworkImageView(track: prevT, cornerRadius: corner, size: cardWidth)
                     .offset(x: artworkOffsetX - stride)
             }
 
-            // Right neighbor: previous track (revealed when swiping left ←)
-            if let prevT = prevItem, artworkOffsetX < -0.5 {
-                ArtworkImageView(track: prevT, cornerRadius: corner, size: cardWidth)
+            // Right neighbor: next track (revealed when swiping left ←)
+            if let nextT = nextItem, artworkOffsetX < -0.5 {
+                ArtworkImageView(track: nextT, cornerRadius: corner, size: cardWidth)
                     .offset(x: artworkOffsetX + stride)
             }
 
@@ -774,9 +774,9 @@ struct FullPlayerView: View {
                         if playerDragOffset != 0 {
                             playerDragOffset = 0
                         }
-                        if dx > 0 && nextItem == nil {
+                        if dx > 0 && prevItem == nil {
                             artworkOffsetX = dx * 0.25
-                        } else if dx < 0 && prevItem == nil {
+                        } else if dx < 0 && nextItem == nil {
                             artworkOffsetX = dx * 0.25
                         } else {
                             artworkOffsetX = dx
@@ -791,12 +791,12 @@ struct FullPlayerView: View {
 
                     let dx = value.translation.width
                     let predictedDx = value.predictedEndTranslation.width
-                    let triggerRight = (dx >= 80 || predictedDx >= 170) && nextItem != nil
-                    let triggerLeft = (dx <= -80 || predictedDx <= -170) && prevItem != nil
+                    let triggerRight = (dx >= 80 || predictedDx >= 170) && prevItem != nil
+                    let triggerLeft = (dx <= -80 || predictedDx <= -170) && nextItem != nil
 
                     if triggerRight || triggerLeft {
                         let targetOffset: CGFloat = triggerRight ? stride : -stride
-                        let action = triggerRight ? 1 : -1
+                        let action = triggerRight ? -1 : 1
                         pendingSwipeAction = action
                         withAnimation(.easeOut(duration: 0.14)) {
                             artworkOffsetX = targetOffset
