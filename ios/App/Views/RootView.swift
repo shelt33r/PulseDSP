@@ -338,36 +338,31 @@ struct RootView: View {
             FullPlayerView(
                 onDismiss: dismissPlayer,
                 onOpenAlbum: { albumKey in
-                    var tx = Transaction()
-                    tx.disablesAnimations = true
-                    withTransaction(tx) {
-                        isPlayerPresented = false
-                        selectedTab = .library
-                    }
-                    DispatchQueue.main.async {
-                        libraryNavigationPath = [.albumDetail(albumKey)]
-                    }
+                    navigateFromPlayer(to: .albumDetail(albumKey))
                 },
                 onOpenArtist: { artistName in
-                    var tx = Transaction()
-                    tx.disablesAnimations = true
-                    withTransaction(tx) {
-                        isPlayerPresented = false
-                        selectedTab = .library
-                    }
-                    DispatchQueue.main.async {
-                        libraryNavigationPath = [.artistDetail(artistName)]
-                    }
+                    navigateFromPlayer(to: .artistDetail(artistName))
                 }
             )
                 .environmentObject(library)
                 .environmentObject(playback)
                 .environmentObject(lyricsManager)
-                .transition(.asymmetric(
-                    insertion: .move(edge: .bottom),
-                    removal: .identity
-                ))
+                .transition(.move(edge: .bottom))
                 .zIndex(50)
+        }
+    }
+
+    private func navigateFromPlayer(to route: LibraryRoute) {
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            selectedTab = .library
+            libraryNavigationPath = [route]
+        }
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.28)) {
+                isPlayerPresented = false
+            }
         }
     }
 
