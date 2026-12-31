@@ -823,7 +823,7 @@ private struct ExpandableSettingsSection<Content: View>: View {
                             .font(.system(size: 15.5, weight: .bold))
                             .foregroundColor(.white)
                             .lineLimit(1)
-                        if !isExpanded && !summary.isEmpty {
+                        if !summary.isEmpty {
                             Text(summary)
                                 .font(.system(size: 12.5).monospacedDigit())
                                 .foregroundColor(PulseTheme.secondaryText)
