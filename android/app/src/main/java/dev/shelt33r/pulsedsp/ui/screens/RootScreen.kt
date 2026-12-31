@@ -177,6 +177,7 @@ fun RootScreen(
     var activeCollection by rememberSaveable { mutableStateOf(LibraryCollection.NONE) }
     var selectedFolder by remember { mutableStateOf<FolderSelection?>(null) }
     var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var albumOpenedFromPlayer by rememberSaveable { mutableStateOf(false) }
     var selectedArtistName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeHomePlaylist by remember { mutableStateOf<HomePlaylistTarget?>(null) }
@@ -258,9 +259,18 @@ fun RootScreen(
 
     BackHandler(enabled = canHandleBack) {
         when {
-            isPlayerOpen -> isPlayerOpen = false
+            isPlayerOpen -> {
+                suppressPlayerExitAnim = false
+                isPlayerOpen = false
+            }
             selectedTab == AppTab.LIBRARY && selectedFolder != null -> selectedFolder = null
-            selectedTab == AppTab.LIBRARY && activeCollection == LibraryCollection.ALBUMS && selectedAlbumKey != null -> selectedAlbumKey = null
+            selectedTab == AppTab.LIBRARY && activeCollection == LibraryCollection.ALBUMS && selectedAlbumKey != null -> {
+                selectedAlbumKey = null
+                if (albumOpenedFromPlayer) {
+                    albumOpenedFromPlayer = false
+                    activeCollection = LibraryCollection.NONE
+                }
+            }
             selectedTab == AppTab.LIBRARY && activeCollection == LibraryCollection.PLAYLISTS && selectedPlaylistId != null -> selectedPlaylistId = null
             selectedTab == AppTab.LIBRARY && activeCollection == LibraryCollection.ARTIST -> {
                 selectedArtistName = null
@@ -268,6 +278,7 @@ fun RootScreen(
             }
             selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE -> {
                 selectedAlbumKey = null
+                albumOpenedFromPlayer = false
                 selectedArtistName = null
                 activeCollection = LibraryCollection.NONE
             }
@@ -479,9 +490,16 @@ fun RootScreen(
                 }
             }
             is RootRoute.AlbumDetail -> {
+                val closeAlbum: () -> Unit = {
+                    selectedAlbumKey = null
+                    if (albumOpenedFromPlayer) {
+                        albumOpenedFromPlayer = false
+                        activeCollection = LibraryCollection.NONE
+                    }
+                }
                 SwipeBackContainer(
                     enabled = swipeBackEnabled,
-                    onBack = { selectedAlbumKey = null }
+                    onBack = closeAlbum
                 ) {
                     val albumsVersion by library.albumsVersion.collectAsState()
                     val album = remember(route.albumKey, albumsVersion) {
@@ -502,7 +520,7 @@ fun RootScreen(
                         library = library,
                         playback = playback,
                         bottomContentPadding = bottomContentPadding,
-                        onBack = { selectedAlbumKey = null },
+                        onBack = closeAlbum,
                         onOpenLrcEditor = { lrcEditorTrack = it },
                         onOpenDSP = { isDspOpen = true },
                         oledMode = playlistOledMode,
@@ -576,7 +594,10 @@ fun RootScreen(
                                 library = library,
                                 bottomContentPadding = bottomContentPadding,
                                 onBack = { activeCollection = LibraryCollection.NONE },
-                                onOpenAlbum = { key -> selectedAlbumKey = key }
+                                onOpenAlbum = { key ->
+                                albumOpenedFromPlayer = false
+                                selectedAlbumKey = key
+                            }
                             )
                         }
                         LibraryCollection.ON_DEVICE, LibraryCollection.FAVORITES -> {
@@ -819,18 +840,22 @@ fun RootScreen(
                 onOpenLrcEditor = { lrcEditorTrack = it },
                 onImportLrc = { lrcImportLauncher.launch(arrayOf("text/plain", "*/*")) },
                 onOpenAlbum = { albumKey ->
+                    suppressPlayerExitAnim = false
                     isPlayerOpen = false
                     selectedTab = AppTab.LIBRARY
                     selectedFolder = null
                     selectedArtistName = null
                     selectedAlbumKey = albumKey
+                    albumOpenedFromPlayer = true
                     activeCollection = LibraryCollection.ALBUMS
                 },
                 onOpenArtist = { artistName ->
+                    suppressPlayerExitAnim = false
                     isPlayerOpen = false
                     selectedTab = AppTab.LIBRARY
                     selectedFolder = null
                     selectedAlbumKey = null
+                    albumOpenedFromPlayer = false
                     selectedArtistName = artistName
                     activeCollection = LibraryCollection.ARTIST
                 }
