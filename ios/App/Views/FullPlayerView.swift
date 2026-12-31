@@ -248,7 +248,7 @@ struct FullPlayerView: View {
             .padding(.bottom, isCompactHeight ? 4 : 8)
             .frame(maxWidth: .infinity, minHeight: availableHeight, alignment: .center)
         }
-        .scrollDisabled(availableHeight >= 300)
+        .pulseScrollDisabled(availableHeight >= 300)
         .transition(.opacity)
     }
 
