@@ -132,9 +132,6 @@ fun SettingsSheet(
     val rgProgress by playback.replayGainManager.scanProgress.collectAsState()
     val rgScannedCount by playback.replayGainManager.scannedCount.collectAsState()
     val rgRecords by playback.replayGainManager.records.collectAsState()
-    val rgHasMeasured = remember(rgRecords) {
-        rgRecords.values.any { it.trackGainTagDb == null && it.albumGainTagDb == null }
-    }
     var showClearRgConfirm by remember { mutableStateOf(false) }
 
     val selectedFont by uiPreferences.fontOption.collectAsState()
@@ -162,13 +159,16 @@ fun SettingsSheet(
     var lyricsFontMenuExpanded by remember { mutableStateOf(false) }
     val s = LocalStrings.current
 
-    var appearanceExpanded by rememberSaveable { mutableStateOf(true) }
+    var appearanceExpanded by rememberSaveable { mutableStateOf(false) }
     var fontPickerExpanded by rememberSaveable { mutableStateOf(false) }
     var displayExpanded by rememberSaveable { mutableStateOf(false) }
     var libraryExpanded by rememberSaveable { mutableStateOf(false) }
     var onlineLyricsExpanded by rememberSaveable { mutableStateOf(false) }
     var engineExpanded by rememberSaveable { mutableStateOf(false) }
     var replayGainExpanded by rememberSaveable { mutableStateOf(false) }
+    val rgHasMeasured = remember(rgRecords, replayGainExpanded) {
+        replayGainExpanded && rgRecords.values.any { it.trackGainTagDb == null && it.albumGainTagDb == null }
+    }
     var backupExpanded by rememberSaveable { mutableStateOf(false) }
     var aboutExpanded by rememberSaveable { mutableStateOf(false) }
 

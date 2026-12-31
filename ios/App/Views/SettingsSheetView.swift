@@ -27,7 +27,7 @@ struct SettingsSheetView: View {
     @AppStorage(PulseSettingsKeys.lyricsOnlineNeteaseEnabled) private var lyricsOnlineNeteaseEnabled: Bool = false
     @AppStorage(PulseSettingsKeys.importExternalLrcEnabled) private var importExternalLrcEnabled: Bool = false
 
-    @State private var appearanceExpanded: Bool = true
+    @State private var appearanceExpanded: Bool = false
     @State private var displayExpanded: Bool = false
     @State private var libraryExpanded: Bool = false
     @State private var onlineLyricsExpanded: Bool = false
@@ -81,7 +81,7 @@ struct SettingsSheetView: View {
                     .background(PulseTheme.dividerColor)
 
                 ScrollView {
-                    VStack(spacing: 12) {
+                    LazyVStack(spacing: 12) {
                         // 1. Оформление (Appearance)
                         ExpandableSettingsSection(
                             icon: "paintpalette.fill",
