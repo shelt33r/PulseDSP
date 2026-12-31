@@ -5,7 +5,7 @@
 # PulseDSP
 ![PulseDSP](assets/header.png)
 
-A cross-platform, power-efficient native local audio player for **iOS 16.0+** (`dev.shelt33r.PulseDSP`, SwiftUI + Core Audio) and **Android 9.0+ / API 28+** (`dev.shelt33r.pulsedsp`, Jetpack Compose + Oboe), powered by a shared pure **C++17 DSP core (`CoreDSP`)**.
+A cross-platform, power-efficient native local audio player for **iOS 15.0+** (`dev.shelt33r.PulseDSP`, SwiftUI + Core Audio) and **Android 9.0+ / API 28+** (`dev.shelt33r.pulsedsp`, Jetpack Compose + Oboe), powered by a shared pure **C++17 DSP core (`CoreDSP`)**.
 
 Strictly offline-first by default (no cloud dependencies, analytics, or third-party SDKs; optional online lyrics lookup is disabled by default in Settings) — fully compatible with iOS sideloading (AltStore / SideStore / GBox) and direct Android APK installation (`arm64-v8a` + `armeabi-v7a`).
 

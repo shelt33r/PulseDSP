@@ -15,7 +15,7 @@
 - **При изменении публичного C/C++ API в `CoreDSP/include/`:** обязательно обнови обвязки в обеих папках (`ios/PlatformAudio/` и `android/app/src/main/cpp/`), чтобы ни одна из сборок не сломалась.
 
 ## 3. Жёсткие ограничения для агентов
-- **Минимальные версии ОС:** строгая совместимость **iOS 16.0+** (запрещён макрос `@Observable`, использовать только `ObservableObject` / `@Published`) и **Android API 28+**.
+- **Минимальные версии ОС:** строгая совместимость **iOS 15.0+** (запрещён макрос `@Observable`, использовать только `ObservableObject` / `@Published`) и **Android API 28+**.
 - **Запрет на сторонние зависимости:** запрещено добавлять внешние библиотеки и SDK (включая `TagLib`, `FFmpeg`, внешние пакеты SPM и сторонние Gradle-SDK) без прямого указания пользователя.
 - **Конфигурация iOS-проекта (`ios/project.yml`):** обязательно регистрировать все новые `.swift`, `.cpp`, `.h`, шрифты (`UIAppFonts`), `UIFileSharingEnabled` и `LSSupportsOpeningDocumentsInPlace` в `ios/project.yml` под `xcodegen generate` и `.github/workflows/build-ios.yml`; запрещены `iCloud` entitlements и `App Groups`.
 - **Графика, анимации и таймеры:** запрещены живой `.blur()`, частые polling-таймеры (`100–150 мс`) для синхронизации текстов и бесконечные фоновые анимации; все UI-таймеры обязаны останавливаться на паузе и при уходе приложения в фон.

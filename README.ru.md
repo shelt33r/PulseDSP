@@ -5,7 +5,7 @@
 # PulseDSP
 ![PulseDSP](assets/header.png)
 
-Кроссплатформенный энергоэффективный нативный локальный аудиоплеер для **iOS 16.0+** (`dev.shelt33r.PulseDSP`, SwiftUI + Core Audio) и **Android 9.0+ / API 28+** (`dev.shelt33r.pulsedsp`, Jetpack Compose + Oboe) на базе единого чистого **C++17 DSP-ядра (`CoreDSP`)**.
+Кроссплатформенный энергоэффективный нативный локальный аудиоплеер для **iOS 15.0+** (`dev.shelt33r.PulseDSP`, SwiftUI + Core Audio) и **Android 9.0+ / API 28+** (`dev.shelt33r.pulsedsp`, Jetpack Compose + Oboe) на базе единого чистого **C++17 DSP-ядра (`CoreDSP`)**.
 
 Полностью автономный по умолчанию (без облачных зависимостей, аналитики и сторонних SDK; опциональный онлайн-поиск текстов отключён по умолчанию в Настройках) — с полной поддержкой sideloading на iOS (AltStore / SideStore / GBox) и прямой установкой APK на Android (`arm64-v8a` + `armeabi-v7a`).
 
