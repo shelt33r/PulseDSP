@@ -13,6 +13,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -132,6 +133,7 @@ class LibraryManager(private val context: Context) {
     val importBannerMessage: StateFlow<String?> = _importBannerMessage.asStateFlow()
 
     private var scanJob: Job? = null
+    private var lastSilentCheckMs: Long = 0L
     private var bannerDismissJob: Job? = null
     private val initJob: Job
     var onFavoriteChanged: ((String, Boolean) -> Unit)? = null
@@ -213,7 +215,9 @@ class LibraryManager(private val context: Context) {
     }
 
     fun checkForChangesSilently() {
-        if (scanJob?.isActive == true) return
+        val now = SystemClock.elapsedRealtime()
+        if (scanJob?.isActive == true || (lastSilentCheckMs != 0L && now - lastSilentCheckMs < 30_000L)) return
+        lastSilentCheckMs = now
         scope.launch {
             if (scanJob?.isActive == true) return@launch
             val summary = trackDao.getLibrarySummary()
@@ -1648,6 +1652,18 @@ class LibraryManager(private val context: Context) {
     fun artworkJpegBytes(track: Track?): ByteArray? {
         val name = track?.artworkFileName ?: return null
         artworkJpegCache.get(name)?.let { return it }
+        val lower = name.lowercase()
+        val file = File(artworkDir, name)
+        if (file.exists() && (lower.endsWith(".jpg") || lower.endsWith(".jpeg"))) {
+            try {
+                val raw = file.readBytes()
+                if (raw.isNotEmpty()) {
+                    artworkJpegCache.put(name, raw)
+                    return raw
+                }
+            } catch (_: Throwable) {
+            }
+        }
         val bmp = artworkBitmap(track) ?: return null
         val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
@@ -1727,8 +1743,11 @@ class LibraryManager(private val context: Context) {
     fun recentlyAddedTracks(list: List<Track> = _tracks.value): List<Track> =
         list.sortedByDescending { it.dateAddedMs }.take(12)
 
-    fun dailyMixTracks(list: List<Track> = _tracks.value): List<Track> =
-        list.sortedByDescending { it.playCount }.take(15)
+    fun dailyMixTracks(list: List<Track> = _tracks.value): List<Track> {
+        val played = list.filter { it.playCount > 0 }
+        if (played.size < 3) return emptyList()
+        return played.sortedByDescending { it.playCount }.take(15)
+    }
 
     fun randomMixTracks(
         list: List<Track> = _tracks.value,
@@ -1798,6 +1817,11 @@ class LibraryManager(private val context: Context) {
 
     fun sessionForgottenMix(list: List<Track>): List<Track> {
         ensureHomeMixes(list)
+        if (list.count { it.playCount > 0 } < 5) return emptyList()
+        if (cachedForgottenMixSession.isEmpty()) {
+            val dailyIds = dailyMixTracks(list).mapTo(HashSet()) { it.id }
+            cachedForgottenMixSession = forgottenTracks(list, excludeIds = dailyIds, maxTracks = 15)
+        }
         return cachedForgottenMixSession
     }
 
@@ -1807,6 +1831,8 @@ class LibraryManager(private val context: Context) {
         maxTracks: Int = 15
     ): List<Track> {
         if (list.isEmpty()) return emptyList()
+        val playedCount = list.count { it.playCount > 0 }
+        if (playedCount < 5) return emptyList()
         val filtered = list.filter { it.id !in excludeIds }
         val base = if (filtered.size >= minOf(6, list.size)) filtered else list
         val sorted = base.sortedWith(compareBy<Track> { it.playCount }.thenBy { it.dateAddedMs })

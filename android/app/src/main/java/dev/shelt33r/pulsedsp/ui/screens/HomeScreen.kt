@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
@@ -48,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -96,9 +100,10 @@ fun HomeScreen(
 
     val homeMixRevision by library.homeMixRevision.collectAsState()
     val dailyMix = remember(tracks) { library.dailyMixTracks(tracks) }
+    val playedTrackCount = remember(tracks) { tracks.count { it.playCount > 0 } }
     val topArtist = remember(homeMixRevision, tracks.isEmpty()) { library.sessionTopArtistMix(tracks) }
     val randomMix2 = remember(homeMixRevision, tracks.isEmpty()) { library.sessionFreshMix(tracks) }
-    val forgotten = remember(homeMixRevision, tracks.isEmpty()) { library.sessionForgottenMix(tracks) }
+    val forgotten = remember(homeMixRevision, tracks.isEmpty(), playedTrackCount >= 5) { library.sessionForgottenMix(tracks) }
     val topArtists = remember(tracks) { library.topArtistsList(tracks, maxCount = 12) }
     val recent = remember(tracks) { library.recentlyAddedTracks(tracks).take(8) }
     val totalPlays = remember(tracks) { tracks.sumOf { it.playCount } }
@@ -304,8 +309,9 @@ fun HomeScreen(
                             ForYouCollageCard(
                                 library = library,
                                 title = s.yourDays,
-                                subtitle = s.yourDaysSub(totalPlays),
+                                subtitle = if (dailyMix.isEmpty()) s.forYouNotEnoughData else s.yourDaysSub(totalPlays),
                                 tracks = dailyMix,
+                                emptyIcon = Icons.Rounded.GraphicEq,
                                 modifier = Modifier.weight(1f),
                                 onClick = { onOpenPlaylist(s.yourDays, dailyMix) }
                             )
@@ -342,8 +348,9 @@ fun HomeScreen(
                             ForYouCollageCard(
                                 library = library,
                                 title = s.forgottenMix,
-                                subtitle = s.forgottenMixSub,
+                                subtitle = if (forgotten.isEmpty()) s.forYouNotEnoughData else s.forgottenMixSub,
                                 tracks = forgotten,
+                                emptyIcon = Icons.Rounded.History,
                                 modifier = Modifier.weight(1f),
                                 onClick = { onOpenPlaylist(forgottenTitle, forgotten) }
                             )
@@ -358,8 +365,9 @@ fun HomeScreen(
                             ForYouCollageCard(
                                 library = library,
                                 title = s.yourDays,
-                                subtitle = s.yourDaysSub(totalPlays),
+                                subtitle = if (dailyMix.isEmpty()) s.forYouNotEnoughData else s.yourDaysSub(totalPlays),
                                 tracks = dailyMix,
+                                emptyIcon = Icons.Rounded.GraphicEq,
                                 modifier = Modifier.weight(1f),
                                 onClick = { onOpenPlaylist(s.yourDays, dailyMix) }
                             )
@@ -409,8 +417,9 @@ fun HomeScreen(
                             ForYouCollageCard(
                                 library = library,
                                 title = s.forgottenMix,
-                                subtitle = s.forgottenMixSub,
+                                subtitle = if (forgotten.isEmpty()) s.forYouNotEnoughData else s.forgottenMixSub,
                                 tracks = forgotten,
+                                emptyIcon = Icons.Rounded.History,
                                 modifier = Modifier.weight(1f),
                                 onClick = { onOpenPlaylist(forgottenTitle, forgotten) }
                             )
@@ -614,10 +623,13 @@ private fun ForYouCollageCard(
     subtitle: String,
     tracks: List<Track>,
     modifier: Modifier = Modifier,
+    emptyIcon: ImageVector = Icons.AutoMirrored.Rounded.QueueMusic,
     onClick: () -> Unit
 ) {
+    val isEmpty = tracks.isEmpty()
+    val oledMode = LocalOledMode.current
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier.then(if (!isEmpty) Modifier.clickable(onClick = onClick) else Modifier),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
@@ -625,37 +637,73 @@ private fun ForYouCollageCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(14.dp))
-        ) {
-            val tileSizePx = with(LocalDensity.current) { 110.dp.roundToPx() }.coerceIn(200, 320)
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(modifier = Modifier.weight(1f)) {
-                    ArtworkImage(library, tracks.getOrNull(0), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
-                    ArtworkImage(library, tracks.getOrNull(1) ?: tracks.firstOrNull(), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
-                }
-                Row(modifier = Modifier.weight(1f)) {
-                    ArtworkImage(library, tracks.getOrNull(2) ?: tracks.firstOrNull(), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
-                    ArtworkImage(library, tracks.getOrNull(3) ?: tracks.firstOrNull(), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithCache {
-                        val gradient = Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))
-                        )
-                        onDrawBehind {
-                            drawRect(gradient)
-                        }
+                .then(
+                    if (isEmpty) {
+                        Modifier
+                            .background(
+                                Brush.verticalGradient(
+                                    if (oledMode) {
+                                        listOf(Color(0xFF0D0D10), Color(0xFF070709))
+                                    } else {
+                                        listOf(Color(0xFF18181E), Color(0xFF0E0E12))
+                                    }
+                                )
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                    } else {
+                        Modifier
                     }
-            )
+                )
+        ) {
+            if (isEmpty) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 26.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.05f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = emptyIcon,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.24f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            } else {
+                val tileSizePx = with(LocalDensity.current) { 110.dp.roundToPx() }.coerceIn(200, 320)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(modifier = Modifier.weight(1f)) {
+                        ArtworkImage(library, tracks.getOrNull(0), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
+                        ArtworkImage(library, tracks.getOrNull(1) ?: tracks.firstOrNull(), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
+                    }
+                    Row(modifier = Modifier.weight(1f)) {
+                        ArtworkImage(library, tracks.getOrNull(2) ?: tracks.firstOrNull(), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
+                        ArtworkImage(library, tracks.getOrNull(3) ?: tracks.firstOrNull(), cornerRadius = 0.dp, targetSizePx = tileSizePx, modifier = Modifier.weight(1f).fillMaxSize())
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val gradient = Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))
+                            )
+                            onDrawBehind {
+                                drawRect(gradient)
+                            }
+                        }
+                )
+            }
 
             Text(
                 text = title,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = if (isEmpty) Color.White.copy(alpha = 0.72f) else Color.White,
                 maxLines = 2,
                 lineHeight = 21.sp,
                 modifier = Modifier
@@ -718,7 +766,7 @@ private fun RecentTrackCard(
         }
 
         Text(
-            text = LibraryManager.validAlbumName(track.album) ?: track.title,
+            text = track.title,
             fontSize = 14.5.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,

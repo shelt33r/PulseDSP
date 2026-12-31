@@ -1002,8 +1002,9 @@ final class LibraryManager: ObservableObject {
 
     private func rebuildPlayDerivedCollections() {
         cachedTotalPlayCount = playCounts.values.reduce(0, +)
-        let sortedByPlays = tracks.sorted { (playCounts[$0.id] ?? 0) > (playCounts[$1.id] ?? 0) }
-        cachedDailyMixTracks = Array(sortedByPlays.prefix(15))
+        let playedTracks = tracks.filter { (playCounts[$0.id] ?? 0) > 0 }
+        let sortedByPlays = playedTracks.sorted { (playCounts[$0.id] ?? 0) > (playCounts[$1.id] ?? 0) }
+        cachedDailyMixTracks = playedTracks.count >= 3 ? Array(sortedByPlays.prefix(15)) : []
 
         let grouped = Dictionary(grouping: tracks.filter {
             $0.artist != "Неизвестный исполнитель" && !$0.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1047,6 +1048,12 @@ final class LibraryManager: ObservableObject {
                 cachedForgottenMixTracks = forgottenTracks(excludeIds: Set(cachedDailyMixTracks.map(\.id)), maxTracks: 15)
                 cachedQuickStartTracks = Array(tracks.shuffled().prefix(8))
                 hasGeneratedSessionMixes = true
+            }
+        } else {
+            if playedTracks.count < 5 {
+                cachedForgottenMixTracks = []
+            } else if cachedForgottenMixTracks.isEmpty {
+                cachedForgottenMixTracks = forgottenTracks(excludeIds: Set(cachedDailyMixTracks.map(\.id)), maxTracks: 15)
             }
         }
     }
@@ -1113,6 +1120,8 @@ final class LibraryManager: ObservableObject {
 
     func forgottenTracks(excludeIds: Set<String> = [], maxTracks: Int = 15) -> [Track] {
         guard !tracks.isEmpty else { return [] }
+        let playedCount = tracks.reduce(0) { $0 + ((playCounts[$1.id] ?? 0) > 0 ? 1 : 0) }
+        guard playedCount >= 5 else { return [] }
         let filtered = tracks.filter { !excludeIds.contains($0.id) }
         let base = filtered.count >= min(6, tracks.count) ? filtered : tracks
         let sorted = base.sorted { lhs, rhs in

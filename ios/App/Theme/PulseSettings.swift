@@ -379,6 +379,7 @@ struct PulseStrings: Sendable {
     var addToQueue: String { isEnglish ? "Add to Queue" : "Добавить в очередь" }
     var forgottenMix: String { isEnglish ? "Forgotten\ntracks" : "Забытые\nтреки" }
     var forgottenMixSub: String { isEnglish ? "Rarely played" : "Давно не слушали" }
+    var forYouNotEnoughData: String { isEnglish ? "Not enough listening data" : "Мало данных о прослушиваниях" }
     var saveOffsetToLrc: String { isEnglish ? "Save" : "В файл" }
     var offsetSavedToLrc: String { isEnglish ? "Timing saved to .lrc" : "Тайминг сохранён в .lrc" }
     var saveLyricsToLrc: String { isEnglish ? "Save to .lrc" : "Сохранить в .lrc" }

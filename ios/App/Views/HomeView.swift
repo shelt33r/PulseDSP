@@ -220,9 +220,7 @@ struct HomeView: View {
         let dailyTracks = library.dailyMixTracks
         let topArtist = library.topArtistMix
         let mix2 = library.cachedFreshMixTracks.isEmpty ? library.randomMixTracks(maxTracks: 15) : library.cachedFreshMixTracks
-        let forgotten = library.cachedForgottenMixTracks.isEmpty
-            ? library.forgottenTracks(excludeIds: Set(dailyTracks.map(\.id)), maxTracks: 15)
-            : library.cachedForgottenMixTracks
+        let forgotten = library.cachedForgottenMixTracks
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -250,8 +248,9 @@ struct HomeView: View {
             LazyVGrid(columns: columns, spacing: 14) {
                 ForYouCollageCard(
                     title: strings.yourDays,
-                    subtitle: strings.yourDaysSub(library.totalPlayCount),
-                    tracks: dailyTracks
+                    subtitle: dailyTracks.isEmpty ? strings.forYouNotEnoughData : strings.yourDaysSub(library.totalPlayCount),
+                    tracks: dailyTracks,
+                    emptySystemImage: "waveform"
                 ) {
                     navigationPath.append(.playlist(title: strings.yourDays, tracks: dailyTracks))
                 }
@@ -290,8 +289,9 @@ struct HomeView: View {
                 let forgottenTitle = strings.forgottenMix.replacingOccurrences(of: "\n", with: " ")
                 ForYouCollageCard(
                     title: strings.forgottenMix,
-                    subtitle: strings.forgottenMixSub,
-                    tracks: forgotten
+                    subtitle: forgotten.isEmpty ? strings.forYouNotEnoughData : strings.forgottenMixSub,
+                    tracks: forgotten,
+                    emptySystemImage: "clock.arrow.circlepath"
                 ) {
                     navigationPath.append(.playlist(title: forgottenTitle, tracks: forgotten))
                 }
@@ -427,38 +427,70 @@ private struct ForYouCollageCard: View {
     let title: String
     let subtitle: String
     let tracks: [Track]
+    var emptySystemImage: String = "music.note.list"
     let onTap: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let isEmpty = tracks.isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomLeading) {
-                VStack(spacing: 0) {
-                    HStack(spacing: 0) {
-                        ArtworkImageView(track: tracks.indices.contains(0) ? tracks[0] : nil, cornerRadius: 0)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        ArtworkImageView(track: tracks.indices.contains(1) ? tracks[1] : tracks.first, cornerRadius: 0)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if isEmpty {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.095, green: 0.095, blue: 0.12),
+                                    Color(red: 0.055, green: 0.055, blue: 0.07)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .aspectRatio(1.0, contentMode: .fit)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.white.opacity(0.08), lineWidth: 0.75)
+                        )
+                        .overlay(
+                            Circle()
+                                .fill(Color.white.opacity(0.05))
+                                .frame(width: 44, height: 44)
+                                .overlay(
+                                    Image(systemName: emptySystemImage)
+                                        .font(.system(size: 19, weight: .medium))
+                                        .foregroundColor(.white.opacity(0.24))
+                                )
+                                .padding(.bottom, 26)
+                        )
+                } else {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            ArtworkImageView(track: tracks.indices.contains(0) ? tracks[0] : nil, cornerRadius: 0)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            ArtworkImageView(track: tracks.indices.contains(1) ? tracks[1] : tracks.first, cornerRadius: 0)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        HStack(spacing: 0) {
+                            ArtworkImageView(track: tracks.indices.contains(2) ? tracks[2] : tracks.first, cornerRadius: 0)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            ArtworkImageView(track: tracks.indices.contains(3) ? tracks[3] : tracks.first, cornerRadius: 0)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
                     }
-                    HStack(spacing: 0) {
-                        ArtworkImageView(track: tracks.indices.contains(2) ? tracks[2] : tracks.first, cornerRadius: 0)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        ArtworkImageView(track: tracks.indices.contains(3) ? tracks[3] : tracks.first, cornerRadius: 0)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
-                .aspectRatio(1.0, contentMode: .fit)
-                .overlay(
-                    LinearGradient(
-                        colors: [.clear, .black.opacity(0.68)],
-                        startPoint: .center,
-                        endPoint: .bottom
+                    .aspectRatio(1.0, contentMode: .fit)
+                    .overlay(
+                        LinearGradient(
+                            colors: [.clear, .black.opacity(0.68)],
+                            startPoint: .center,
+                            endPoint: .bottom
+                        )
                     )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
 
                 Text(title)
                     .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(isEmpty ? .white.opacity(0.72) : .white)
                     .lineLimit(2)
                     .padding(12)
             }
@@ -469,7 +501,11 @@ private struct ForYouCollageCard: View {
                 .lineLimit(2)
         }
         .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
+        .onTapGesture {
+            if !isEmpty {
+                onTap()
+            }
+        }
     }
 }
 
@@ -495,7 +531,7 @@ private struct RecentTrackCard: View {
                     .padding(8)
             }
 
-            Text(LibraryManager.validAlbumName(for: track.album) ?? track.title)
+            Text(track.title)
                 .font(.system(size: 14.5, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(1)
