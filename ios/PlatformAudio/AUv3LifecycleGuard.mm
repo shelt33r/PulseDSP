@@ -30,6 +30,7 @@ constexpr int kProbeRenderBlockCount = 3;
     UInt32 _maxFramesPerSlice;
     BOOL _isShuttingDown;
     BOOL _isInstantiating;
+    BOOL _isDesired;
     uint32_t _consecutiveRestartFailures;
 }
 
@@ -48,6 +49,7 @@ constexpr int kProbeRenderBlockCount = 3;
         _status = PulseAUv3StatusNotChecked;
         _isShuttingDown = NO;
         _isInstantiating = NO;
+        _isDesired = NO;
         _consecutiveRestartFailures = 0;
 
         NSData *persisted = [[NSUserDefaults standardUserDefaults] dataForKey:@"PulseDSP.RoughRider3.FullState.v1"];
@@ -146,11 +148,6 @@ constexpr int kProbeRenderBlockCount = 3;
 
     [nc addObserver:self
            selector:@selector(handleAppWillBackground:)
-               name:UIApplicationWillResignActiveNotification
-             object:nil];
-
-    [nc addObserver:self
-           selector:@selector(handleAppWillBackground:)
                name:UIApplicationDidEnterBackgroundNotification
              object:nil];
 }
@@ -185,7 +182,7 @@ constexpr int kProbeRenderBlockCount = 3;
 
         const double sr = session.sampleRate > 8000.0 ? session.sampleRate : _sampleRate;
         dispatch_async(_controlQueue, ^{
-            if (self->_isShuttingDown) return;
+            if (self->_isShuttingDown || !self->_isDesired) return;
             if (self->_activeUnit) {
                 [self reconfigureUnitOnControlQueueWithSampleRate:sr];
             } else {
@@ -242,6 +239,9 @@ constexpr int kProbeRenderBlockCount = 3;
             return;
         }
         [self teardownActiveUnitLocked];
+        if (!self->_isDesired) {
+            return;
+        }
         [self publishStatusOnMain:PulseAUv3StatusLoadFailed unit:nil renderBlock:nil];
         self->_consecutiveRestartFailures = 0;
         [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
@@ -277,6 +277,79 @@ constexpr int kProbeRenderBlockCount = 3;
     });
 }
 
+- (void)setDesired:(BOOL)desired {
+    if (_isShuttingDown || !_controlQueue) return;
+    dispatch_async(_controlQueue, ^{
+        if (self->_isShuttingDown || self->_isDesired == desired) return;
+        self->_isDesired = desired;
+        if (!desired) {
+            [self captureFullStateLocked];
+            [self teardownActiveUnitLocked];
+            self->_rtState.useFallbackCompressor.store(true, std::memory_order_release);
+            return;
+        }
+        if (!self->_activeUnit || !self->_rtState.auReady.load(std::memory_order_acquire)) {
+            self->_consecutiveRestartFailures = 0;
+            [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
+        }
+    });
+}
+
+- (void)checkAvailabilityWithoutInstantiating:(void (^)(NSInteger))completion {
+    if (_isShuttingDown || !_controlQueue) {
+        if (completion) completion(PulseAUv3StatusLoadFailed);
+        return;
+    }
+    dispatch_async(_controlQueue, ^{
+        if (self->_isShuttingDown) {
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(PulseAUv3StatusLoadFailed); });
+            }
+            return;
+        }
+        if (self->_isDesired) {
+            if (self->_activeUnit && self->_rtState.auReady.load(std::memory_order_acquire) &&
+                !self->_rtState.useFallbackCompressor.load(std::memory_order_acquire)) {
+                [self publishStatusOnMain:PulseAUv3StatusAvailable
+                                     unit:self->_activeUnit
+                              renderBlock:self->_activeRenderBlock];
+                if (completion) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ completion(PulseAUv3StatusAvailable); });
+                }
+                return;
+            }
+            self->_consecutiveRestartFailures = 0;
+            [self instantiateRoughRiderOnControlQueueWithCompletion:completion];
+            return;
+        }
+
+        AudioComponentDescription searchDesc{};
+        searchDesc.componentType = kAudioUnitType_Effect;
+        searchDesc.componentSubType = 0;
+        searchDesc.componentManufacturer = 0;
+        searchDesc.componentFlags = 0;
+        searchDesc.componentFlagsMask = 0;
+
+        NSArray<AVAudioUnitComponent *> *components =
+            [[AVAudioUnitComponentManager sharedAudioUnitComponentManager] componentsMatchingDescription:searchDesc];
+        BOOL found = NO;
+        for (AVAudioUnitComponent *comp in components) {
+            NSString *name = comp.name.lowercaseString;
+            NSString *mfg = comp.manufacturerName.lowercaseString;
+            if ([name containsString:@"roughrider"] ||
+                ([mfg containsString:@"audio damage"] && [name containsString:@"rough"])) {
+                found = YES;
+                break;
+            }
+        }
+        NSInteger status = found ? PulseAUv3StatusAvailable : PulseAUv3StatusNotInstalled;
+        [self publishStatusOnMain:status unit:nil renderBlock:nil];
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(status); });
+        }
+    });
+}
+
 - (void)captureFullStateSnapshot {
     if (_isShuttingDown || !_controlQueue) return;
     dispatch_async(_controlQueue, ^{
@@ -291,6 +364,7 @@ constexpr int kProbeRenderBlockCount = 3;
         if (sampleRate > 8000.0) {
             self->_sampleRate = sampleRate;
         }
+        if (!self->_isDesired) return;
         if (!self->_activeUnit || self->_rtState.useFallbackCompressor.load(std::memory_order_acquire)) {
             self->_consecutiveRestartFailures = 0;
             [self instantiateRoughRiderOnControlQueueWithCompletion:nil];
@@ -311,7 +385,7 @@ constexpr int kProbeRenderBlockCount = 3;
 
 - (void)handleAsyncRestartRequestOnControlQueue {
     _rtState.restartRequested.store(false, std::memory_order_release);
-    if (_isShuttingDown) return;
+    if (_isShuttingDown || !_isDesired) return;
 
     if (_consecutiveRestartFailures >= kMaxConsecutiveRestartFailures) {
         // XPC process keeps failing: stay safely on built-in C++ compressor until next foreground/route/manual retry.
@@ -470,7 +544,7 @@ constexpr int kProbeRenderBlockCount = 3;
 - (void)reconfigureUnitOnControlQueueWithSampleRate:(double)newSr {
     _sampleRate = newSr > 8000.0 ? newSr : _sampleRate;
     if (!_activeUnit) {
-        if (_rtState.useFallbackCompressor.load(std::memory_order_acquire)) {
+        if (_isDesired && _rtState.useFallbackCompressor.load(std::memory_order_acquire)) {
             _consecutiveRestartFailures = 0;
 
         NSData *persisted = [[NSUserDefaults standardUserDefaults] dataForKey:@"PulseDSP.RoughRider3.FullState.v1"];

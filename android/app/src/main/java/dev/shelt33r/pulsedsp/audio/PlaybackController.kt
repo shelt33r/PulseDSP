@@ -60,7 +60,6 @@ class PlaybackController(
     private val sessionManager: AudioEffectSessionManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var periodicSaveJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var isAppInBackground: Boolean = false
     private val longTrackPositions = LinkedHashMap<String, Double>()
@@ -165,7 +164,6 @@ class PlaybackController(
         engine.onError = { _ ->
             flushPlayTracking(keepRunning = false)
             _isPlaying.value = false
-            stopPeriodicSaveJob()
             releaseWakeLock()
             updateAnchor(playing = false)
             notifyMediaSession()
@@ -237,35 +235,14 @@ class PlaybackController(
         engine.setBackgroundMode(isBackground)
         refreshDiagnostics()
         if (isBackground) {
-            stopPeriodicSaveJob()
             if (_currentTrack.value != null && (_isPlaying.value || engine.durationSeconds > 0.0)) {
                 _currentTimeSec.value = engine.currentPositionSeconds.coerceAtLeast(0.0)
             }
             persistStateSync()
         } else {
+            samplePositionNow()
             updateAnchor()
-            if (_isPlaying.value) {
-                startPeriodicSaveJob()
-            }
         }
-    }
-
-    private fun startPeriodicSaveJob() {
-        periodicSaveJob?.cancel()
-        if (isAppInBackground || !_isPlaying.value) return
-        periodicSaveJob = scope.launch {
-            while (isActive && _isPlaying.value && !isAppInBackground) {
-                delay(15_000L)
-                if (_isPlaying.value && !isAppInBackground) {
-                    persistStateAsync()
-                }
-            }
-        }
-    }
-
-    private fun stopPeriodicSaveJob() {
-        periodicSaveJob?.cancel()
-        periodicSaveJob = null
     }
 
     fun setPowerSavingMode(enabled: Boolean) {
@@ -463,7 +440,6 @@ class PlaybackController(
         } else {
             startPlayTrackingSegment()
         }
-        startPeriodicSaveJob()
         updateAnchor(playing = true)
         notifyMediaSession()
         scheduleLatencyStabilizationRefresh(includeDiagnostics = false)
@@ -476,7 +452,6 @@ class PlaybackController(
         flushPlayTracking(keepRunning = false)
         engine.pause()
         _isPlaying.value = false
-        stopPeriodicSaveJob()
         if (engine.durationSeconds > 0.0) {
             _currentTimeSec.value = engine.currentPositionSeconds.coerceAtLeast(0.0)
         }
@@ -497,7 +472,6 @@ class PlaybackController(
         flushPlayTracking(keepRunning = false)
         engine.pause()
         _isPlaying.value = false
-        stopPeriodicSaveJob()
         if (engine.durationSeconds > 0.0) {
             _currentTimeSec.value = engine.currentPositionSeconds.coerceAtLeast(0.0)
         }
@@ -530,7 +504,6 @@ class PlaybackController(
             flushPlayTracking(keepRunning = false)
             engine.pause()
             _isPlaying.value = false
-            stopPeriodicSaveJob()
             engine.setFadeMultiplier(1.0f)
             releaseWakeLock()
             updateAnchor(playing = false)
@@ -588,7 +561,6 @@ class PlaybackController(
         cancelLatencyStabilizationRefresh()
         engine.stop()
         _isPlaying.value = false
-        stopPeriodicSaveJob()
         _currentTimeSec.value = 0.0
         releaseWakeLock()
         updateAnchor(positionMs = 0L, playing = false)
@@ -923,7 +895,6 @@ class PlaybackController(
             cancelSleepTimer()
             engine.pause()
             _isPlaying.value = false
-            stopPeriodicSaveJob()
             releaseWakeLock()
             updateAnchor(playing = false)
             focusAndNoisy.unregisterNoisyReceiver()
@@ -942,7 +913,6 @@ class PlaybackController(
             engine.play()
             _isPlaying.value = true
             restartPlayTracking(playing = true)
-            startPeriodicSaveJob()
             seekToSeconds(0.0)
             scheduleLatencyStabilizationRefresh(includeDiagnostics = false)
             return
@@ -956,7 +926,6 @@ class PlaybackController(
             loadAndPlayCurrent()
         } else {
             _isPlaying.value = false
-            stopPeriodicSaveJob()
             releaseWakeLock()
             updateAnchor(playing = false)
             focusAndNoisy.unregisterNoisyReceiver()
@@ -986,7 +955,6 @@ class PlaybackController(
 
         if (pfd == null) {
             _isPlaying.value = false
-            stopPeriodicSaveJob()
             releaseWakeLock()
             updateAnchor(positionMs = 0L, playing = false)
             notifyMediaSession()
@@ -1005,7 +973,6 @@ class PlaybackController(
             acquireWakeLock()
             _isPlaying.value = true
             beginPlayTracking(track, playing = true)
-            startPeriodicSaveJob()
             updateAnchor(positionMs = 0L, playing = true)
             notifyMediaSession()
             persistStateAsync()
@@ -1025,7 +992,6 @@ class PlaybackController(
             }
         } else {
             _isPlaying.value = false
-            stopPeriodicSaveJob()
             releaseWakeLock()
             updateAnchor(positionMs = 0L, playing = false)
             notifyMediaSession()
@@ -1282,7 +1248,6 @@ class PlaybackController(
 
     fun release() {
         cancelSleepTimer()
-        stopPeriodicSaveJob()
         onMediaSessionStateChanged = null
         releaseWakeLock()
         focusAndNoisy.unregisterNoisyReceiver()

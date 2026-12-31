@@ -56,6 +56,14 @@ struct AUv3RTState {
 /// Finds RoughRider3 and instantiates it with kAudioComponentInstantiation_LoadOutOfProcess.
 - (void)refreshOrInstantiateWithCompletion:(nullable void (^)(NSInteger status))completion;
 
+/// Controls whether the out-of-process AUv3 instance should be kept alive.
+/// When NO, any active unit is torn down to save power and IPC overhead.
+- (void)setDesired:(BOOL)desired;
+
+/// Checks RoughRider3 installation status without launching the out-of-process extension
+/// when AUv3 is not currently desired.
+- (void)checkAvailabilityWithoutInstantiating:(nullable void (^)(NSInteger status))completion;
+
 /// Captures a snapshot of audioUnit.fullState asynchronously on controlQueue.
 - (void)captureFullStateSnapshot;
 

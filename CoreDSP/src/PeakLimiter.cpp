@@ -44,6 +44,9 @@ void PeakLimiter::process(float* interleaved, size_t frames) noexcept {
     const size_t delayLen = lookaheadFrames_;
     // Loop-invariant (was a float division per attacking sample).
     const float attackCoeff = 1.0f - (1.0f / static_cast<float>(delayLen));
+    if (!std::isfinite(gain_)) {
+        gain_ = 1.0f;
+    }
 
     for (size_t i = 0; i < frames; ++i) {
         const float rawL = interleaved[i * 2];
@@ -75,22 +78,16 @@ void PeakLimiter::process(float* interleaved, size_t frames) noexcept {
         } else {
             gain_ = releaseCoeff_ * gain_ + (1.0f - releaseCoeff_) * targetGain;
         }
-        if (!std::isfinite(gain_)) {
-            gain_ = 1.0f;
-        }
-
-        float outL = delL * gain_;
-        float outR = delR * gain_;
-
-        if (!std::isfinite(outL)) outL = 0.0f;
-        if (!std::isfinite(outR)) outR = 0.0f;
 
         // Strict safety ceiling at -0.5 dB
-        outL = std::clamp(outL, -kCeilingLinear, kCeilingLinear);
-        outR = std::clamp(outR, -kCeilingLinear, kCeilingLinear);
+        const float outL = std::clamp(delL * gain_, -kCeilingLinear, kCeilingLinear);
+        const float outR = std::clamp(delR * gain_, -kCeilingLinear, kCeilingLinear);
 
         interleaved[i * 2] = outL;
         interleaved[i * 2 + 1] = outR;
+    }
+    if (!std::isfinite(gain_)) {
+        gain_ = 1.0f;
     }
 }
 

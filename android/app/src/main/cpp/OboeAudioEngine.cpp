@@ -29,7 +29,9 @@ int32_t computeTargetBufferFrames(oboe::AudioStream* stream, double hwSr, bool i
     const int32_t capacity = std::max(1, stream->getBufferCapacityInFrames());
     const int32_t burst = std::max(128, stream->getFramesPerBurst());
     const int32_t minFrames = std::min(capacity, burst * 2);
-    const double targetSec = isBackground ? (powerSavingMode ? 0.250 : 0.150) : 0.024;
+    const double targetSec = isBackground
+        ? (powerSavingMode ? 0.250 : 0.150)
+        : (powerSavingMode ? 0.085 : 0.046);
     const int32_t desired = static_cast<int32_t>(std::round(hwSr * targetSec));
     return std::clamp(desired, minFrames, capacity);
 }
@@ -438,9 +440,12 @@ void OboeAudioEngine::decoderThreadMain() {
                         const double hwSr = std::max(8000.0, hardwareSampleRate_.load(std::memory_order_relaxed));
                         const double rate = std::max(0.5, static_cast<double>(playbackRate_.load(std::memory_order_relaxed)));
                         const size_t headroom = avail > lowWatermark() ? (avail - lowWatermark()) : 0;
+                        const int64_t maxWaitMs = powerSavingMode_.load(std::memory_order_relaxed)
+                            ? int64_t{3500}
+                            : int64_t{2000};
                         const int64_t waitMs = std::clamp<int64_t>(
                             static_cast<int64_t>((headroom / (hwSr * rate)) * 1000.0),
-                            int64_t{150}, int64_t{1200});
+                            int64_t{150}, maxWaitMs);
                         cmdCV_.wait_for(lock, std::chrono::milliseconds(waitMs), [this]() {
                             return hasPendingCmd_ || !isPlaying_.load(std::memory_order_relaxed);
                         });
@@ -690,6 +695,14 @@ void OboeAudioEngine::pause() {
 void OboeAudioEngine::stop() {
     isPlaying_.store(false, std::memory_order_release);
     {
+        std::lock_guard<std::mutex> lock(streamMutex_);
+        if (stream_ &&
+            (stream_->getState() == oboe::StreamState::Started ||
+             stream_->getState() == oboe::StreamState::Starting)) {
+            stream_->requestPause();
+        }
+    }
+    {
         std::lock_guard<std::mutex> lock(cmdMutex_);
         if (pendingCmd_.type == DecoderCommand::Type::LoadFd && pendingCmd_.fd >= 0) {
             ::close(pendingCmd_.fd);
@@ -758,13 +771,12 @@ void OboeAudioEngine::setPowerSavingMode(bool enabled) {
         return;
     }
 
-    if (!isBackground_.load(std::memory_order_relaxed)) return;
-
+    const bool bg = isBackground_.load(std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(streamMutex_);
     if (stream_) {
         const double hwSr = hardwareSampleRate_.load(std::memory_order_relaxed);
         const double safeSr = hwSr > 8000.0 ? hwSr : 48000.0;
-        const int32_t targetFrames = computeTargetBufferFrames(stream_.get(), safeSr, true, enabled);
+        const int32_t targetFrames = computeTargetBufferFrames(stream_.get(), safeSr, bg, enabled);
         stream_->setBufferSizeInFrames(targetFrames);
         const int32_t bufFrames = stream_->getBufferSizeInFrames();
         actualBufferMs_.store((static_cast<double>(bufFrames) / safeSr) * 1000.0, std::memory_order_relaxed);

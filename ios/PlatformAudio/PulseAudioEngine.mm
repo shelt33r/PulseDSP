@@ -2,6 +2,7 @@
 #import "AUv3LifecycleGuard.h"
 #import "PulseDSP/DSPPipeline.hpp"
 
+#import <Accelerate/Accelerate.h>
 #import <AudioUnit/AudioUnit.h>
 #import <algorithm>
 #import <atomic>
@@ -69,6 +70,7 @@ struct DecoderCommand {
     std::atomic<bool> _powerSavingMode;
     std::atomic<bool> _shuttingDown;
     BOOL _isBackgroundMode;
+    BOOL _audioSessionActive;
 
     // Pre-allocated real-time scratch buffers (never resized in AURenderCallback)
     std::vector<float> _rtInterleaved;
@@ -95,6 +97,8 @@ struct DecoderCommand {
     AUv3LifecycleGuard *_auv3Guard;
     pulsedsp_ios::AUv3RTState *_rtState;
     std::atomic<int> _requestedCompMode; // 0 = BuiltIn, 1 = AUv3
+    std::atomic<bool> _compressorBypass;
+    std::atomic<bool> _globalBypass;
 
     // Background decoder thread & command synchronization
     std::thread _decoderThread;
@@ -180,10 +184,13 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         _fadeMultiplier.store(1.0f);
 
         _requestedCompMode.store(PulseCompressorModeAUv3);
+        _compressorBypass.store(false);
+        _globalBypass.store(false);
         _pauseGeneration.store(0);
         _powerSavingMode.store(false);
         _shuttingDown.store(false);
         _isBackgroundMode = NO;
+        _audioSessionActive = NO;
         _hasPendingCmd = false;
         _extFile = nullptr;
         _decoderFileFramePos = 0;
@@ -195,7 +202,6 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
         [self setupRemoteIO];
         [self setupAUv3Guard];
         [self startDecoderThread];
-        [self refreshAUv3AvailabilityWithCompletion:nil];
     }
     return self;
 }
@@ -238,6 +244,14 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 
 #pragma mark - Audio Session & RemoteIO
 
+- (NSTimeInterval)targetIOBufferDurationForBackground:(BOOL)isBackground {
+    const BOOL powerSave = _powerSavingMode.load(std::memory_order_relaxed);
+    if (isBackground) {
+        return powerSave ? 0.250 : 0.150;
+    }
+    return powerSave ? 0.085 : 0.046;
+}
+
 - (void)activateAudioSession {
     AVAudioSession *session = [AVAudioSession sharedInstance];
     NSError *err = nil;
@@ -245,7 +259,27 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                     mode:AVAudioSessionModeDefault
                  options:0
                    error:&err];
-    [session setActive:YES error:&err];
+    [session setPreferredIOBufferDuration:[self targetIOBufferDurationForBackground:_isBackgroundMode]
+                                    error:&err];
+    if ([session setActive:YES error:&err]) {
+        _audioSessionActive = YES;
+    }
+}
+
+- (void)deactivateAudioSessionIfIdle {
+    if (_isPlaying.load(std::memory_order_relaxed)) return;
+    std::lock_guard<std::mutex> ioLock(_remoteIOMutex);
+    if (_remoteIO && _remoteIOStarted) {
+        AudioOutputUnitStop(_remoteIO);
+        _remoteIOStarted = NO;
+    }
+    if (_audioSessionActive) {
+        NSError *err = nil;
+        [[AVAudioSession sharedInstance] setActive:NO
+                                       withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+                                             error:&err];
+        _audioSessionActive = NO;
+    }
 }
 
 - (void)setupAudioSession {
@@ -255,8 +289,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
                     mode:AVAudioSessionModeDefault
                  options:0
                    error:&err];
-    [session setPreferredIOBufferDuration:0.023 error:&err];
-    [session setActive:YES error:&err];
+    [session setPreferredIOBufferDuration:[self targetIOBufferDurationForBackground:NO] error:&err];
 
     double sr = session.sampleRate > 8000.0 ? session.sampleRate : 48000.0;
     _hardwareSampleRate.store(sr);
@@ -476,8 +509,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     _isBackgroundMode = isBackground;
     AVAudioSession *session = [AVAudioSession sharedInstance];
     NSError *err = nil;
-    const BOOL powerSave = _powerSavingMode.load(std::memory_order_relaxed);
-    NSTimeInterval target = isBackground ? (powerSave ? 0.250 : 0.150) : 0.023;
+    NSTimeInterval target = [self targetIOBufferDurationForBackground:isBackground];
     [session setPreferredIOBufferDuration:target error:&err];
 
     double actualSr = session.sampleRate > 8000.0 ? session.sampleRate : _hardwareSampleRate.load();
@@ -488,7 +520,9 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     self.actualIOBufferMs = session.IOBufferDuration * 1000.0;
 
     if (isBackground) {
-        [_auv3Guard captureFullStateSnapshot];
+        if (!_isPlaying.load(std::memory_order_relaxed)) {
+            [self deactivateAudioSessionIfIdle];
+        }
     } else {
         [_auv3Guard handleAppDidBecomeActiveWithSampleRate:actualSr];
     }
@@ -497,9 +531,7 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
 - (void)setPowerSavingMode:(BOOL)enabled {
     const bool prev = _powerSavingMode.exchange(enabled ? true : false, std::memory_order_relaxed);
     if (prev == static_cast<bool>(enabled)) return;
-    if (_isBackgroundMode) {
-        [self updateBufferDurationForBackground:YES];
-    }
+    [self updateBufferDurationForBackground:_isBackgroundMode];
 }
 
 #pragma mark - Real-Time Render Callback (NO locks, NO malloc, NO ObjC, NO I/O)
@@ -543,8 +575,8 @@ static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained 
         return noErr;
     }
 
-    if (!engine->_isPlaying.load(std::memory_order_seq_cst) ||
-        !engine->_audioReady.load(std::memory_order_seq_cst)) {
+    if (!engine->_isPlaying.load(std::memory_order_acquire) ||
+        !engine->_audioReady.load(std::memory_order_acquire)) {
         if (safeTailFrames > 0) {
             std::memset(outL, 0, safeTailFrames * sizeof(float));
             std::memset(outR, 0, safeTailFrames * sizeof(float));
@@ -597,11 +629,13 @@ static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained 
 
             if (activeBlock != nil) {
                 usedAUv3 = true;
-                // De-interleave into pre-allocated L/R buffers
-                for (UInt32 i = 0; i < frames; ++i) {
-                    engine->_rtLeft[i] = engine->_rtInterleaved[i * 2];
-                    engine->_rtRight[i] = engine->_rtInterleaved[i * 2 + 1];
-                }
+                // De-interleave into pre-allocated L/R buffers via vDSP SIMD
+                DSPSplitComplex splitIn{ engine->_rtLeft.data(), engine->_rtRight.data() };
+                vDSP_ctoz(reinterpret_cast<const DSPComplex *>(engine->_rtInterleaved.data()),
+                          2,
+                          &splitIn,
+                          1,
+                          frames);
 
                 struct StereoAudioBufferList {
                     UInt32 mNumberBuffers;
@@ -624,11 +658,13 @@ static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained 
                 if (auErr == noErr) {
                     rt->auFailureCount.store(0, std::memory_order_relaxed);
                     rt->auCleanRenderCount.fetch_add(1, std::memory_order_relaxed);
-                    // Re-interleave AUv3 output back to _rtInterleaved
-                    for (UInt32 i = 0; i < frames; ++i) {
-                        engine->_rtInterleaved[i * 2] = outL[i];
-                        engine->_rtInterleaved[i * 2 + 1] = outR[i];
-                    }
+                    // Re-interleave AUv3 output back to _rtInterleaved via vDSP SIMD
+                    DSPSplitComplex splitAuOut{ outL, outR };
+                    vDSP_ztoc(&splitAuOut,
+                              1,
+                              reinterpret_cast<DSPComplex *>(engine->_rtInterleaved.data()),
+                              2,
+                              frames);
                 } else {
                     // Immediate zero-glitch fallback for this buffer, plus async restart after 3 consecutive failures
                     engine->_pipeline.processBuiltInCompressor(engine->_rtInterleaved.data(), frames);
@@ -651,17 +687,16 @@ static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained 
     }
 
     const float fadeMul = engine->_fadeMultiplier.load(std::memory_order_relaxed);
-    // De-interleave final DSP output to RemoteIO non-interleaved buffers (folding fadeMul in one pass).
+    // De-interleave final DSP output to RemoteIO non-interleaved buffers via vDSP SIMD.
+    DSPSplitComplex splitFinal{ outL, outR };
+    vDSP_ctoz(reinterpret_cast<const DSPComplex *>(engine->_rtInterleaved.data()),
+              2,
+              &splitFinal,
+              1,
+              frames);
     if (fadeMul != 1.0f) {
-        for (UInt32 i = 0; i < frames; ++i) {
-            outL[i] = engine->_rtInterleaved[i * 2] * fadeMul;
-            outR[i] = engine->_rtInterleaved[i * 2 + 1] * fadeMul;
-        }
-    } else {
-        for (UInt32 i = 0; i < frames; ++i) {
-            outL[i] = engine->_rtInterleaved[i * 2];
-            outR[i] = engine->_rtInterleaved[i * 2 + 1];
-        }
+        vDSP_vsmul(outL, 1, &fadeMul, outL, 1, frames);
+        vDSP_vsmul(outR, 1, &fadeMul, outR, 1, frames);
     }
     if (safeTailFrames > frames) {
         const UInt32 rem = safeTailFrames - frames;
@@ -744,9 +779,10 @@ static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained 
                             const double hwSr = std::max(8000.0, _hardwareSampleRate.load(std::memory_order_relaxed));
                             const double rate = std::max(0.5, static_cast<double>(_pipeline.speed()));
                             const size_t headroom = avail > lowWatermark() ? (avail - lowWatermark()) : 0;
+                            const int64_t maxWaitMs = powerSavePtr->load(std::memory_order_relaxed) ? 3500 : 2000;
                             const int64_t waitMs = std::clamp<int64_t>(
                                 static_cast<int64_t>((headroom / (hwSr * rate)) * 1000.0),
-                                150, 1500);
+                                150, maxWaitMs);
                             _cmdCV.wait_for(lock, std::chrono::milliseconds(waitMs), playOrCmdPred);
                         }
                         if (_hasPendingCmd) {
@@ -823,6 +859,14 @@ static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained 
                                 if (strongSelf) {
                                     strongSelf.sourceFormatLabel = label;
                                 }
+                            });
+                        }
+
+                        // Request hardware sample rate matching to avoid software 44.1 -> 48 kHz SRC on CPU.
+                        if (srcSr >= 44100.0 && std::fabs(srcSr - hwSr) > 1.0) {
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                NSError *srErr = nil;
+                                [[AVAudioSession sharedInstance] setPreferredSampleRate:srcSr error:&srErr];
                             });
                         }
 
@@ -1075,10 +1119,21 @@ initialPositionSeconds:(double)initialPositionSeconds
             strongSelf->_remoteIOStarted = NO;
         }
     });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong PulseAudioEngine *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (strongSelf->_pauseGeneration.load(std::memory_order_relaxed) != gen ||
+            strongSelf->_isPlaying.load(std::memory_order_relaxed)) {
+            return;
+        }
+        [strongSelf deactivateAudioSessionIfIdle];
+    });
 }
 
 - (void)stop {
     _isPlaying.store(false, std::memory_order_release);
+    _pauseGeneration.fetch_add(1, std::memory_order_relaxed);
+    [self deactivateAudioSessionIfIdle];
     {
         std::lock_guard<std::mutex> lock(_cmdMutex);
         _pendingCmd.type = DecoderCommand::Type::Stop;
@@ -1157,11 +1212,17 @@ initialPositionSeconds:(double)initialPositionSeconds
     _fadeMultiplier.store(std::clamp(multiplier, 0.0f, 1.0f), std::memory_order_relaxed);
 }
 
+- (void)syncAUv3DesiredState {
+    if (!_auv3Guard) return;
+    const BOOL desired = (_requestedCompMode.load(std::memory_order_relaxed) == PulseCompressorModeAUv3) &&
+                         !_compressorBypass.load(std::memory_order_relaxed) &&
+                         !_globalBypass.load(std::memory_order_relaxed);
+    [_auv3Guard setDesired:desired];
+}
+
 - (void)setCompressorMode:(PulseCompressorMode)mode {
     _requestedCompMode.store((int)mode, std::memory_order_relaxed);
-    if (mode == PulseCompressorModeAUv3 && (!_rtState || !_rtState->auReady.load(std::memory_order_relaxed))) {
-        [self refreshAUv3AvailabilityWithCompletion:nil];
-    }
+    [self syncAUv3DesiredState];
 }
 
 - (void)setCompressorPreset:(NSInteger)presetIndex {
@@ -1177,7 +1238,9 @@ initialPositionSeconds:(double)initialPositionSeconds
 }
 
 - (void)setCompressorBypass:(BOOL)bypass {
+    _compressorBypass.store(bypass != NO, std::memory_order_relaxed);
     _pipeline.setCompressorBypass(bypass);
+    [self syncAUv3DesiredState];
 }
 
 - (void)setCompressorOutputGainDb:(float)gainDb {
@@ -1219,7 +1282,9 @@ initialPositionSeconds:(double)initialPositionSeconds
 }
 
 - (void)setGlobalBypass:(BOOL)bypass {
+    _globalBypass.store(bypass != NO, std::memory_order_relaxed);
     _pipeline.setGlobalBypass(bypass);
+    [self syncAUv3DesiredState];
 }
 
 - (void)setLimiterEnabled:(BOOL)enabled {
@@ -1258,7 +1323,7 @@ initialPositionSeconds:(double)initialPositionSeconds
     }
 
     __weak PulseAudioEngine *weakSelf = self;
-    [_auv3Guard refreshOrInstantiateWithCompletion:^(NSInteger status) {
+    [_auv3Guard checkAvailabilityWithoutInstantiating:^(NSInteger status) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong PulseAudioEngine *strongSelf = weakSelf;
             PulseAUv3Status typedStatus = static_cast<PulseAUv3Status>(status);

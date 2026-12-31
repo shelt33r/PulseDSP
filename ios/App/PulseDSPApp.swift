@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        PlaybackController.configureAudioSession()
+        PlaybackController.configureAudioSessionCategory()
         application.beginReceivingRemoteControlEvents()
         PlaybackController.registerRemoteCommandsIfNeeded()
         URLCache.shared = URLCache(memoryCapacity: 12 * 1024 * 1024, diskCapacity: 32 * 1024 * 1024)
@@ -78,6 +78,7 @@ struct PulseDSPApp: App {
     @StateObject private var library: LibraryManager
     @StateObject private var playback: PlaybackController
     @StateObject private var lyricsManager: LyricsManager
+    @State private var wasInBackground: Bool = false
 
     init() {
         UserDefaults.standard.register(defaults: [
@@ -109,8 +110,16 @@ struct PulseDSPApp: App {
                     case .active:
                         playback.handleScenePhaseChange(isActive: true)
                         lyricsManager.setForeground(true)
-                        library.rescanIfNeeded()
-                    case .inactive, .background:
+                        if wasInBackground {
+                            wasInBackground = false
+                            library.rescanIfNeeded()
+                        }
+                    case .inactive:
+                        playback.handleScenePhaseChange(isActive: false)
+                        lyricsManager.setForeground(false)
+                        UIApplication.shared.isIdleTimerDisabled = false
+                    case .background:
+                        wasInBackground = true
                         playback.handleScenePhaseChange(isActive: false)
                         lyricsManager.setForeground(false)
                         UIApplication.shared.isIdleTimerDisabled = false

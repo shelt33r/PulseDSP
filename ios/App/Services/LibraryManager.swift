@@ -66,6 +66,7 @@ final class LibraryManager: ObservableObject {
     private let thumbnailMemCache = NSCache<NSString, UIImage>()
     private var pendingRescan: Bool = false
     private var isCheckingChanges: Bool = false
+    private var lastRescanCheckAt: TimeInterval = 0
     private var tracksRevision: Int = 0
     private var cachedFavoriteTracks: [Track] = []
     private var cachedRecentlyAddedTracks: [Track] = []
@@ -169,7 +170,9 @@ final class LibraryManager: ObservableObject {
     }
 
     func rescanIfNeeded() {
-        guard !isScanning && !isCheckingChanges else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !isScanning && !isCheckingChanges, (lastRescanCheckAt == 0 || now - lastRescanCheckAt >= 30.0) else { return }
+        lastRescanCheckAt = now
         isCheckingChanges = true
         let docsURL = Self.documentsURL
         let exts = supportedExtensions

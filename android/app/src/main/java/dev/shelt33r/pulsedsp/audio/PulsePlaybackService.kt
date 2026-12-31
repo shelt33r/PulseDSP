@@ -71,6 +71,7 @@ class PulsePlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         val app = application as PulseDSPApplication
+        app.playbackController.persistStateSync()
         val shouldKillProcess = isTaskRemovedKillPending
         isTaskRemovedKillPending = false
         app.playbackController.onMediaSessionStateChanged = null

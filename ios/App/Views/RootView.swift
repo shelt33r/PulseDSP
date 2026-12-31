@@ -305,6 +305,7 @@ struct RootView: View {
             MiniPlayerView(
                 track: track,
                 oledModeEnabled: oledModeEnabled,
+                showProgress: !isPlayerPresented,
                 onTap: {
                     UIApplication.shared.sendAction(
                         #selector(UIResponder.resignFirstResponder),
@@ -462,6 +463,7 @@ struct MiniPlayerView: View {
     @EnvironmentObject private var playback: PlaybackController
     let track: Track
     let oledModeEnabled: Bool
+    var showProgress: Bool = true
     let onTap: () -> Void
 
     var body: some View {
@@ -512,7 +514,13 @@ struct MiniPlayerView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
-            MiniPlayerProgressBar(progress: playback.progress)
+            if showProgress {
+                MiniPlayerProgressBar(progress: playback.progress)
+            } else {
+                Rectangle()
+                    .fill(Color.white.opacity(0.12))
+                    .frame(height: 2.5)
+            }
         }
         .background(Color.black)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))

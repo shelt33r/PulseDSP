@@ -80,8 +80,14 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
                         when (event) {
-                            Lifecycle.Event.ON_START -> app.lyricsManager.setForeground(true)
-                            Lifecycle.Event.ON_STOP -> app.lyricsManager.setForeground(false)
+                            Lifecycle.Event.ON_START -> {
+                                app.lyricsManager.setForeground(true)
+                                app.playbackController.samplePositionNow()
+                            }
+                            Lifecycle.Event.ON_STOP -> {
+                                app.lyricsManager.setForeground(false)
+                                app.playbackController.persistStateSync()
+                            }
                             else -> Unit
                         }
                     }
@@ -92,7 +98,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // Energy-efficient UI progress polling: strictly stops when Activity is below STARTED or paused.
-                // Uses 250 ms only when FullPlayer/LrcEditor is open, and 1000 ms for MiniPlayer bar.
+                // Uses 250 ms when FullPlayer/LrcEditor is open, and 1000 ms for MiniPlayer bar.
                 LaunchedEffect(lifecycleOwner, isPlaying, highFreqProgress) {
                     if (!isPlaying) return@LaunchedEffect
                     val intervalMs = if (highFreqProgress) 250L else 1000L
@@ -122,6 +128,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        (application as PulseDSPApplication).playbackController.persistStateSync()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         super.onDestroy()

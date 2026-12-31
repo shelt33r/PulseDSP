@@ -82,7 +82,6 @@ final class PlaybackController: ObservableObject {
     var onTrackChangedForLyrics: ((Track?) -> Void)?
 
     static let longTrackPositionThresholdSec: TimeInterval = 600.0 // 10 minutes
-    private static let periodicSaveIntervalSec: TimeInterval = 15.0
     private static let sleepFadeDurationSec: TimeInterval = 6.0
 
     private let engine = PulseAudioEngine()
@@ -92,7 +91,7 @@ final class PlaybackController: ObservableObject {
     private var dspSaveWorkItem: DispatchWorkItem?
     private var sleepDispatchTimer: DispatchSourceTimer?
     private var sleepFadeTask: Task<Void, Never>?
-    private var lastPeriodicSaveAt: TimeInterval = 0
+    private let statePersistQueue = DispatchQueue(label: "dev.shelt33r.PulseDSP.playbackState", qos: .utility)
     private var longTrackPositions: [String: TimeInterval] = [:]
     private var isForeground: Bool = true
     private var isHighFreqProgress: Bool = false
@@ -129,7 +128,12 @@ final class PlaybackController: ObservableObject {
     private static var remoteCommandsRegistered = false
     private static weak var activeRemoteTarget: PlaybackController?
 
-    static func configureAudioSession() {
+    static func configureAudioSessionCategory() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [])
+    }
+
+    static func activateAudioSession() {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [])
         try? session.setActive(true)
@@ -199,7 +203,7 @@ final class PlaybackController: ObservableObject {
         self.library = library
         self.dspSettings = DSPSettings.load()
 
-        Self.configureAudioSession()
+        Self.configureAudioSessionCategory()
         setupEngineCallbacks()
         Self.bindRemoteCommands(to: self)
         applyDSPSettings()
@@ -262,7 +266,7 @@ final class PlaybackController: ObservableObject {
             }
         } else {
             flushPendingDspSettingsSave()
-            persistStateNow()
+            persistStateNow(sync: true)
         }
     }
 
@@ -376,7 +380,7 @@ final class PlaybackController: ObservableObject {
 
     func play() {
         guard currentTrack != nil else { return }
-        Self.configureAudioSession()
+        Self.activateAudioSession()
         engine.play()
         isPlaying = true
         if playTrackingTrack?.id != currentTrack?.id {
@@ -568,7 +572,7 @@ final class PlaybackController: ObservableObject {
             return
         }
         if repeatMode == .one {
-            Self.configureAudioSession()
+            Self.activateAudioSession()
             engine.play()
             isPlaying = true
             restartPlayTracking(playing: true)
@@ -612,7 +616,7 @@ final class PlaybackController: ObservableObject {
         applyCurrentReplayGain()
         prewarmBackdrop(for: track)
 
-        Self.configureAudioSession()
+        Self.activateAudioSession()
         do {
             try engine.load(track.fileURL, initialPositionSeconds: initialPos, startPlaying: true)
             isPlaying = true
@@ -641,7 +645,7 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - Queue & Playback State Persistence
 
-    func persistStateNow() {
+    func persistStateNow(sync: Bool = false) {
         guard !isRestoringState else { return }
         let livePos: TimeInterval
         if let cur = currentTrack {
@@ -669,10 +673,16 @@ final class PlaybackController: ObservableObject {
             longTrackPositions: longTrackPositions.isEmpty ? nil : longTrackPositions
         )
         let url = playbackStateURL
-        if let data = try? JSONEncoder().encode(snapshot) {
-            try? data.write(to: url, options: .atomic)
+        let writeBlock = {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: url, options: .atomic)
+            }
         }
-        lastPeriodicSaveAt = CACurrentMediaTime()
+        if sync {
+            statePersistQueue.sync(execute: writeBlock)
+        } else {
+            statePersistQueue.async(execute: writeBlock)
+        }
     }
 
     func restorePersistedQueue() {
@@ -865,18 +875,17 @@ final class PlaybackController: ObservableObject {
         uiTimer = nil
         guard isForeground && isPlaying else { return }
         let interval: TimeInterval = isHighFreqProgress ? 0.25 : 1.0
-        uiTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 self.currentTime = self.engine.currentPositionSeconds
                 if self.engine.durationSeconds > 0, self.duration != self.engine.durationSeconds {
                     self.duration = self.engine.durationSeconds
                 }
-                if CACurrentMediaTime() - self.lastPeriodicSaveAt >= Self.periodicSaveIntervalSec {
-                    self.persistStateNow()
-                }
             }
         }
+        timer.tolerance = interval * 0.25
+        uiTimer = timer
     }
 
     // MARK: - Event-Driven Play Count Tracking

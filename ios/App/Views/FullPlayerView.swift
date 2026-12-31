@@ -830,8 +830,8 @@ struct FullPlayerView: View {
 
     private var artworkModeContent: some View {
         let corner = CGFloat(artworkCornerRadius)
-        let shadowRadius: CGFloat = playback.isPlaying ? 24 : 10
-        let shadowOpacity: Double = playback.isPlaying ? 0.48 : 0.26
+        let shadowRadius: CGFloat = playback.isPlaying ? 12 : 6
+        let shadowOpacity: Double = playback.isPlaying ? 0.42 : 0.24
 
         return VStack(spacing: 18) {
             GeometryReader { geo in
@@ -841,7 +841,7 @@ struct FullPlayerView: View {
                     corner: corner,
                     shadowRadius: shadowRadius,
                     shadowOpacity: shadowOpacity,
-                    shadowY: playback.isPlaying ? 12 : 6
+                    shadowY: playback.isPlaying ? 6 : 3
                 )
             }
             .aspectRatio(1.0, contentMode: .fit)
