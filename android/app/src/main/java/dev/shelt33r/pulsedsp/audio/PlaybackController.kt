@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.os.SystemClock
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.PulseDatabase
 import dev.shelt33r.pulsedsp.library.ReplayGainManager
@@ -211,7 +212,10 @@ class PlaybackController(
         )
     }
 
+    private var seekPendingUntilMs: Long = 0L
+
     private fun handleNativeSeekCompleted(positionSeconds: Double) {
+        seekPendingUntilMs = 0L
         val latencyMs = engine.refreshOutputLatency()
         val dur = _durationSec.value
         val clamped = if (dur > 0.0) positionSeconds.coerceIn(0.0, dur) else positionSeconds.coerceAtLeast(0.0)
@@ -256,7 +260,10 @@ class PlaybackController(
     }
 
     fun samplePositionNow() {
-        _currentTimeSec.value = engine.currentPositionSeconds
+        val now = SystemClock.elapsedRealtime()
+        if (now >= seekPendingUntilMs) {
+            _currentTimeSec.value = engine.currentPositionSeconds
+        }
         val dur = engine.durationSeconds
         if (dur > 0.0) {
             _durationSec.value = dur
@@ -612,6 +619,7 @@ class PlaybackController(
         if (q.isEmpty()) return
         if (engine.currentPositionSeconds > 3.0) {
             seekToSeconds(0.0)
+            if (!_isPlaying.value) play()
             return
         }
         val idx = _currentIndex.value
@@ -623,6 +631,7 @@ class PlaybackController(
             loadAndPlayCurrent()
         } else {
             seekToSeconds(0.0)
+            if (!_isPlaying.value) play()
         }
     }
 
@@ -630,6 +639,7 @@ class PlaybackController(
         flushPlayTracking(keepRunning = _isPlaying.value)
         val dur = _durationSec.value
         val clamped = if (dur > 0.0) seconds.coerceIn(0.0, dur) else seconds.coerceAtLeast(0.0)
+        seekPendingUntilMs = SystemClock.elapsedRealtime() + 600L
         engine.seekToSeconds(clamped)
         _currentTimeSec.value = clamped
         updateAnchor(positionMs = (clamped * 1000.0).toLong())
@@ -834,8 +844,8 @@ class PlaybackController(
             engine.setBassMonoHz(0.0f)
             engine.setBalanceDb(0.0f)
             engine.setCrossfeedLevel(0.0f)
-            engine.setReplayGainDb(0.0f)
             engine.setLimiterEnabled(false)
+            applyCurrentReplayGain(s)
             return
         }
         engine.setSpeed(s.speed)
@@ -925,6 +935,7 @@ class PlaybackController(
             _currentIndex.value = 0
             loadAndPlayCurrent()
         } else {
+            engine.pause()
             _isPlaying.value = false
             releaseWakeLock()
             updateAnchor(playing = false)

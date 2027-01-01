@@ -161,8 +161,15 @@ fun StaticBlurredBackdrop(
     blurIntensity: Float = 0.67f,
     onAccentColor: (Color) -> Unit = {}
 ) {
-    var backdrop by remember { mutableStateOf<BackdropResult?>(null) }
     val quantizedRadius = remember(blurIntensity) { ArtworkBackdropCache.quantizeRadius(blurIntensity) }
+    val cacheKey = track?.let { it.artworkFileName ?: it.id }
+    val initialBackdrop = remember(cacheKey, blurEnabled, quantizedRadius) {
+        if (!blurEnabled || cacheKey == null) null
+        else ArtworkBackdropCache.getCached(cacheKey, blurIntensity)
+    }
+    var backdrop by remember(cacheKey, blurEnabled, quantizedRadius) {
+        mutableStateOf<BackdropResult?>(initialBackdrop)
+    }
 
     LaunchedEffect(track?.id, track?.artworkFileName, blurEnabled, quantizedRadius) {
         if (track == null || !blurEnabled) {
@@ -170,8 +177,13 @@ fun StaticBlurredBackdrop(
             onAccentColor(PulseTheme.Accent)
             return@LaunchedEffect
         }
-        val source = library.loadBackdropSource(track.artworkFileName)
         val key = track.artworkFileName ?: track.id
+        ArtworkBackdropCache.getCached(key, blurIntensity)?.let { cached ->
+            backdrop = cached
+            onAccentColor(cached.accentColor)
+            return@LaunchedEffect
+        }
+        val source = library.loadBackdropSource(track.artworkFileName)
         val res = ArtworkBackdropCache.getOrCreate(key, source, blurIntensity)
         backdrop = res
         onAccentColor(res?.accentColor ?: PulseTheme.Accent)

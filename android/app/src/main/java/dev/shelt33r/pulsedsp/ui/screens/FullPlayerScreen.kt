@@ -210,7 +210,18 @@ fun FullPlayerScreen(
 
     val isPlaying by playback.isPlaying.collectAsState()
     var displayMode by rememberSaveable { mutableStateOf(PlayerDisplayMode.ARTWORK) }
-    var accentColor by remember { mutableStateOf(PulseTheme.Accent) }
+    val initialAccent = remember(track?.id, track?.artworkFileName, playerBlurEnabled, blurIntensity) {
+        if (!playerBlurEnabled || track == null) {
+            PulseTheme.Accent
+        } else {
+            val key = track!!.artworkFileName ?: track!!.id
+            dev.shelt33r.pulsedsp.ui.theme.ArtworkBackdropCache.getCached(key, blurIntensity)?.accentColor
+                ?: PulseTheme.Accent
+        }
+    }
+    var accentColor by remember(track?.id, track?.artworkFileName, playerBlurEnabled, blurIntensity) {
+        mutableStateOf(initialAccent)
+    }
     var showOutputPicker by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var lyricsMenuExpanded by remember { mutableStateOf(false) }
@@ -246,6 +257,8 @@ fun FullPlayerScreen(
     val density = LocalDensity.current
     val playerDismissThresholdPx = with(density) { 150.dp.toPx() }
     val lyricsDismissThresholdPx = with(density) { 95.dp.toPx() }
+    var rawPlayerDragOffsetY by remember { mutableFloatStateOf(0f) }
+    var isPlayerDragging by remember { mutableStateOf(false) }
     val playerDragOffsetY = remember { Animatable(0f) }
     val lyricsDragOffsetY = remember { Animatable(0f) }
     var containerHeightPx by remember { mutableFloatStateOf(0f) }
@@ -254,14 +267,20 @@ fun FullPlayerScreen(
     var lyricsDragJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val snapPlayerDragBy: (Float) -> Unit = { dragAmount ->
-        val next = (playerDragOffsetY.value + dragAmount).coerceAtLeast(0f)
-        playerDragJob?.cancel()
-        playerDragJob = scope.launch { playerDragOffsetY.snapTo(next) }
+        if (!isPlayerDragging) {
+            playerDragJob?.cancel()
+            rawPlayerDragOffsetY = playerDragOffsetY.value
+            isPlayerDragging = true
+        }
+        rawPlayerDragOffsetY = (rawPlayerDragOffsetY + dragAmount).coerceAtLeast(0f)
     }
     val finishPlayerDrag: () -> Unit = {
+        val currentY = if (isPlayerDragging) rawPlayerDragOffsetY else playerDragOffsetY.value
+        isPlayerDragging = false
         playerDragJob?.cancel()
         playerDragJob = scope.launch {
-            if (playerDragOffsetY.value > playerDismissThresholdPx) {
+            playerDragOffsetY.snapTo(currentY)
+            if (currentY > playerDismissThresholdPx) {
                 if (containerHeightPx > 0f) {
                     playerDragOffsetY.animateTo(
                         targetValue = containerHeightPx,
@@ -272,14 +291,17 @@ fun FullPlayerScreen(
                     onDismiss()
                 }
             } else {
-                playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
             }
         }
     }
     val cancelPlayerDrag: () -> Unit = {
+        val currentY = if (isPlayerDragging) rawPlayerDragOffsetY else playerDragOffsetY.value
+        isPlayerDragging = false
         playerDragJob?.cancel()
         playerDragJob = scope.launch {
-            playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+            playerDragOffsetY.snapTo(currentY)
+            playerDragOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
         }
     }
     val snapLyricsDragBy: (Float) -> Unit = { dragAmount ->
@@ -319,23 +341,18 @@ fun FullPlayerScreen(
         }
     }
 
-    val dragCornerShapes = remember { Array(19) { idx -> RoundedCornerShape((idx * 2).dp) } }
+    val dragCornerShape = remember { RoundedCornerShape(24.dp) }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { containerHeightPx = it.height.toFloat() }
             .graphicsLayer {
-                val dragY = playerDragOffsetY.value
+                val dragY = if (isPlayerDragging) rawPlayerDragOffsetY else playerDragOffsetY.value
                 translationY = dragY
-                if (dragY > 0.5f) {
-                    val bucket = ((dragY * 0.10f) * 0.5f).toInt().coerceIn(0, dragCornerShapes.lastIndex)
-                    if (bucket > 0) {
-                        clip = true
-                        shape = dragCornerShapes[bucket]
-                    } else {
-                        clip = false
-                    }
+                if (dragY > 2f) {
+                    clip = true
+                    shape = dragCornerShape
                 } else {
                     clip = false
                 }
@@ -2397,8 +2414,11 @@ private fun PlayerProgressSection(
     var isDragging by remember { mutableStateOf(false) }
     var dragSeconds by remember { mutableDoubleStateOf(0.0) }
 
+    val safeDuration = totalDuration.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
     val shownTime = if (isDragging) dragSeconds else currentTime
-    val pct = (shownTime / totalDuration).toFloat().coerceIn(0f, 1f)
+    val pct = (shownTime / safeDuration).toFloat().let {
+        if (it.isFinite()) it.coerceIn(0f, 1f) else 0f
+    }
 
     Column(
         modifier = modifier,
@@ -2408,22 +2428,23 @@ private fun PlayerProgressSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(22.dp)
-                .pointerInput(totalDuration) {
+                .pointerInput(safeDuration) {
                     detectTapGestures { offset ->
-                        val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        playback.seekToSeconds(ratio * totalDuration)
+                        val ratio = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        playback.seekToSeconds(ratio * safeDuration)
                     }
                 }
-                .pointerInput(totalDuration) {
+                .pointerInput(safeDuration) {
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             isDragging = true
-                            val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            dragSeconds = ratio * totalDuration
+                            val ratio = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            dragSeconds = ratio * safeDuration
                         },
                         onHorizontalDrag = { change, _ ->
-                            val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            dragSeconds = ratio * totalDuration
+                            change.consume()
+                            val ratio = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            dragSeconds = ratio * safeDuration
                         },
                         onDragEnd = {
                             playback.seekToSeconds(dragSeconds)
@@ -2444,12 +2465,8 @@ private fun PlayerProgressSection(
             )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth(pct.coerceIn(0f, 1f))
                     .height(barHeight)
-                    .graphicsLayer {
-                        scaleX = pct.coerceIn(0.01f, 1f)
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                    }
                     .clip(CircleShape)
                     .background(accentColor.copy(alpha = 0.95f))
             )

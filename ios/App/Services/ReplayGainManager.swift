@@ -46,7 +46,6 @@ final class ReplayGainManager: ObservableObject {
 
     func computeGainDb(for track: Track?, settings: DSPSettings) -> Float {
         guard let track = track,
-              !settings.globalBypass,
               settings.replayGainMode != .off,
               let rec = records[track.id],
               rec.fileSize == track.fileSize,
@@ -63,7 +62,8 @@ final class ReplayGainManager: ObservableObject {
                 return min(24.0, max(-24.0, tag + Self.tagReferenceOffsetDb + preamp))
             }
             if let lufs = rec.trackLufs {
-                return pulse_loudness_compute_gain_db(lufs, rec.trackPeak ?? 0.0, Self.targetLufs, preamp)
+                let base = pulse_loudness_compute_gain_db(lufs, rec.trackPeak ?? 0.0, Self.targetLufs, 0.0)
+                return min(24.0, max(-24.0, base + preamp))
             }
             return 0.0
         case .album:
@@ -71,13 +71,15 @@ final class ReplayGainManager: ObservableObject {
                 return min(24.0, max(-24.0, tag + Self.tagReferenceOffsetDb + preamp))
             }
             if let lufs = rec.albumLufs {
-                return pulse_loudness_compute_gain_db(lufs, rec.albumPeak ?? rec.trackPeak ?? 0.0, Self.targetLufs, preamp)
+                let base = pulse_loudness_compute_gain_db(lufs, rec.albumPeak ?? rec.trackPeak ?? 0.0, Self.targetLufs, 0.0)
+                return min(24.0, max(-24.0, base + preamp))
             }
             if let tag = rec.trackGainTagDb {
                 return min(24.0, max(-24.0, tag + Self.tagReferenceOffsetDb + preamp))
             }
             if let lufs = rec.trackLufs {
-                return pulse_loudness_compute_gain_db(lufs, rec.trackPeak ?? 0.0, Self.targetLufs, preamp)
+                let base = pulse_loudness_compute_gain_db(lufs, rec.trackPeak ?? 0.0, Self.targetLufs, 0.0)
+                return min(24.0, max(-24.0, base + preamp))
             }
             return 0.0
         }

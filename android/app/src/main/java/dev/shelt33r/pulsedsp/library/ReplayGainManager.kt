@@ -77,7 +77,7 @@ class ReplayGainManager(
     }
 
     fun computeGainDbForTrack(track: Track?, settings: DSPSettings): Float {
-        if (track == null || settings.globalBypass || settings.replayGainMode == ReplayGainMode.OFF) {
+        if (track == null || settings.replayGainMode == ReplayGainMode.OFF) {
             return 0f
         }
         val rec = _records.value[track.id] ?: return 0f
@@ -90,18 +90,21 @@ class ReplayGainManager(
             ReplayGainMode.TRACK -> {
                 rec.trackGainTagDb?.let { (it + TAG_REFERENCE_OFFSET_DB + preamp).coerceIn(-24f, 24f) }
                     ?: rec.trackLufs?.let { lufs ->
-                        engine.loudnessComputeGainDb(lufs, rec.trackPeak ?: 0f, TARGET_LUFS, preamp)
+                        (engine.loudnessComputeGainDb(lufs, rec.trackPeak ?: 0f, TARGET_LUFS, 0f) + preamp)
+                            .coerceIn(-24f, 24f)
                     }
                     ?: 0f
             }
             ReplayGainMode.ALBUM -> {
                 rec.albumGainTagDb?.let { (it + TAG_REFERENCE_OFFSET_DB + preamp).coerceIn(-24f, 24f) }
                     ?: rec.albumLufs?.let { lufs ->
-                        engine.loudnessComputeGainDb(lufs, rec.albumPeak ?: rec.trackPeak ?: 0f, TARGET_LUFS, preamp)
+                        (engine.loudnessComputeGainDb(lufs, rec.albumPeak ?: rec.trackPeak ?: 0f, TARGET_LUFS, 0f) + preamp)
+                            .coerceIn(-24f, 24f)
                     }
                     ?: rec.trackGainTagDb?.let { (it + TAG_REFERENCE_OFFSET_DB + preamp).coerceIn(-24f, 24f) }
                     ?: rec.trackLufs?.let { lufs ->
-                        engine.loudnessComputeGainDb(lufs, rec.trackPeak ?: 0f, TARGET_LUFS, preamp)
+                        (engine.loudnessComputeGainDb(lufs, rec.trackPeak ?: 0f, TARGET_LUFS, 0f) + preamp)
+                            .coerceIn(-24f, 24f)
                     }
                     ?: 0f
             }

@@ -207,8 +207,13 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
                     ForEach(quickStartTracks) { track in
-                        QuickStartTrackCard(track: track) {
-                            playback.playTrack(track, in: quickStartTracks)
+                        let isNowPlaying = playback.currentTrack?.id == track.id && playback.isPlaying
+                        QuickStartTrackCard(track: track, isNowPlaying: isNowPlaying) {
+                            if playback.currentTrack?.id == track.id {
+                                playback.togglePlayPause()
+                            } else {
+                                playback.playTrack(track, in: quickStartTracks)
+                            }
                         }
                     }
                 }
@@ -345,8 +350,13 @@ struct HomeView: View {
 
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(recent) { track in
-                    RecentTrackCard(track: track) {
-                        playback.playTrack(track, in: recent)
+                    let isNowPlaying = playback.currentTrack?.id == track.id && playback.isPlaying
+                    RecentTrackCard(track: track, isNowPlaying: isNowPlaying) {
+                        if playback.currentTrack?.id == track.id {
+                            playback.togglePlayPause()
+                        } else {
+                            playback.playTrack(track, in: recent)
+                        }
                     }
                 }
             }
@@ -388,6 +398,7 @@ private struct TopArtistCircleCard: View {
 
 private struct QuickStartTrackCard: View {
     let track: Track
+    var isNowPlaying: Bool = false
     let onTap: () -> Void
 
     var body: some View {
@@ -399,10 +410,10 @@ private struct QuickStartTrackCard: View {
                     .fill(Color.black.opacity(0.65))
                     .frame(width: 26, height: 26)
                     .overlay(
-                        Image(systemName: "play.fill")
+                        Image(systemName: isNowPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 10.5))
                             .foregroundColor(.white)
-                            .offset(x: 1)
+                            .offset(x: isNowPlaying ? 0 : 1)
                     )
                     .padding(7)
             }
@@ -511,6 +522,7 @@ private struct ForYouCollageCard: View {
 
 private struct RecentTrackCard: View {
     let track: Track
+    var isNowPlaying: Bool = false
     let onTap: () -> Void
 
     var body: some View {
@@ -523,10 +535,10 @@ private struct RecentTrackCard: View {
                     .fill(Color.black.opacity(0.65))
                     .frame(width: 30, height: 30)
                     .overlay(
-                        Image(systemName: "play.fill")
+                        Image(systemName: isNowPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 12))
                             .foregroundColor(.white)
-                            .offset(x: 1)
+                            .offset(x: isNowPlaying ? 0 : 1)
                     )
                     .padding(8)
             }

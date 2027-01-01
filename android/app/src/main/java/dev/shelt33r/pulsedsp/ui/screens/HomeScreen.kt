@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
@@ -97,6 +98,8 @@ fun HomeScreen(
     val s = LocalStrings.current
     val tracks by library.tracks.collectAsState()
     val scanProgress by library.scanProgress.collectAsState()
+    val currentTrack by playback.currentTrack.collectAsState()
+    val isPlaying by playback.isPlaying.collectAsState()
 
     val homeMixRevision by library.homeMixRevision.collectAsState()
     val dailyMix = remember(tracks) { library.dailyMixTracks(tracks) }
@@ -250,7 +253,11 @@ fun HomeScreen(
                                 QuickStartTrackCard(
                                     library = library,
                                     track = track,
-                                    onClick = { playback.playTrack(track, quickStartTracks.items) }
+                                    isNowPlaying = currentTrack?.id == track.id && isPlaying,
+                                    onClick = {
+                                        if (currentTrack?.id == track.id) playback.togglePlayPause()
+                                        else playback.playTrack(track, quickStartTracks.items)
+                                    }
                                 )
                             }
                         }
@@ -508,8 +515,12 @@ fun HomeScreen(
                             RecentTrackCard(
                                 library = library,
                                 track = track,
+                                isNowPlaying = currentTrack?.id == track.id && isPlaying,
                                 modifier = Modifier.weight(1f),
-                                onClick = { playback.playTrack(track, recent) }
+                                onClick = {
+                                    if (currentTrack?.id == track.id) playback.togglePlayPause()
+                                    else playback.playTrack(track, recent)
+                                }
                             )
                         }
                         repeat(recentCols - row.size) {
@@ -563,6 +574,7 @@ private fun TopArtistCircleCard(
 private fun QuickStartTrackCard(
     library: LibraryManager,
     track: Track,
+    isNowPlaying: Boolean = false,
     onClick: () -> Unit
 ) {
     val cardSizePx = with(LocalDensity.current) { 136.dp.roundToPx() }
@@ -590,7 +602,7 @@ private fun QuickStartTrackCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = if (isNowPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(15.dp)
@@ -727,6 +739,7 @@ private fun ForYouCollageCard(
 private fun RecentTrackCard(
     library: LibraryManager,
     track: Track,
+    isNowPlaying: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -757,7 +770,7 @@ private fun RecentTrackCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = if (isNowPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(16.dp)

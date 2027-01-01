@@ -178,6 +178,7 @@ fun RootScreen(
     var selectedFolder by remember { mutableStateOf<FolderSelection?>(null) }
     var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
     var albumOpenedFromPlayer by rememberSaveable { mutableStateOf(false) }
+    var playerJumpReturnTab by rememberSaveable { mutableStateOf<AppTab?>(null) }
     var selectedArtistName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeHomePlaylist by remember { mutableStateOf<HomePlaylistTarget?>(null) }
@@ -269,16 +270,25 @@ fun RootScreen(
                 if (albumOpenedFromPlayer) {
                     albumOpenedFromPlayer = false
                     activeCollection = LibraryCollection.NONE
+                    playerJumpReturnTab?.let { ret ->
+                        playerJumpReturnTab = null
+                        selectedTab = ret
+                    }
                 }
             }
             selectedTab == AppTab.LIBRARY && activeCollection == LibraryCollection.PLAYLISTS && selectedPlaylistId != null -> selectedPlaylistId = null
             selectedTab == AppTab.LIBRARY && activeCollection == LibraryCollection.ARTIST -> {
                 selectedArtistName = null
                 activeCollection = LibraryCollection.NONE
+                playerJumpReturnTab?.let { ret ->
+                    playerJumpReturnTab = null
+                    selectedTab = ret
+                }
             }
             selectedTab == AppTab.LIBRARY && activeCollection != LibraryCollection.NONE -> {
                 selectedAlbumKey = null
                 albumOpenedFromPlayer = false
+                playerJumpReturnTab = null
                 selectedArtistName = null
                 activeCollection = LibraryCollection.NONE
             }
@@ -299,6 +309,7 @@ fun RootScreen(
         if (tab == AppTab.SETTINGS) {
             isSettingsOpen = true
         } else {
+            playerJumpReturnTab = null
             if (tab == AppTab.HOME) {
                 activeHomePlaylist = null
                 isHomeSearchOpen = false
@@ -495,6 +506,10 @@ fun RootScreen(
                     if (albumOpenedFromPlayer) {
                         albumOpenedFromPlayer = false
                         activeCollection = LibraryCollection.NONE
+                        playerJumpReturnTab?.let { ret ->
+                            playerJumpReturnTab = null
+                            selectedTab = ret
+                        }
                     }
                 }
                 SwipeBackContainer(
@@ -529,12 +544,17 @@ fun RootScreen(
                 }
             }
             is RootRoute.Artist -> {
+                val closeArtist: () -> Unit = {
+                    selectedArtistName = null
+                    activeCollection = LibraryCollection.NONE
+                    playerJumpReturnTab?.let { ret ->
+                        playerJumpReturnTab = null
+                        selectedTab = ret
+                    }
+                }
                 SwipeBackContainer(
                     enabled = swipeBackEnabled,
-                    onBack = {
-                        selectedArtistName = null
-                        activeCollection = LibraryCollection.NONE
-                    }
+                    onBack = closeArtist
                 ) {
                     val artistTracks = remember(tracks, route.artistName) {
                         library.tracksForArtist(route.artistName, tracks)
@@ -552,10 +572,7 @@ fun RootScreen(
                         library = library,
                         playback = playback,
                         bottomContentPadding = bottomContentPadding,
-                        onBack = {
-                            selectedArtistName = null
-                            activeCollection = LibraryCollection.NONE
-                        },
+                        onBack = closeArtist,
                         onOpenLrcEditor = { lrcEditorTrack = it },
                         onOpenDSP = { isDspOpen = true },
                         oledMode = playlistOledMode,
@@ -800,14 +817,14 @@ fun RootScreen(
         AnimatedVisibility(
             visible = isPlayerOpen,
             enter = slideInVertically(
-                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
                 initialOffsetY = { it }
             ),
             exit = if (suppressPlayerExitAnim) {
                 ExitTransition.None
             } else {
                 slideOutVertically(
-                    animationSpec = tween(durationMillis = 210, easing = FastOutLinearInEasing),
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                     targetOffsetY = { it }
                 )
             }
@@ -842,6 +859,9 @@ fun RootScreen(
                 onOpenAlbum = { albumKey ->
                     suppressPlayerExitAnim = false
                     isPlayerOpen = false
+                    if (selectedTab != AppTab.LIBRARY) {
+                        playerJumpReturnTab = selectedTab
+                    }
                     selectedTab = AppTab.LIBRARY
                     selectedFolder = null
                     selectedArtistName = null
@@ -852,6 +872,9 @@ fun RootScreen(
                 onOpenArtist = { artistName ->
                     suppressPlayerExitAnim = false
                     isPlayerOpen = false
+                    if (selectedTab != AppTab.LIBRARY) {
+                        playerJumpReturnTab = selectedTab
+                    }
                     selectedTab = AppTab.LIBRARY
                     selectedFolder = null
                     selectedAlbumKey = null

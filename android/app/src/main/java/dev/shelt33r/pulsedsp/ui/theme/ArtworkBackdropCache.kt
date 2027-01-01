@@ -33,6 +33,12 @@ object ArtworkBackdropCache {
         return ((raw / 2) * 2).coerceIn(0, 30)
     }
 
+    fun getCached(key: String, blurIntensity: Float = 0.67f): BackdropResult? {
+        val radius = quantizeRadius(blurIntensity)
+        val cacheKey = "${key}_r$radius"
+        return cache.get(cacheKey)?.takeIf { !it.bitmap.isRecycled }
+    }
+
     suspend fun getOrCreate(
         key: String,
         source: Bitmap?,

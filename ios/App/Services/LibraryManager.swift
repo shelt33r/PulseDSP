@@ -1261,15 +1261,19 @@ final class LibraryManager: ObservableObject {
     private nonisolated static func splitArtistTokens(from rawArtist: String) -> [String] {
         guard let valid = validArtistName(for: rawArtist) else { return [] }
         let normalized = valid.replacingOccurrences(
-            of: #"\s+(?:feat\.?|ft\.?|featuring)\s+"#,
+            of: #"\s*(?:&|×|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*"#,
             with: ", ",
             options: [.regularExpression, .caseInsensitive]
         )
+        var seen = Set<String>()
         return normalized
             .components(separatedBy: CharacterSet(charactersIn: ",;/"))
             .compactMap { part -> String? in
                 let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
-                return validArtistName(for: trimmed)
+                guard let name = validArtistName(for: trimmed) else { return nil }
+                let key = name.lowercased()
+                guard seen.insert(key).inserted else { return nil }
+                return name
             }
     }
 

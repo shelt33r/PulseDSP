@@ -512,6 +512,7 @@ final class PlaybackController: ObservableObject {
         guard !queue.isEmpty else { return }
         if engine.currentPositionSeconds > 3.0 {
             seek(to: 0)
+            if !isPlaying { play() }
             return
         }
         if currentIndex - 1 >= 0 {
@@ -522,6 +523,7 @@ final class PlaybackController: ObservableObject {
             loadAndPlayCurrent()
         } else {
             seek(to: 0)
+            if !isPlaying { play() }
         }
     }
 
@@ -800,8 +802,8 @@ final class PlaybackController: ObservableObject {
             engine.setBassMonoHz(0.0)
             engine.setBalanceDb(0.0)
             engine.setCrossfeedLevel(0.0)
-            engine.setReplayGainDb(0.0)
             engine.setLimiterEnabled(false)
+            applyCurrentReplayGain()
             refreshDiagnostics()
             if publishNowPlaying {
                 publishNowPlayingInfo()

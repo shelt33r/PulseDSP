@@ -210,16 +210,37 @@ struct PulseStrings: Sendable {
         isEnglish ? "Deep dive" : "Погружение в дискографию"
     }
     var discoveryMix: String { isEnglish ? "Discovery\nMix" : "Случайный\nмикс" }
+    private func pluralTracksRu(_ count: Int) -> String {
+        let absCount = abs(count)
+        let mod100 = absCount % 100
+        let mod10 = absCount % 10
+        let word: String
+        if mod100 >= 11 && mod100 <= 14 {
+            word = "треков"
+        } else if mod10 == 1 {
+            word = "трек"
+        } else if mod10 >= 2 && mod10 <= 4 {
+            word = "трека"
+        } else {
+            word = "треков"
+        }
+        return "\(count) \(word)"
+    }
+
+    private func pluralTracksEn(_ count: Int) -> String {
+        count == 1 ? "1 track" : "\(count) tracks"
+    }
+
     func discoveryMixSub(_ count: Int) -> String {
-        isEnglish ? "\(count) random tracks" : "Подборка на \(count) треков"
+        isEnglish ? "\(count) random tracks" : "Подборка на \(pluralTracksRu(count))"
     }
     var freshMix: String { isEnglish ? "Shuffle\nStream" : "Свежий\nпоток" }
     func freshMixSub(_ count: Int) -> String {
-        isEnglish ? "\(count) fresh picks" : "Случайные \(count) треков"
+        isEnglish ? "\(count) fresh picks" : "Случайные: \(pluralTracksRu(count))"
     }
     var topArtists: String { isEnglish ? "Top Artists" : "Любимые исполнители" }
     func tracksCountShort(_ count: Int) -> String {
-        isEnglish ? "\(count) tracks" : "\(count) треков"
+        isEnglish ? pluralTracksEn(count) : pluralTracksRu(count)
     }
     var recentlyAdded: String { isEnglish ? "Recently Added" : "Недавно добавленные" }
     var showAll: String { isEnglish ? "See All" : "Показать все" }
@@ -255,9 +276,11 @@ struct PulseStrings: Sendable {
     var sorting: String { isEnglish ? "Sort" : "Сортировка" }
     func collectionSummary(_ count: Int, _ hours: Int, _ mins: Int) -> String {
         if isEnglish {
-            return hours > 0 ? "\(count) tracks · \(hours)h \(mins)m" : "\(count) tracks · \(mins)m"
+            let label = pluralTracksEn(count)
+            return hours > 0 ? "\(label) · \(hours)h \(mins)m" : "\(label) · \(mins)m"
         }
-        return hours > 0 ? "\(count) треков · \(hours) ч \(mins) мин" : "\(count) треков · \(mins) мин"
+        let label = pluralTracksRu(count)
+        return hours > 0 ? "\(label) · \(hours) ч \(mins) мин" : "\(label) · \(mins) мин"
     }
 
     // Track Menu

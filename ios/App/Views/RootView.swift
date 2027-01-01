@@ -69,6 +69,7 @@ struct RootView: View {
     }
 
     @State private var selectedTab: AppTab = .home
+    @State private var playerJumpReturnTab: AppTab? = nil
     @State private var libraryNavigationPath: [LibraryRoute] = []
     @State private var homeNavigationPath: [HomeRoute] = []
     @State private var isPlayerPresented: Bool = false
@@ -223,6 +224,14 @@ struct RootView: View {
             onOpenLrcEditor: { track in lrcEditorTrack = track },
             onOpenDSP: { isDSPPresented = true }
         )
+        .onChange(of: libraryNavigationPath) { newPath in
+            if newPath.isEmpty, let ret = playerJumpReturnTab {
+                playerJumpReturnTab = nil
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    selectedTab = ret
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -357,6 +366,9 @@ struct RootView: View {
         var tx = Transaction()
         tx.disablesAnimations = true
         withTransaction(tx) {
+            if selectedTab != .library {
+                playerJumpReturnTab = selectedTab
+            }
             selectedTab = .library
             libraryNavigationPath = [route]
         }
@@ -398,6 +410,7 @@ struct RootView: View {
             isSettingsPresented = true
             return
         }
+        playerJumpReturnTab = nil
         if tab == .library && selectedTab == .library {
             libraryNavigationPath.removeAll()
         } else if tab != .library {

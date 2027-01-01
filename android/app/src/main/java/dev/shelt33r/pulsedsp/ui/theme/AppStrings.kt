@@ -207,6 +207,22 @@ data class PulseStrings(
     val insertTimecode: String
 )
 
+private fun pluralTracksRu(count: Int): String {
+    val absCount = kotlin.math.abs(count)
+    val mod100 = absCount % 100
+    val mod10 = absCount % 10
+    val word = when {
+        mod100 in 11..14 -> "треков"
+        mod10 == 1 -> "трек"
+        mod10 in 2..4 -> "трека"
+        else -> "треков"
+    }
+    return "$count $word"
+}
+
+private fun pluralTracksEn(count: Int): String =
+    if (count == 1) "1 track" else "$count tracks"
+
 fun pulseStrings(lang: AppLanguage): PulseStrings = when (lang) {
     AppLanguage.RU -> PulseStrings(
         isEnglish = false,
@@ -240,11 +256,11 @@ fun pulseStrings(lang: AppLanguage): PulseStrings = when (lang) {
         mixPrefix = "Микс:",
         mixArtistSub = { _, _ -> "Погружение в дискографию" },
         discoveryMix = "Случайный\nмикс",
-        discoveryMixSub = { count -> "Подборка на $count треков" },
+        discoveryMixSub = { count -> "Подборка на ${pluralTracksRu(count)}" },
         freshMix = "Свежий\nпоток",
-        freshMixSub = { count -> "Случайные $count треков" },
+        freshMixSub = { count -> "Случайные: ${pluralTracksRu(count)}" },
         topArtists = "Любимые исполнители",
-        tracksCountShort = { count -> "$count треков" },
+        tracksCountShort = { count -> pluralTracksRu(count) },
         recentlyAdded = "Недавно добавленные",
         showAll = "Показать все",
         searchTitle = "Поиск",
@@ -264,7 +280,8 @@ fun pulseStrings(lang: AppLanguage): PulseStrings = when (lang) {
         foundCount = { count -> "Найдено: $count" },
         sorting = "Сортировка",
         collectionSummary = { count, hours, mins ->
-            if (hours > 0) "$count треков · $hours ч $mins мин" else "$count треков · $mins мин"
+            val label = pluralTracksRu(count)
+            if (hours > 0) "$label · $hours ч $mins мин" else "$label · $mins мин"
         },
         addToFavorites = "В избранное",
         removeFromFavorites = "Убрать из избранного",
@@ -442,7 +459,7 @@ fun pulseStrings(lang: AppLanguage): PulseStrings = when (lang) {
         freshMix = "Shuffle\nStream",
         freshMixSub = { count -> "$count fresh picks" },
         topArtists = "Top Artists",
-        tracksCountShort = { count -> "$count tracks" },
+        tracksCountShort = { count -> pluralTracksEn(count) },
         recentlyAdded = "Recently Added",
         showAll = "See All",
         searchTitle = "Search",

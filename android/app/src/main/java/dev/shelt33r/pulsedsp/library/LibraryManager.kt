@@ -1938,6 +1938,18 @@ class LibraryManager(private val context: Context) {
         fun normalizedArtistKey(raw: String): String? =
             validArtistName(raw)?.lowercase(Locale.ROOT)
 
+        private val artistSplitRegex = Regex(
+            """\s*(?:,|;|/|&|\bfeat\.?|\bft\.?|\bfeaturing\b|×)\s*""",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun splitArtistNames(raw: String): List<String> {
+            val valid = validArtistName(raw) ?: return emptyList()
+            return valid.split(artistSplitRegex)
+                .mapNotNull { validArtistName(it) }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+        }
+
         fun buildAlbumGroups(list: List<Track>): List<AlbumGroup> {
             if (list.isEmpty()) return emptyList()
 
@@ -1957,13 +1969,22 @@ class LibraryManager(private val context: Context) {
                 .mapNotNull { (key, pair) ->
                     if (pair.second.size < 2) return@mapNotNull null
                     val sortedTracks = sortedForAlbum(pair.second)
-                    val artistCounts = sortedTracks
-                        .mapNotNull { validArtistName(it.artist) }
-                        .groupBy { it.lowercase(Locale.ROOT) }
-                    val topArtists = artistCounts.values
-                        .sortedByDescending { it.size }
+                    val artistBuckets = LinkedHashMap<String, Pair<String, Int>>()
+                    for (track in sortedTracks) {
+                        for (name in splitArtistNames(track.artist)) {
+                            val k = name.lowercase(Locale.ROOT)
+                            val existing = artistBuckets[k]
+                            if (existing == null) {
+                                artistBuckets[k] = name to 1
+                            } else {
+                                artistBuckets[k] = existing.first to (existing.second + 1)
+                            }
+                        }
+                    }
+                    val topArtists = artistBuckets.values
+                        .sortedByDescending { it.second }
                         .take(2)
-                        .mapNotNull { it.firstOrNull() }
+                        .map { it.first }
                     val artistDisplay = topArtists.takeIf { it.isNotEmpty() }?.joinToString(", ")
                     val coverTrack = sortedTracks.firstOrNull { it.artworkFileName != null } ?: sortedTracks.firstOrNull()
                     AlbumGroup(
