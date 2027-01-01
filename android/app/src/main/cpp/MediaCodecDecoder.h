@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -12,13 +13,14 @@ namespace pulsedsp_android {
 
 class MediaCodecDecoder {
 public:
-    MediaCodecDecoder() = default;
+    MediaCodecDecoder();
     ~MediaCodecDecoder();
 
     MediaCodecDecoder(const MediaCodecDecoder&) = delete;
     MediaCodecDecoder& operator=(const MediaCodecDecoder&) = delete;
 
-    /// Takes ownership of `fd` and opens it with AMediaExtractor + AMediaCodec.
+    /// Takes ownership of `fd` and opens it with in-process dr_libs (FLAC/MP3/WAV)
+    /// when possible, falling back to AMediaExtractor + AMediaCodec otherwise.
     bool openFd(int fd, int64_t offset, int64_t length, double targetSampleRate);
     void close();
 
@@ -29,12 +31,18 @@ public:
     /// Sets `reachedEof` to true when all input & output frames are exhausted.
     size_t decodeChunk(float* outInterleavedStereo, size_t maxOutFrames, bool& reachedEof);
 
-    bool isOpen() const { return codec_ != nullptr; }
+    bool isOpen() const { return dr_ != nullptr || codec_ != nullptr; }
     double sourceSampleRate() const { return static_cast<double>(sourceSampleRate_); }
     double durationSeconds() const { return durationSeconds_; }
     const std::string& mimeType() const { return mimeType_; }
 
 private:
+    struct DrStreamState;
+
+    bool openDrFd(int fd, int64_t offset, int64_t length);
+    void closeDr();
+    size_t decodeDrChunk(float* outInterleavedStereo, size_t maxOutFrames, bool& reachedEof);
+    void appendStereoFloatFrames(const float* data, size_t frameCount, int channels);
     void convertPcmToStereoFloat(const uint8_t* data, size_t byteCount);
     void clearSourceBuffer();
     void ensureSourceCapacity(size_t extraFrames);
@@ -43,6 +51,7 @@ private:
     size_t resampleSourceBuffer(float* outInterleavedStereo, size_t maxOutFrames);
 
     int ownedFd_{-1};
+    std::unique_ptr<DrStreamState> dr_;
     AMediaExtractor* extractor_{nullptr};
     AMediaCodec* codec_{nullptr};
 

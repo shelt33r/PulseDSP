@@ -398,6 +398,7 @@ void OboeAudioEngine::decoderThreadMain() {
         return powerSavingMode_.load(std::memory_order_relaxed) ? kPowerSaveHighWatermarkFrames : kHighWatermarkFrames;
     };
     std::vector<float> decodeScratch(kDecodeChunkFrames * 2, 0.0f);
+    int consecutiveDecodeStalls = 0;
 
     while (true) {
         DecoderCommand cmd;
@@ -599,8 +600,22 @@ void OboeAudioEngine::decoderThreadMain() {
         if (decoder_.isOpen() && !eofReached_.load(std::memory_order_relaxed)) {
             if (pipeline_.ringBuffer().availableRead() < lowWatermark()) {
                 decoder_.setTargetSampleRate(hardwareSampleRate_.load(std::memory_order_relaxed));
-                refillRingBuffer(decodeScratch, highWatermark());
+                const bool madeProgress = refillRingBuffer(decodeScratch, highWatermark());
+                if (madeProgress || eofReached_.load(std::memory_order_relaxed)) {
+                    consecutiveDecodeStalls = 0;
+                } else if (++consecutiveDecodeStalls >= 60) {
+                    // Prevent indefinite wakeups if AMediaCodec stalls permanently without signaling EOS.
+                    eofReached_.store(true, std::memory_order_release);
+                    consecutiveDecodeStalls = 0;
+                } else {
+                    std::unique_lock<std::mutex> lock(cmdMutex_);
+                    cmdCV_.wait_for(lock, std::chrono::milliseconds(50), [this]() {
+                        return hasPendingCmd_ || !isPlaying_.load(std::memory_order_relaxed);
+                    });
+                }
             }
+        } else {
+            consecutiveDecodeStalls = 0;
         }
 
         if (decoder_.isOpen() &&
@@ -620,7 +635,8 @@ void OboeAudioEngine::decoderThreadMain() {
     }
 }
 
-void OboeAudioEngine::refillRingBuffer(std::vector<float>& scratch, size_t targetFrames) {
+bool OboeAudioEngine::refillRingBuffer(std::vector<float>& scratch, size_t targetFrames) {
+    bool madeProgress = false;
     while (pipeline_.ringBuffer().availableRead() < targetFrames &&
            !eofReached_.load(std::memory_order_relaxed)) {
         const size_t space = pipeline_.ringBuffer().availableWrite();
@@ -633,15 +649,18 @@ void OboeAudioEngine::refillRingBuffer(std::vector<float>& scratch, size_t targe
         sourceSampleRate_.store(decoder_.sourceSampleRate(), std::memory_order_relaxed);
         if (decoded > 0) {
             pipeline_.ringBuffer().write(scratch.data(), decoded);
+            madeProgress = true;
         }
         if (reachedEof) {
             eofReached_.store(true, std::memory_order_release);
+            madeProgress = true;
             break;
         }
         if (decoded == 0) {
             break;
         }
     }
+    return madeProgress;
 }
 
 bool OboeAudioEngine::loadFd(int fd, int64_t offset, int64_t length, bool autoPlay, double initialPositionSec) {

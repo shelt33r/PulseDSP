@@ -115,7 +115,7 @@ private:
     void quiesceAudioCallback();
     void updateOutputLatency(oboe::AudioStream* stream);
     void decoderThreadMain();
-    void refillRingBuffer(std::vector<float>& scratch, size_t targetFrames);
+    bool refillRingBuffer(std::vector<float>& scratch, size_t targetFrames);
 
     pulsedsp::DSPPipeline pipeline_;
     MediaCodecDecoder decoder_;

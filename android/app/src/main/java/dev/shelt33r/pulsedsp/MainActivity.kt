@@ -86,7 +86,6 @@ class MainActivity : ComponentActivity() {
                             }
                             Lifecycle.Event.ON_STOP -> {
                                 app.lyricsManager.setForeground(false)
-                                app.playbackController.persistStateSync()
                             }
                             else -> Unit
                         }

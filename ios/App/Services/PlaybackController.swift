@@ -256,6 +256,7 @@ final class PlaybackController: ObservableObject {
     // MARK: - Scene Phase / Background Energy Optimization
 
     func handleScenePhaseChange(isActive: Bool) {
+        guard isForeground != isActive else { return }
         isForeground = isActive
         engine.updateBufferDuration(forBackground: !isActive)
         refreshDiagnostics()

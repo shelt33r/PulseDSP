@@ -98,7 +98,9 @@ class PulseMedia3Player(
             .addAll(
                 COMMAND_PLAY_PAUSE,
                 COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                COMMAND_SEEK_TO_NEXT,
                 COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                COMMAND_SEEK_TO_PREVIOUS,
                 COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
                 COMMAND_SEEK_TO_MEDIA_ITEM,
                 COMMAND_SET_SHUFFLE_MODE,
@@ -145,7 +147,9 @@ class PulseMedia3Player(
         seekCommand: Int
     ): ListenableFuture<*> {
         when (seekCommand) {
+            COMMAND_SEEK_TO_NEXT,
             COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> controller.nextTrack()
+            COMMAND_SEEK_TO_PREVIOUS,
             COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> controller.previousTrack()
             COMMAND_SEEK_TO_MEDIA_ITEM -> {
                 if (mediaItemIndex in controller.queue.value.indices &&

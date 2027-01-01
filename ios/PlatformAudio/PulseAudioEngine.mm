@@ -438,7 +438,9 @@ static OSStatus PulseRemoteIORenderCallback(void *inRefCon,
     _audioReady.store(false, std::memory_order_release);
 
     if (_remoteIO) {
-        [self activateAudioSession];
+        if (_isPlaying.load(std::memory_order_relaxed)) {
+            [self activateAudioSession];
+        }
         std::lock_guard<std::mutex> ioLock(_remoteIOMutex);
         const BOOL wasStarted = _remoteIOStarted;
         if (wasStarted) {
@@ -859,14 +861,6 @@ static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained 
                                 if (strongSelf) {
                                     strongSelf.sourceFormatLabel = label;
                                 }
-                            });
-                        }
-
-                        // Request hardware sample rate matching to avoid software 44.1 -> 48 kHz SRC on CPU.
-                        if (srcSr >= 44100.0 && std::fabs(srcSr - hwSr) > 1.0) {
-                            dispatch_async(dispatch_get_main_queue(), ^{
-                                NSError *srErr = nil;
-                                [[AVAudioSession sharedInstance] setPreferredSampleRate:srcSr error:&srErr];
                             });
                         }
 
