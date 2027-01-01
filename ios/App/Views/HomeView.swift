@@ -3,6 +3,8 @@ import SwiftUI
 enum HomeRoute: Hashable {
     case playlist(title: String, tracks: [Track])
     case search
+    case albumDetail(String)
+    case artistDetail(String)
 }
 
 struct HomeView: View {
@@ -164,6 +166,28 @@ struct HomeView: View {
                     )
                 case .search:
                     HomeSearchView(
+                        onOpenLrcEditor: onOpenLrcEditor,
+                        onOpenDSP: onOpenDSP
+                    )
+                case .albumDetail(let albumKey):
+                    let album = library.albumGroup(forKey: albumKey)
+                    OnThisDeviceView(
+                        title: album?.title ?? albumKey,
+                        tracks: album?.tracks ?? [],
+                        showSortPicker: false,
+                        artworkTrack: album?.coverTrack,
+                        onOpenLrcEditor: onOpenLrcEditor,
+                        onOpenDSP: onOpenDSP
+                    )
+                case .artistDetail(let artistName):
+                    let artistTracks = library.tracks(forArtist: artistName)
+                    let displayArtist = artistTracks.compactMap { LibraryManager.validArtistName(for: $0.artist) }.first ?? artistName
+                    let coverTrack = artistTracks.first(where: { $0.artworkFileName != nil }) ?? artistTracks.first
+                    OnThisDeviceView(
+                        title: displayArtist,
+                        tracks: artistTracks,
+                        showSortPicker: true,
+                        artworkTrack: coverTrack,
                         onOpenLrcEditor: onOpenLrcEditor,
                         onOpenDSP: onOpenDSP
                     )

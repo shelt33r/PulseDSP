@@ -69,7 +69,6 @@ struct RootView: View {
     }
 
     @State private var selectedTab: AppTab = .home
-    @State private var playerJumpReturnTab: AppTab? = nil
     @State private var libraryNavigationPath: [LibraryRoute] = []
     @State private var homeNavigationPath: [HomeRoute] = []
     @State private var isPlayerPresented: Bool = false
@@ -224,14 +223,6 @@ struct RootView: View {
             onOpenLrcEditor: { track in lrcEditorTrack = track },
             onOpenDSP: { isDSPPresented = true }
         )
-        .onChange(of: libraryNavigationPath) { newPath in
-            if newPath.isEmpty, let ret = playerJumpReturnTab {
-                playerJumpReturnTab = nil
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    selectedTab = ret
-                }
-            }
-        }
     }
 
     @ViewBuilder
@@ -348,10 +339,10 @@ struct RootView: View {
             FullPlayerView(
                 onDismiss: dismissPlayer,
                 onOpenAlbum: { albumKey in
-                    navigateFromPlayer(to: .albumDetail(albumKey))
+                    navigateFromPlayerToAlbum(albumKey)
                 },
                 onOpenArtist: { artistName in
-                    navigateFromPlayer(to: .artistDetail(artistName))
+                    navigateFromPlayerToArtist(artistName)
                 }
             )
                 .environmentObject(library)
@@ -362,15 +353,34 @@ struct RootView: View {
         }
     }
 
-    private func navigateFromPlayer(to route: LibraryRoute) {
+    private func navigateFromPlayerToAlbum(_ albumKey: String) {
         var tx = Transaction()
         tx.disablesAnimations = true
         withTransaction(tx) {
-            if selectedTab != .library {
-                playerJumpReturnTab = selectedTab
+            if selectedTab == .library {
+                libraryNavigationPath = [.albumDetail(albumKey)]
+            } else {
+                selectedTab = .home
+                homeNavigationPath = [.albumDetail(albumKey)]
             }
-            selectedTab = .library
-            libraryNavigationPath = [route]
+        }
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.28)) {
+                isPlayerPresented = false
+            }
+        }
+    }
+
+    private func navigateFromPlayerToArtist(_ artistName: String) {
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            if selectedTab == .library {
+                libraryNavigationPath = [.artistDetail(artistName)]
+            } else {
+                selectedTab = .home
+                homeNavigationPath = [.artistDetail(artistName)]
+            }
         }
         DispatchQueue.main.async {
             withAnimation(.easeOut(duration: 0.28)) {
@@ -410,7 +420,6 @@ struct RootView: View {
             isSettingsPresented = true
             return
         }
-        playerJumpReturnTab = nil
         if tab == .library && selectedTab == .library {
             libraryNavigationPath.removeAll()
         } else if tab != .library {
