@@ -584,17 +584,11 @@ class LyricsManager(
             }
         }
 
-        if (savedNextToTrack) {
-            try {
-                val cached = cachedLyricsFile(track, ext)
-                if (cached.exists()) cached.delete()
-            } catch (_: Throwable) {
-            }
-        } else {
-            try {
-                cachedLyricsFile(track, ext).writeText(content, Charsets.UTF_8)
-            } catch (_: Throwable) {
-            }
+        // Always keep a fast internal cache copy so content:// tracks hit disk immediately on next play
+        // without waiting for a full library rescan to populate track.lrcUriString.
+        try {
+            cachedLyricsFile(track, ext).writeText(content, Charsets.UTF_8)
+        } catch (_: Throwable) {
         }
     }
 
@@ -801,7 +795,7 @@ class LyricsManager(
         val ua = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
         val headers = mapOf("Referer" to "https://music.163.com/")
         val searchUrl = "https://music.163.com/api/search/get?s=${URLEncoder.encode(keyword, "UTF-8")}&type=1&limit=8"
-        val searchJson = httpGet(searchUrl, ua, headers) ?: return null
+        val searchJson = httpGet(searchUrl, ua, headers, connectTimeoutMs = 6000, readTimeoutMs = 10000) ?: return null
 
         val targetMs = (track.durationSec * 1000.0).roundToInt().toLong()
         val songId = try {
@@ -837,7 +831,7 @@ class LyricsManager(
         } ?: return null
 
         val lyrUrl = "https://music.163.com/api/song/lyric?os=pc&id=$songId&lv=-1&kv=-1&tv=-1"
-        val lyrJson = httpGet(lyrUrl, ua, headers) ?: return null
+        val lyrJson = httpGet(lyrUrl, ua, headers, connectTimeoutMs = 6000, readTimeoutMs = 10000) ?: return null
 
         return try {
             val raw = JSONObject(lyrJson).optJSONObject("lrc")?.optString("lyric")
@@ -864,13 +858,15 @@ class LyricsManager(
     private fun httpGet(
         urlStr: String,
         userAgent: String,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        connectTimeoutMs: Int = 3500,
+        readTimeoutMs: Int = 4500
     ): String? {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", userAgent)
                 for ((k, v) in extraHeaders) {
