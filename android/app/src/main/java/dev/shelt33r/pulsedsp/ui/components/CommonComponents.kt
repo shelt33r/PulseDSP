@@ -55,7 +55,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +88,12 @@ import dev.shelt33r.pulsedsp.ui.theme.BackdropResult
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 import dev.shelt33r.pulsedsp.ui.theme.ScreenBlurStyle
+
+@Immutable
+data class ImmutableList<out T>(val items: List<T>) : List<T> by items
+
+fun <T> List<T>.toImmutableList(): ImmutableList<T> =
+    this as? ImmutableList<T> ?: ImmutableList(this)
 
 private val ArtworkPlaceholderBrush = Brush.linearGradient(
     listOf(Color(0xFF2E2E32), Color(0xFF1A1A1E))
@@ -494,7 +501,7 @@ fun TrackRow(
                 }
             }
             if (playlistPickerOpen) {
-                val playlists by library.playlistManager.playlists.collectAsState()
+                val playlists by library.playlistManager.playlists.collectAsStateWithLifecycle()
                 DropdownMenu(
                     expanded = true,
                     onDismissRequest = { playlistPickerOpen = false },

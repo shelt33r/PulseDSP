@@ -476,6 +476,7 @@ struct MiniPlayerProgressBar: View {
                     .fill(PulseTheme.accent)
                     .frame(width: max(geo.size.width * 0.01, geo.size.width * ratio))
             }
+            .drawingGroup()
         }
         .frame(height: 2.5)
     }

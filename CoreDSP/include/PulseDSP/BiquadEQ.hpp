@@ -44,6 +44,9 @@ private:
     double sampleRate_{48000.0};
     bool bypass_{false};
     bool allFlat_{true};
+    bool bypassInitialized_{false};
+    float bypassMix_{1.0f};
+    float bypassSmoothCoeff_{0.002971f}; // ~7 ms one-pole @ 48 kHz
     std::array<float, kNumBands> gainsDb_{};
     std::array<Coeffs, kNumBands> coeffs_{};
     std::array<State, kNumBands> state_{};

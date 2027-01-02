@@ -541,6 +541,90 @@ Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessProcess(
     }
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessSetSampleRate(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jdouble sampleRate) {
+    auto* meter = reinterpret_cast<pulsedsp::LoudnessMeter*>(handle);
+    if (meter) {
+        meter->setSampleRate(sampleRate);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessProcessDirect(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jlong handle,
+    jobject directBuffer,
+    jint offsetBytes,
+    jint sizeBytes,
+    jint channels,
+    jboolean isFloat) {
+    auto* meter = reinterpret_cast<pulsedsp::LoudnessMeter*>(handle);
+    if (!meter || !directBuffer || offsetBytes < 0 || sizeBytes <= 0 || channels <= 0) return;
+    const jlong capacity = env->GetDirectBufferCapacity(directBuffer);
+    if (capacity <= 0) return;
+    const jlong end = static_cast<jlong>(offsetBytes) + static_cast<jlong>(sizeBytes);
+    if (end > capacity) return;
+
+    void* baseAddr = env->GetDirectBufferAddress(directBuffer);
+    if (!baseAddr) return;
+    const uint8_t* data = static_cast<const uint8_t*>(baseAddr) + static_cast<size_t>(offsetBytes);
+    const size_t bytesPerSample = isFloat ? sizeof(float) : sizeof(int16_t);
+    const size_t bytesPerFrame = bytesPerSample * static_cast<size_t>(channels);
+    const size_t totalFrames = static_cast<size_t>(sizeBytes) / bytesPerFrame;
+    if (totalFrames == 0) return;
+
+    const size_t ch = static_cast<size_t>(channels);
+    if (isFloat && ch == 2) {
+        // Zero-copy fast path for stereo Float32 DirectByteBuffer.
+        meter->process(reinterpret_cast<const float*>(data), totalFrames);
+        return;
+    }
+
+    constexpr size_t kChunkFrames = 1024;
+    float stereoChunk[kChunkFrames * 2];
+
+    if (isFloat) {
+        const auto* src = reinterpret_cast<const float*>(data);
+        size_t offset = 0;
+        while (offset < totalFrames) {
+            const size_t chunk = std::min(totalFrames - offset, kChunkFrames);
+            const float* framePtr = src + offset * ch;
+            for (size_t i = 0; i < chunk; ++i) {
+                const float l = framePtr[i * ch];
+                const float r = (ch > 1) ? framePtr[i * ch + 1] : l;
+                stereoChunk[i * 2] = l;
+                stereoChunk[i * 2 + 1] = r;
+            }
+            meter->process(stereoChunk, chunk);
+            offset += chunk;
+        }
+    } else {
+        constexpr float kScale = 1.0f / 32768.0f;
+        const auto* src = reinterpret_cast<const int16_t*>(data);
+        size_t offset = 0;
+        while (offset < totalFrames) {
+            const size_t chunk = std::min(totalFrames - offset, kChunkFrames);
+            const int16_t* framePtr = src + offset * ch;
+            if (ch == 2) {
+                for (size_t i = 0; i < chunk * 2; ++i) {
+                    stereoChunk[i] = static_cast<float>(framePtr[i]) * kScale;
+                }
+            } else {
+                for (size_t i = 0; i < chunk; ++i) {
+                    const float l = static_cast<float>(framePtr[i * ch]) * kScale;
+                    const float r = (ch > 1) ? (static_cast<float>(framePtr[i * ch + 1]) * kScale) : l;
+                    stereoChunk[i * 2] = l;
+                    stereoChunk[i * 2 + 1] = r;
+                }
+            }
+            meter->process(stereoChunk, chunk);
+            offset += chunk;
+        }
+    }
+}
+
 extern "C" JNIEXPORT jfloat JNICALL
 Java_dev_shelt33r_pulsedsp_audio_NativeAudioEngine_nativeLoudnessGetIntegratedLufs(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {

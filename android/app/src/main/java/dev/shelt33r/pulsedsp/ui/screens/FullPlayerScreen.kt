@@ -112,10 +112,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -206,9 +208,9 @@ fun FullPlayerScreen(
     onOpenArtist: ((String) -> Unit)? = null
 ) {
     val s = LocalStrings.current
-    val track by playback.currentTrack.collectAsState()
+    val track by playback.currentTrack.collectAsStateWithLifecycle()
 
-    val isPlaying by playback.isPlaying.collectAsState()
+    val isPlaying by playback.isPlaying.collectAsStateWithLifecycle()
     var displayMode by rememberSaveable { mutableStateOf(PlayerDisplayMode.ARTWORK) }
     val initialAccent = remember(track?.id, track?.artworkFileName, playerBlurEnabled, blurIntensity) {
         if (!playerBlurEnabled || track == null) {
@@ -225,8 +227,8 @@ fun FullPlayerScreen(
     var showOutputPicker by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var lyricsMenuExpanded by remember { mutableStateOf(false) }
-    val sleepEndMs by playback.sleepTimerEndEpochMs.collectAsState()
-    val sleepEndOfTrack by playback.sleepTimerEndOfTrack.collectAsState()
+    val sleepEndMs by playback.sleepTimerEndEpochMs.collectAsStateWithLifecycle()
+    val sleepEndOfTrack by playback.sleepTimerEndOfTrack.collectAsStateWithLifecycle()
     var sleepTick by remember { mutableStateOf(0) }
     val playerLifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(sleepEndMs, playerLifecycleOwner) {
@@ -995,9 +997,9 @@ private fun SwipeableArtworkCarousel(
     onSwipeDownEnd: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val queue by playback.queue.collectAsState()
-    val currentIndex by playback.currentIndex.collectAsState()
-    val repeatMode by playback.repeatMode.collectAsState()
+    val queue by playback.queue.collectAsStateWithLifecycle()
+    val currentIndex by playback.currentIndex.collectAsStateWithLifecycle()
+    val repeatMode by playback.repeatMode.collectAsStateWithLifecycle()
 
     val nextTrackItem = remember(queue, currentIndex, repeatMode) {
         when {
@@ -1204,9 +1206,9 @@ private fun ArtworkModeContent(
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var customSleepText by remember { mutableStateOf("20") }
-    val playlists by library.playlistManager.playlists.collectAsState()
-    val sleepEndMs by playback.sleepTimerEndEpochMs.collectAsState()
-    val sleepEndOfTrack by playback.sleepTimerEndOfTrack.collectAsState()
+    val playlists by library.playlistManager.playlists.collectAsStateWithLifecycle()
+    val sleepEndMs by playback.sleepTimerEndEpochMs.collectAsStateWithLifecycle()
+    val sleepEndOfTrack by playback.sleepTimerEndOfTrack.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -1262,7 +1264,7 @@ private fun ArtworkModeContent(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.Start
             ) {
-                val albumsVersion by library.albumsVersion.collectAsState()
+                val albumsVersion by library.albumsVersion.collectAsStateWithLifecycle()
                 val validAlbumKey = remember(track?.album, albumsVersion) {
                     track?.album
                         ?.let { LibraryManager.normalizedAlbumKey(it) }
@@ -2282,8 +2284,8 @@ private fun QueueModeContent(
     library: LibraryManager,
     playback: PlaybackController
 ) {
-    val queue by playback.queue.collectAsState()
-    val currentIndex by playback.currentIndex.collectAsState()
+    val queue by playback.queue.collectAsStateWithLifecycle()
+    val currentIndex by playback.currentIndex.collectAsStateWithLifecycle()
     val initialIndex = remember {
         currentIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
     }
@@ -2410,21 +2412,28 @@ private fun PlayerProgressSection(
     techLabel: String,
     modifier: Modifier = Modifier
 ) {
-    val currentTime by playback.currentTimeSec.collectAsState()
-    var isDragging by remember { mutableStateOf(false) }
-    var dragSeconds by remember { mutableDoubleStateOf(0.0) }
+    // Held as State (not delegated) so PlayerProgressSection itself does not recompose
+    // on every 250 ms position tick; only the draw-phase bar and 1-Hz time row read it.
+    val currentTimeState = playback.currentTimeSec.collectAsStateWithLifecycle()
+    val isDraggingState = remember { mutableStateOf(false) }
+    val dragSecondsState = remember { mutableDoubleStateOf(0.0) }
 
     val safeDuration = totalDuration.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
-    val shownTime = if (isDragging) dragSeconds else currentTime
-    val pct = (shownTime / safeDuration).toFloat().let {
-        if (it.isFinite()) it.coerceIn(0f, 1f) else 0f
+    val shownTimeProvider = remember(currentTimeState, isDraggingState, dragSecondsState) {
+        { if (isDraggingState.value) dragSecondsState.doubleValue else currentTimeState.value }
+    }
+    val progressProvider = remember(shownTimeProvider, safeDuration) {
+        {
+            val pct = (shownTimeProvider() / safeDuration).toFloat()
+            if (pct.isFinite()) pct.coerceIn(0f, 1f) else 0f
+        }
     }
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(22.dp)
@@ -2437,67 +2446,108 @@ private fun PlayerProgressSection(
                 .pointerInput(safeDuration) {
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
-                            isDragging = true
+                            isDraggingState.value = true
                             val ratio = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            dragSeconds = ratio * safeDuration
+                            dragSecondsState.doubleValue = ratio * safeDuration
                         },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
                             val ratio = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            dragSeconds = ratio * safeDuration
+                            dragSecondsState.doubleValue = ratio * safeDuration
                         },
                         onDragEnd = {
-                            playback.seekToSeconds(dragSeconds)
-                            isDragging = false
+                            playback.seekToSeconds(dragSecondsState.doubleValue)
+                            isDraggingState.value = false
                         },
-                        onDragCancel = { isDragging = false }
+                        onDragCancel = { isDraggingState.value = false }
                     )
                 },
             contentAlignment = Alignment.CenterStart
         ) {
-            val barHeight = if (isDragging) 7.dp else 4.5.dp
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(barHeight)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.22f))
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(pct.coerceIn(0f, 1f))
-                    .height(barHeight)
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.95f))
+            PlayerProgressBar(
+                progress = progressProvider,
+                isDragging = isDraggingState.value,
+                accentColor = accentColor
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = Track.formatDuration(shownTime),
-                style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
-                color = Color.White.copy(alpha = 0.75f)
-            )
-            Text(
-                text = techLabel,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp),
-                style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
-                color = Color.White.copy(alpha = 0.65f),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = Track.formatRemaining(totalDuration - shownTime),
-                style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
-                color = Color.White.copy(alpha = 0.75f)
-            )
-        }
+        PlayerTimeRow(
+            currentTimeProvider = shownTimeProvider,
+            totalDuration = totalDuration,
+            techLabel = techLabel
+        )
+    }
+}
+
+@Composable
+private fun PlayerProgressBar(
+    progress: () -> Float,
+    isDragging: Boolean,
+    accentColor: Color
+) {
+    val trackColor = remember { Color.White.copy(alpha = 0.22f) }
+    val activeColor = remember(accentColor) { accentColor.copy(alpha = 0.95f) }
+    val targetBarHeightDp = if (isDragging) 7.dp else 4.5.dp
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val barHeightPx = targetBarHeightDp.toPx()
+                val top = (size.height - barHeightPx) * 0.5f
+                val corner = androidx.compose.ui.geometry.CornerRadius(barHeightPx * 0.5f, barHeightPx * 0.5f)
+                drawRoundRect(
+                    color = trackColor,
+                    topLeft = Offset(0f, top),
+                    size = androidx.compose.ui.geometry.Size(size.width, barHeightPx),
+                    cornerRadius = corner
+                )
+                val fillWidth = (size.width * progress().coerceIn(0f, 1f))
+                if (fillWidth > 0f) {
+                    drawRoundRect(
+                        color = activeColor,
+                        topLeft = Offset(0f, top),
+                        size = androidx.compose.ui.geometry.Size(fillWidth, barHeightPx),
+                        cornerRadius = corner
+                    )
+                }
+            }
+    )
+}
+
+@Composable
+private fun PlayerTimeRow(
+    currentTimeProvider: () -> Double,
+    totalDuration: Double,
+    techLabel: String
+) {
+    val displayedSec by remember(currentTimeProvider) {
+        derivedStateOf { currentTimeProvider().coerceAtLeast(0.0).toInt() }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = Track.formatDuration(displayedSec.toDouble()),
+            style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
+            color = Color.White.copy(alpha = 0.75f)
+        )
+        Text(
+            text = techLabel,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+            style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
+            color = Color.White.copy(alpha = 0.65f),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = Track.formatRemaining(totalDuration - displayedSec.toDouble()),
+            style = PulseTheme.TechMonoStyle.copy(fontWeight = FontWeight.Bold),
+            color = Color.White.copy(alpha = 0.75f)
+        )
     }
 }
 
@@ -2514,11 +2564,11 @@ private fun PlayerControlsBar(
     sleepTimerActive: Boolean = false,
     compactVertical: Boolean = false
 ) {
-    val currentTrack by playback.currentTrack.collectAsState()
-    val duration by playback.durationSec.collectAsState()
-    val isPlaying by playback.isPlaying.collectAsState()
-    val isShuffle by playback.isShuffleEnabled.collectAsState()
-    val repeatMode by playback.repeatMode.collectAsState()
+    val currentTrack by playback.currentTrack.collectAsStateWithLifecycle()
+    val duration by playback.durationSec.collectAsStateWithLifecycle()
+    val isPlaying by playback.isPlaying.collectAsStateWithLifecycle()
+    val isShuffle by playback.isShuffleEnabled.collectAsStateWithLifecycle()
+    val repeatMode by playback.repeatMode.collectAsStateWithLifecycle()
 
     val totalDuration = maxOf(0.1, if (duration > 0.0) duration else (currentTrack?.durationSec ?: 0.1))
     val techLabel = currentTrack?.technicalSummary ?: "PCM"

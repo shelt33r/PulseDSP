@@ -38,13 +38,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
@@ -76,10 +80,10 @@ fun DSPSheet(
 ) {
     val s = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val dsp by playback.dspSettings.collectAsState()
-    val diag by playback.diagnostics.collectAsState()
-    val pulseFxDetected by playback.isPulseFxModuleDetected.collectAsState()
-    val pulseFxAutoBypassed by playback.isAutoBypassedByPulseFx.collectAsState()
+    val dsp by playback.dspSettings.collectAsStateWithLifecycle()
+    val diag by playback.diagnostics.collectAsStateWithLifecycle()
+    val pulseFxDetected by playback.isPulseFxModuleDetected.collectAsStateWithLifecycle()
+    val pulseFxAutoBypassed by playback.isAutoBypassedByPulseFx.collectAsStateWithLifecycle()
 
     // One-shot check when DSP sheet opens (zero background polling).
     LaunchedEffect(Unit) {
@@ -384,7 +388,7 @@ fun DSPSheet(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val isPlaying by playback.isPlaying.collectAsState()
+                        val isPlaying by playback.isPlaying.collectAsStateWithLifecycle()
                         CompressorGainReductionMeter(
                             label = if (s.isEnglish) "Gain Reduction" else "Снижение усиления",
                             active = isPlaying && !dsp.compressorBypass && !dsp.globalBypass,
@@ -855,7 +859,7 @@ fun DSPSheet(
 
                 HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 16.dp))
 
-                val isPlaying by playback.isPlaying.collectAsState()
+                val isPlaying by playback.isPlaying.collectAsStateWithLifecycle()
                 OutputPeakHeadroomMeter(
                     active = isPlaying && !dsp.globalBypass,
                     label = if (s.isEnglish) "Output Peak / Headroom" else "Пик выхода / Запас",
@@ -999,13 +1003,14 @@ private fun OutputPeakHeadroomMeter(
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    var peakDb by remember { mutableFloatStateOf(-96f) }
+    // Non-delegated FloatState so 150 ms peak updates skip recomposing the outer layout & label.
+    val peakDbState = remember { mutableFloatStateOf(-96f) }
 
     // Ultra-low-power: RT peak scan is strictly enabled only while this sheet is visible, playing & foregrounded.
     LaunchedEffect(active, lifecycleOwner) {
         if (!active) {
             setEnabled(false)
-            peakDb = -96f
+            peakDbState.floatValue = -96f
             return@LaunchedEffect
         }
         try {
@@ -1014,8 +1019,8 @@ private fun OutputPeakHeadroomMeter(
                 try {
                     while (true) {
                         val next = readPeakDb().coerceIn(-96f, 12f)
-                        if (abs(next - peakDb) >= 0.2f) {
-                            peakDb = next
+                        if (abs(next - peakDbState.floatValue) >= 0.2f) {
+                            peakDbState.floatValue = next
                         }
                         delay(150L)
                     }
@@ -1028,13 +1033,11 @@ private fun OutputPeakHeadroomMeter(
         }
     }
 
-    val fraction = ((peakDb + 36f) / 36f).coerceIn(0f, 1f)
-    val isClip = peakDb >= -0.1f
-    val barColor = when {
-        peakDb >= -0.5f -> Color(0xFFEF4444)
-        peakDb >= -3.0f -> Color(0xFFF59E0B)
-        else -> Color(0xFF4ADE80)
-    }
+    val readPeakProvider = remember(peakDbState) { { peakDbState.floatValue } }
+    val trackColor = remember { Color.White.copy(alpha = 0.08f) }
+    val greenColor = remember { Color(0xFF4ADE80) }
+    val amberColor = remember { Color(0xFFF59E0B) }
+    val redColor = remember { Color(0xFFEF4444) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1051,36 +1054,52 @@ private fun OutputPeakHeadroomMeter(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
-            Text(
-                text = when {
-                    peakDb <= -60f -> "—"
-                    isClip -> "CLIP"
-                    else -> String.format(Locale.US, "%+.1f dB", peakDb)
-                },
-                style = PulseTheme.TechMonoStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                color = when {
-                    isClip -> Color(0xFFEF4444)
-                    peakDb >= -3.0f -> Color(0xFFF59E0B)
-                    else -> Color.White.copy(alpha = 0.55f)
-                }
-            )
+            PeakDbReadoutText(readPeakDb = readPeakProvider)
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(fraction)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(barColor)
-            )
-        }
+                .drawBehind {
+                    val peak = readPeakProvider()
+                    val fraction = ((peak + 36f) / 36f).coerceIn(0f, 1f)
+                    val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                    drawRoundRect(color = trackColor, cornerRadius = corner)
+                    val fillW = size.width * fraction
+                    if (fillW > 0f) {
+                        val barColor = when {
+                            peak >= -0.5f -> redColor
+                            peak >= -3.0f -> amberColor
+                            else -> greenColor
+                        }
+                        drawRoundRect(
+                            color = barColor,
+                            size = Size(fillW, size.height),
+                            cornerRadius = corner
+                        )
+                    }
+                }
+        )
     }
+}
+
+@Composable
+private fun PeakDbReadoutText(readPeakDb: () -> Float) {
+    val peakDb = readPeakDb()
+    val isClip = peakDb >= -0.1f
+    Text(
+        text = when {
+            peakDb <= -60f -> "—"
+            isClip -> "CLIP"
+            else -> String.format(Locale.US, "%+.1f dB", peakDb)
+        },
+        style = PulseTheme.TechMonoStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+        color = when {
+            isClip -> Color(0xFFEF4444)
+            peakDb >= -3.0f -> Color(0xFFF59E0B)
+            else -> Color.White.copy(alpha = 0.55f)
+        }
+    )
 }
 
 @Composable
@@ -1090,26 +1109,29 @@ private fun CompressorGainReductionMeter(
     readGrDb: () -> Float
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    var grDb by remember { mutableFloatStateOf(0f) }
+    // Non-delegated FloatState so 100 ms GR updates skip recomposing the outer layout & label.
+    val grDbState = remember { mutableFloatStateOf(0f) }
 
     // Zero-idle-cost: only polls while sheet is open, params expanded, un-bypassed, playing & foregrounded.
     LaunchedEffect(active, lifecycleOwner) {
         if (!active) {
-            grDb = 0f
+            grDbState.floatValue = 0f
             return@LaunchedEffect
         }
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val next = readGrDb().coerceIn(-24f, 0f)
-                if (abs(next - grDb) >= 0.1f) {
-                    grDb = next
+                if (abs(next - grDbState.floatValue) >= 0.1f) {
+                    grDbState.floatValue = next
                 }
                 delay(100L)
             }
         }
     }
 
-    val fraction = (-grDb / 24f).coerceIn(0f, 1f)
+    val readGrProvider = remember(grDbState) { { grDbState.floatValue } }
+    val trackColor = remember { Color.White.opacityCompat(0.10f) }
+    val accentColor = PulseTheme.Accent
 
     Column(
         modifier = Modifier
@@ -1128,31 +1150,38 @@ private fun CompressorGainReductionMeter(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
-            Text(
-                text = String.format(Locale.US, "%.1f dB", grDb),
-                style = PulseTheme.TechMonoStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                color = if (grDb <= -0.5f) PulseTheme.Accent else Color.White.copy(alpha = 0.5f)
-            )
+            GrDbReadoutText(readGrDb = readGrProvider)
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color.White.opacityCompat(0.10f)),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            if (fraction > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(fraction)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(PulseTheme.Accent)
-                )
-            }
-        }
+                .drawBehind {
+                    val fraction = (-readGrProvider() / 24f).coerceIn(0f, 1f)
+                    val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                    drawRoundRect(color = trackColor, cornerRadius = corner)
+                    val fillW = size.width * fraction
+                    if (fillW > 0f) {
+                        drawRoundRect(
+                            color = accentColor,
+                            topLeft = Offset(size.width - fillW, 0f),
+                            size = Size(fillW, size.height),
+                            cornerRadius = corner
+                        )
+                    }
+                }
+        )
     }
+}
+
+@Composable
+private fun GrDbReadoutText(readGrDb: () -> Float) {
+    val grDb = readGrDb()
+    Text(
+        text = String.format(Locale.US, "%.1f dB", grDb),
+        style = PulseTheme.TechMonoStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+        color = if (grDb <= -0.5f) PulseTheme.Accent else Color.White.copy(alpha = 0.5f)
+    )
 }
 
 private fun Color.opacityCompat(alpha: Float): Color = this.copy(alpha = alpha)

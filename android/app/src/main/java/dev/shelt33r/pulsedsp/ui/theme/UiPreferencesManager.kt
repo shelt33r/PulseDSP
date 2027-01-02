@@ -1,6 +1,7 @@
 package dev.shelt33r.pulsedsp.ui.theme
 
 import android.content.Context
+import androidx.compose.runtime.Stable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -123,6 +124,7 @@ enum class LayoutMode(val key: String) {
  * Stores UI appearance & behavior preferences such as font, language,
  * custom Home header title, and Keep-Screen-On flags.
  */
+@Stable
 class UiPreferencesManager(context: Context) {
 
     private val appContext = context.applicationContext

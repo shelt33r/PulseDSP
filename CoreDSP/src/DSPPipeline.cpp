@@ -1,6 +1,8 @@
 #include "PulseDSP/DSPPipeline.hpp"
+#include "PulseDSP/DenormalGuard.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace pulsedsp {
 
@@ -16,6 +18,8 @@ DSPPipeline::DSPPipeline() noexcept {
 void DSPPipeline::setSampleRate(double sampleRate) noexcept {
     if (std::isfinite(sampleRate) && sampleRate > 8000.0) {
         sampleRate_.store(sampleRate, std::memory_order_relaxed);
+        smoothCoeff_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.007 * sampleRate)));
+        resampler_.setSampleRate(sampleRate);
         compressor_.setSampleRate(sampleRate);
         eq_.setSampleRate(sampleRate);
         limiter_.setSampleRate(sampleRate);
@@ -34,6 +38,9 @@ void DSPPipeline::resetDSPState() noexcept {
     smoothedStereoWidth_ = stereoWidth_.load(std::memory_order_relaxed);
     smoothedBalL_ = balanceGainL_.load(std::memory_order_relaxed);
     smoothedBalR_ = balanceGainR_.load(std::memory_order_relaxed);
+    smoothedCrossfeedLevel_ = crossfeedLevel_.load(std::memory_order_relaxed);
+    smoothedCompMix_ = compressorBypass_.load(std::memory_order_relaxed) ? 0.0f : 1.0f;
+    compBypassInitialized_ = false;
     bmZ1_ = 0.0f;
     bmZ2_ = 0.0f;
     cfDelayL_.fill(0.0f);
@@ -262,6 +269,7 @@ size_t DSPPipeline::renderPreCompressor(float* interleavedOut,
         outSourceFramesConsumed = 0.0;
         return 0;
     }
+    ScopedNoDenormals noDenormals;
     const float currentSpeed = speed_.load(std::memory_order_relaxed);
     const size_t produced = resampler_.process(ring_, interleavedOut, frames, currentSpeed, outSourceFramesConsumed);
 
@@ -279,7 +287,7 @@ size_t DSPPipeline::renderPreCompressor(float* interleavedOut,
     const float targetRgLin = replayGainLin_.load(std::memory_order_relaxed);
     if (produced > 0) {
         if (std::fabs(targetRgLin - smoothedReplayGainLin_) > 1e-4f) {
-            constexpr float kSmooth = 0.005f;
+            const float kSmooth = smoothCoeff_;
             for (size_t i = 0; i < produced; ++i) {
                 smoothedReplayGainLin_ += (targetRgLin - smoothedReplayGainLin_) * kSmooth;
                 interleavedOut[i * 2] *= smoothedReplayGainLin_;
@@ -300,9 +308,25 @@ size_t DSPPipeline::renderPreCompressor(float* interleavedOut,
 }
 
 void DSPPipeline::processBuiltInCompressor(float* interleaved, size_t frames) noexcept {
-    if (!interleaved || compressorBypass_.load(std::memory_order_relaxed) || frames == 0) {
+    if (!interleaved || frames == 0) {
         return;
     }
+
+    const bool bypassed = compressorBypass_.load(std::memory_order_relaxed);
+    const float targetMix = bypassed ? 0.0f : 1.0f;
+    if (!compBypassInitialized_) {
+        smoothedCompMix_ = targetMix;
+        compBypassInitialized_ = true;
+    }
+
+    // Zero-CPU bypass when bypassed and fully ramped down.
+    if (bypassed && smoothedCompMix_ < 1e-4f) {
+        smoothedCompMix_ = 0.0f;
+        return;
+    }
+
+    ScopedNoDenormals noDenormals;
+
     if (compParamsDirty_.exchange(false, std::memory_order_acquire)) {
         const auto preset = static_cast<CompressorPreset>(compressorPreset_.load(std::memory_order_relaxed));
         compressor_.setPreset(preset);
@@ -318,7 +342,34 @@ void DSPPipeline::processBuiltInCompressor(float* interleaved, size_t frames) no
         }
         compressor_.setSidechainHpfHz(compSidechainHpfHz_.load(std::memory_order_relaxed));
     }
-    compressor_.process(interleaved, frames);
+
+    const bool ramping = std::fabs(targetMix - smoothedCompMix_) > 1e-4f;
+    if (!ramping) {
+        smoothedCompMix_ = targetMix;
+        compressor_.process(interleaved, frames);
+        return;
+    }
+
+    // Click-free bypass crossfade using a fixed stack buffer (zero heap allocations).
+    constexpr size_t kChunkFrames = 256;
+    float dryChunk[kChunkFrames * 2];
+    const float kSmooth = smoothCoeff_;
+    float mix = smoothedCompMix_;
+
+    for (size_t offset = 0; offset < frames; offset += kChunkFrames) {
+        const size_t chunk = std::min(frames - offset, kChunkFrames);
+        float* ptr = interleaved + offset * 2;
+        std::memcpy(dryChunk, ptr, chunk * 2 * sizeof(float));
+        compressor_.process(ptr, chunk);
+        for (size_t i = 0; i < chunk; ++i) {
+            mix += (targetMix - mix) * kSmooth;
+            const float dryL = dryChunk[i * 2];
+            const float dryR = dryChunk[i * 2 + 1];
+            ptr[i * 2] = dryL + mix * (ptr[i * 2] - dryL);
+            ptr[i * 2 + 1] = dryR + mix * (ptr[i * 2 + 1] - dryR);
+        }
+    }
+    smoothedCompMix_ = mix;
 }
 
 void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexcept {
@@ -326,27 +377,27 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
         return;
     }
 
-    // Apply compressor Output Level only when compressor is active (not bypassed).
-    if (!compressorBypass_.load(std::memory_order_relaxed)) {
-        const float targetLin = compressorOutputGainLin_.load(std::memory_order_relaxed);
-        if (std::fabs(targetLin - smoothedOutputGainLin_) > 1e-4f) {
-            constexpr float kSmooth = 0.005f;
-            for (size_t i = 0; i < frames; ++i) {
-                smoothedOutputGainLin_ += (targetLin - smoothedOutputGainLin_) * kSmooth;
-                interleaved[i * 2] *= smoothedOutputGainLin_;
-                interleaved[i * 2 + 1] *= smoothedOutputGainLin_;
-            }
-        } else {
-            smoothedOutputGainLin_ = targetLin;
-            if (std::fabs(targetLin - 1.0f) > 1e-4f) {
-                const size_t n = frames * 2;
-                for (size_t i = 0; i < n; ++i) {
-                    interleaved[i] *= targetLin;
-                }
-            }
+    ScopedNoDenormals noDenormals;
+
+    // Apply compressor Output Level smoothly (ramps back toward unity when bypassed).
+    const float targetLin = compressorBypass_.load(std::memory_order_relaxed)
+        ? 1.0f
+        : compressorOutputGainLin_.load(std::memory_order_relaxed);
+    if (std::fabs(targetLin - smoothedOutputGainLin_) > 1e-4f) {
+        const float kSmooth = smoothCoeff_;
+        for (size_t i = 0; i < frames; ++i) {
+            smoothedOutputGainLin_ += (targetLin - smoothedOutputGainLin_) * kSmooth;
+            interleaved[i * 2] *= smoothedOutputGainLin_;
+            interleaved[i * 2 + 1] *= smoothedOutputGainLin_;
         }
     } else {
-        smoothedOutputGainLin_ = compressorOutputGainLin_.load(std::memory_order_relaxed);
+        smoothedOutputGainLin_ = targetLin;
+        if (std::fabs(targetLin - 1.0f) > 1e-4f) {
+            const size_t n = frames * 2;
+            for (size_t i = 0; i < n; ++i) {
+                interleaved[i] *= targetLin;
+            }
+        }
     }
 
     syncEQParamsRT();
@@ -372,7 +423,7 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
                 interleaved[i * 2 + 1] = mid - side;
             }
         } else {
-            constexpr float kSmooth = 0.005f;
+            const float kSmooth = smoothCoeff_;
             for (size_t i = 0; i < frames; ++i) {
                 smoothedPostEqGainLin_ += (targetPostEqLin - smoothedPostEqGainLin_) * kSmooth;
                 smoothedStereoWidth_ += (targetWidth - smoothedStereoWidth_) * kSmooth;
@@ -392,7 +443,7 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
                 interleaved[i] *= targetPostEqLin;
             }
         } else {
-            constexpr float kSmooth = 0.005f;
+            const float kSmooth = smoothCoeff_;
             for (size_t i = 0; i < frames; ++i) {
                 smoothedPostEqGainLin_ += (targetPostEqLin - smoothedPostEqGainLin_) * kSmooth;
                 interleaved[i * 2] *= smoothedPostEqGainLin_;
@@ -413,7 +464,7 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
                 interleaved[i * 2 + 1] = mid - side;
             }
         } else {
-            constexpr float kSmooth = 0.005f;
+            const float kSmooth = smoothCoeff_;
             for (size_t i = 0; i < frames; ++i) {
                 smoothedStereoWidth_ += (targetWidth - smoothedStereoWidth_) * kSmooth;
                 const float l = interleaved[i * 2];
@@ -455,34 +506,59 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
         bmZ2_ = z2;
     }
 
-    // Headphone Crossfeed (~0.25 ms delay + 1st-order ~700 Hz LPF opposite-channel blend)
-    const float cf = crossfeedLevel_.load(std::memory_order_relaxed);
-    if (cf >= 0.005f) {
+    // Headphone Crossfeed (~0.25 ms delay + 1st-order ~700 Hz LPF opposite-channel blend, smoothed)
+    const float targetCf = crossfeedLevel_.load(std::memory_order_relaxed);
+    const bool cfRamping = std::fabs(targetCf - smoothedCrossfeedLevel_) > 1e-4f;
+    if (targetCf >= 0.005f || smoothedCrossfeedLevel_ >= 0.005f) {
         syncCrossfeedCoeffRT();
-        const float mixAmt = cf * 0.30f;
-        const float invNorm = 1.0f / (1.0f + mixAmt);
         const float lpfC = cfLpfCoeff_;
         const size_t dSamp = cfDelaySamples_;
         size_t wIdx = cfWriteIdx_;
         float lpfL = cfLpfStateL_;
         float lpfR = cfLpfStateR_;
-        for (size_t i = 0; i < frames; ++i) {
-            const float l = interleaved[i * 2];
-            const float r = interleaved[i * 2 + 1];
-            cfDelayL_[wIdx] = l;
-            cfDelayR_[wIdx] = r;
-            const size_t rIdx = (wIdx + kCrossfeedMaxDelay - dSamp) & (kCrossfeedMaxDelay - 1);
-            lpfL += (cfDelayL_[rIdx] - lpfL) * lpfC;
-            lpfR += (cfDelayR_[rIdx] - lpfR) * lpfC;
-            interleaved[i * 2] = (l + mixAmt * lpfR) * invNorm;
-            interleaved[i * 2 + 1] = (r + mixAmt * lpfL) * invNorm;
-            wIdx = (wIdx + 1) & (kCrossfeedMaxDelay - 1);
+        if (cfRamping) {
+            const float kSmooth = smoothCoeff_;
+            float curCf = smoothedCrossfeedLevel_;
+            for (size_t i = 0; i < frames; ++i) {
+                curCf += (targetCf - curCf) * kSmooth;
+                const float mixAmt = curCf * 0.30f;
+                const float invNorm = 1.0f / (1.0f + mixAmt);
+                const float l = interleaved[i * 2];
+                const float r = interleaved[i * 2 + 1];
+                cfDelayL_[wIdx] = l;
+                cfDelayR_[wIdx] = r;
+                const size_t rIdx = (wIdx + kCrossfeedMaxDelay - dSamp) & (kCrossfeedMaxDelay - 1);
+                lpfL += (cfDelayL_[rIdx] - lpfL) * lpfC;
+                lpfR += (cfDelayR_[rIdx] - lpfR) * lpfC;
+                interleaved[i * 2] = (l + mixAmt * lpfR) * invNorm;
+                interleaved[i * 2 + 1] = (r + mixAmt * lpfL) * invNorm;
+                wIdx = (wIdx + 1) & (kCrossfeedMaxDelay - 1);
+            }
+            smoothedCrossfeedLevel_ = curCf;
+        } else {
+            smoothedCrossfeedLevel_ = targetCf;
+            const float mixAmt = targetCf * 0.30f;
+            const float invNorm = 1.0f / (1.0f + mixAmt);
+            for (size_t i = 0; i < frames; ++i) {
+                const float l = interleaved[i * 2];
+                const float r = interleaved[i * 2 + 1];
+                cfDelayL_[wIdx] = l;
+                cfDelayR_[wIdx] = r;
+                const size_t rIdx = (wIdx + kCrossfeedMaxDelay - dSamp) & (kCrossfeedMaxDelay - 1);
+                lpfL += (cfDelayL_[rIdx] - lpfL) * lpfC;
+                lpfR += (cfDelayR_[rIdx] - lpfR) * lpfC;
+                interleaved[i * 2] = (l + mixAmt * lpfR) * invNorm;
+                interleaved[i * 2 + 1] = (r + mixAmt * lpfL) * invNorm;
+                wIdx = (wIdx + 1) & (kCrossfeedMaxDelay - 1);
+            }
         }
         if (!std::isfinite(lpfL) || std::fabs(lpfL) < 1e-20f) lpfL = 0.0f;
         if (!std::isfinite(lpfR) || std::fabs(lpfR) < 1e-20f) lpfR = 0.0f;
         cfWriteIdx_ = wIdx;
         cfLpfStateL_ = lpfL;
         cfLpfStateR_ = lpfR;
+    } else {
+        smoothedCrossfeedLevel_ = 0.0f;
     }
 
     // L/R Balance (attenuation-only, smoothed)
@@ -492,7 +568,7 @@ void DSPPipeline::processPostCompressor(float* interleaved, size_t frames) noexc
         std::fabs(targetBalL - smoothedBalL_) > 1e-4f ||
         std::fabs(targetBalR - smoothedBalR_) > 1e-4f;
     if (balRamping) {
-        constexpr float kSmooth = 0.005f;
+        const float kSmooth = smoothCoeff_;
         for (size_t i = 0; i < frames; ++i) {
             smoothedBalL_ += (targetBalL - smoothedBalL_) * kSmooth;
             smoothedBalR_ += (targetBalR - smoothedBalR_) * kSmooth;
@@ -534,7 +610,7 @@ bool DSPPipeline::beginAutoGainMatchBlock(float* interleaved, size_t frames, flo
     }
     if (bypassed) {
         if (std::fabs(matchedDryGain_ - 1.0f) > 0.01f || std::fabs(smoothedMatchedDryGain_ - 1.0f) > 0.01f) {
-            constexpr float kSmooth = 0.005f;
+            const float kSmooth = smoothCoeff_;
             for (size_t i = 0; i < frames; ++i) {
                 smoothedMatchedDryGain_ += (matchedDryGain_ - smoothedMatchedDryGain_) * kSmooth;
                 interleaved[i * 2] = std::clamp(interleaved[i * 2] * smoothedMatchedDryGain_, -0.98f, 0.98f);
@@ -580,6 +656,7 @@ size_t DSPPipeline::processFull(float* interleavedOut,
         outSourceFramesConsumed = 0.0;
         return 0;
     }
+    ScopedNoDenormals noDenormals;
     const size_t produced = renderPreCompressor(interleavedOut, frames, outSourceFramesConsumed);
     if (produced == 0) {
         // Underrun/EOF/idle: the resampler already zero-filled the buffer; skip compressor/EQ/limiter.

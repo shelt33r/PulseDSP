@@ -26,11 +26,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +46,7 @@ import dev.shelt33r.pulsedsp.audio.PlaybackController
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.ui.components.TrackRow
+import dev.shelt33r.pulsedsp.ui.components.toImmutableList
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseBaseTextStyle
 import dev.shelt33r.pulsedsp.ui.theme.LocalScreenBackdropActive
@@ -62,9 +63,9 @@ fun SearchScreen(
     onOpenDSP: () -> Unit
 ) {
     val s = LocalStrings.current
-    val tracks by library.tracks.collectAsState()
-    val currentTrack by playback.currentTrack.collectAsState()
-    val isPlaying by playback.isPlaying.collectAsState()
+    val tracks by library.tracks.collectAsStateWithLifecycle()
+    val currentTrack by playback.currentTrack.collectAsStateWithLifecycle()
+    val isPlaying by playback.isPlaying.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
 
@@ -85,7 +86,7 @@ fun SearchScreen(
                 it.album.contains(q, ignoreCase = true) ||
                 it.fileName.contains(q, ignoreCase = true)
         }
-    }
+    }.let { list -> remember(list) { list.toImmutableList() } }
 
     val screenBg = if (LocalScreenBackdropActive.current) Color.Transparent else PulseTheme.Background
     Column(
@@ -179,14 +180,18 @@ fun SearchScreen(
                 key = { it.id },
                 contentType = { "track" }
             ) { track ->
+                val isActive = currentTrack?.id == track.id
+                val onTap = remember(track.id, filtered) { { playback.playTrack(track, filtered) } }
+                val onToggleFavorite = remember(track.id) { { library.toggleFavorite(track) } }
+                val onEditLyrics = remember(track.id, onOpenLrcEditor) { { onOpenLrcEditor(track) } }
                 TrackRow(
                     library = library,
                     track = track,
-                    isActive = currentTrack?.id == track.id,
-                    isPlaying = isPlaying,
-                    onTap = { playback.playTrack(track, filtered) },
-                    onToggleFavorite = { library.toggleFavorite(track) },
-                    onEditLyrics = { onOpenLrcEditor(track) },
+                    isActive = isActive,
+                    isPlaying = isActive && isPlaying,
+                    onTap = onTap,
+                    onToggleFavorite = onToggleFavorite,
+                    onEditLyrics = onEditLyrics,
                     onOpenDSP = onOpenDSP,
                     onPlayNext = { playback.playNext(track) },
                     onAddToQueue = { playback.addToQueue(track) }

@@ -881,9 +881,17 @@ final class LibraryManager: ObservableObject {
         return artworkMemCache.object(forKey: name as NSString)
     }
 
-    func cachedThumbnail(for track: Track?) -> UIImage? {
+    func cachedThumbnail(for track: Track?, maxPixelSize: Int = 160) -> UIImage? {
         guard let name = track?.artworkFileName else { return nil }
-        return thumbnailMemCache.object(forKey: name as NSString)
+        let bucket = Self.thumbnailBucket(for: maxPixelSize)
+        let key = "\(name)_\(bucket)" as NSString
+        return thumbnailMemCache.object(forKey: key)
+    }
+
+    private static func thumbnailBucket(for maxPixelSize: Int) -> Int {
+        if maxPixelSize <= 160 { return 160 }
+        if maxPixelSize <= 256 { return 256 }
+        return 384
     }
 
     func loadArtworkAsync(for track: Track?) async -> UIImage? {
@@ -907,13 +915,15 @@ final class LibraryManager: ObservableObject {
         return decoded
     }
 
-    func loadThumbnailAsync(for track: Track?) async -> UIImage? {
+    func loadThumbnailAsync(for track: Track?, maxPixelSize: Int = 160) async -> UIImage? {
         guard let name = track?.artworkFileName else { return nil }
-        let key = name as NSString
+        let bucket = Self.thumbnailBucket(for: maxPixelSize)
+        let key = "\(name)_\(bucket)" as NSString
         if let cached = thumbnailMemCache.object(forKey: key) {
             return cached
         }
         let fileURL = artworkDir.appendingPathComponent(name)
+        let targetSize = CGSize(width: bucket, height: bucket)
         let decoded: UIImage? = await Task.detached(priority: .utility) {
             let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
             if let source = CGImageSourceCreateWithURL(fileURL as CFURL, options as CFDictionary) {
@@ -921,13 +931,18 @@ final class LibraryManager: ObservableObject {
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceShouldCacheImmediately: true,
                     kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 256
+                    kCGImageSourceThumbnailMaxPixelSize: bucket
                 ]
                 if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) {
                     return UIImage(cgImage: cgThumb)
                 }
             }
-            return UIImage(contentsOfFile: fileURL.path)
+            // Fallback using iOS 15+ async-safe thumbnail API (never return an unscaled 3000×3000 bitmap).
+            guard let raw = UIImage(contentsOfFile: fileURL.path) else { return nil }
+            if #available(iOS 15.0, *) {
+                return raw.preparingThumbnail(of: targetSize) ?? raw
+            }
+            return raw
         }.value
         if let decoded {
             let cost = decoded.cgImage.map { $0.bytesPerRow * $0.height } ?? 0

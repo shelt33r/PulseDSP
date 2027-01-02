@@ -168,13 +168,17 @@ private:
     std::atomic<bool> peakMeterEnabled_{false};
     std::atomic<float> outputPeakLin_{0.0f};
 
-    // Real-time smoothed output gain, stereo width, balance & anti-click fade-in counter.
+    // Real-time smoothed output gain, stereo width, balance, crossfeed, bypass & anti-click fade-in.
+    float smoothCoeff_{0.002971f}; // ~7 ms one-pole @ 48 kHz
     float smoothedReplayGainLin_{1.0f};
     float smoothedOutputGainLin_{1.0f};
     float smoothedPostEqGainLin_{1.0f};
     float smoothedStereoWidth_{1.0f};
     float smoothedBalL_{1.0f};
     float smoothedBalR_{1.0f};
+    float smoothedCrossfeedLevel_{0.0f};
+    float smoothedCompMix_{1.0f};
+    bool compBypassInitialized_{false};
     size_t fadeInSamplesRemaining_{0};
 
     // Mono Sub-Bass 2nd-order Butterworth HPF state (Side channel only)

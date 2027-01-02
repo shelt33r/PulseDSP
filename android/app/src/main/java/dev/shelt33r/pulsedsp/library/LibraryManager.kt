@@ -20,6 +20,7 @@ import android.provider.OpenableColumns
 import android.util.LruCache
 import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -49,6 +50,7 @@ data class ArtistMix(
     val avatarTrack: Track? = null
 )
 
+@Immutable
 data class ScanProgress(
     val isScanning: Boolean,
     val processedCount: Int,
@@ -76,6 +78,7 @@ private data class DiscoveredCandidate(
     val msDataPath: String? = null
 )
 
+@Stable
 class LibraryManager(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1690,6 +1693,7 @@ class LibraryManager(private val context: Context) {
     fun tracksForFolder(treeUri: String?, list: List<Track> = _tracks.value): List<Track> =
         list.filter { it.parentTreeUri == treeUri }
 
+    @Immutable
     data class AlbumGroup(
         val id: String,              // Normalized lowercase album key
         val title: String,           // Preserved readable original album title

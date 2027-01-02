@@ -16,7 +16,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +25,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -56,7 +56,6 @@ class MainActivity : ComponentActivity() {
         )
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
 
@@ -69,12 +68,12 @@ class MainActivity : ComponentActivity() {
         val app = application as PulseDSPApplication
 
         setContent {
-            val fontOption by app.uiPreferences.fontOption.collectAsState()
-            val language by app.uiPreferences.language.collectAsState()
-            val oledMode by app.uiPreferences.oledModeEnabled.collectAsState()
+            val fontOption by app.uiPreferences.fontOption.collectAsStateWithLifecycle()
+            val language by app.uiPreferences.language.collectAsStateWithLifecycle()
+            val oledMode by app.uiPreferences.oledModeEnabled.collectAsStateWithLifecycle()
             PulseDSPTheme(fontOption = fontOption, language = language, oledMode = oledMode) {
                 val lifecycleOwner = LocalLifecycleOwner.current
-                val isPlaying by app.playbackController.isPlaying.collectAsState()
+                val isPlaying by app.playbackController.isPlaying.collectAsStateWithLifecycle()
                 var highFreqProgress by remember { mutableStateOf(false) }
 
                 DisposableEffect(lifecycleOwner) {

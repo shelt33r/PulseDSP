@@ -72,12 +72,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,38 +125,38 @@ fun SettingsSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val folders by library.folders.collectAsState()
-    val tracks by library.tracks.collectAsState()
-    val diag by playback.diagnostics.collectAsState()
-    val dsp by playback.dspSettings.collectAsState()
-    val rgIsScanning by playback.replayGainManager.isScanning.collectAsState()
-    val rgProgress by playback.replayGainManager.scanProgress.collectAsState()
-    val rgScannedCount by playback.replayGainManager.scannedCount.collectAsState()
-    val rgRecords by playback.replayGainManager.records.collectAsState()
+    val folders by library.folders.collectAsStateWithLifecycle()
+    val tracks by library.tracks.collectAsStateWithLifecycle()
+    val diag by playback.diagnostics.collectAsStateWithLifecycle()
+    val dsp by playback.dspSettings.collectAsStateWithLifecycle()
+    val rgIsScanning by playback.replayGainManager.isScanning.collectAsStateWithLifecycle()
+    val rgProgress by playback.replayGainManager.scanProgress.collectAsStateWithLifecycle()
+    val rgScannedCount by playback.replayGainManager.scannedCount.collectAsStateWithLifecycle()
+    val rgRecords by playback.replayGainManager.records.collectAsStateWithLifecycle()
     var showClearRgConfirm by remember { mutableStateOf(false) }
 
-    val selectedFont by uiPreferences.fontOption.collectAsState()
-    val language by uiPreferences.language.collectAsState()
-    val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
-    val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
-    val stopOnTaskRemoved by uiPreferences.stopOnTaskRemoved.collectAsState()
-    val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
-    val deepBufferBackground by uiPreferences.deepBufferBackground.collectAsState()
-    val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
-    val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
-    val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
-    val oledMode by uiPreferences.oledModeEnabled.collectAsState()
-    val playlistOledMode by uiPreferences.playlistOledModeEnabled.collectAsState()
-    val playerBlur by uiPreferences.playerBlurEnabled.collectAsState()
-    val backdropDarkness by uiPreferences.playerBackdropDarkness.collectAsState()
-    val blurIntensity by uiPreferences.playerBlurIntensity.collectAsState()
-    val layoutMode by uiPreferences.layoutMode.collectAsState()
-    val screenBlurEnabled by uiPreferences.screenBlurEnabled.collectAsState()
-    val screenBlurStyle by uiPreferences.screenBlurStyle.collectAsState()
-    val artworkCornerRadius by uiPreferences.artworkCornerRadiusDp.collectAsState()
-    val lyricsFont by uiPreferences.lyricsFontOption.collectAsState()
-    val lyricsFontSize by uiPreferences.lyricsFontSizeSp.collectAsState()
-    val lyricsAlignment by uiPreferences.lyricsAlignment.collectAsState()
+    val selectedFont by uiPreferences.fontOption.collectAsStateWithLifecycle()
+    val language by uiPreferences.language.collectAsStateWithLifecycle()
+    val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsStateWithLifecycle()
+    val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsStateWithLifecycle()
+    val stopOnTaskRemoved by uiPreferences.stopOnTaskRemoved.collectAsStateWithLifecycle()
+    val powerSavingMode by uiPreferences.powerSavingMode.collectAsStateWithLifecycle()
+    val deepBufferBackground by uiPreferences.deepBufferBackground.collectAsStateWithLifecycle()
+    val customHomeTitle by uiPreferences.customHomeTitle.collectAsStateWithLifecycle()
+    val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsStateWithLifecycle()
+    val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsStateWithLifecycle()
+    val oledMode by uiPreferences.oledModeEnabled.collectAsStateWithLifecycle()
+    val playlistOledMode by uiPreferences.playlistOledModeEnabled.collectAsStateWithLifecycle()
+    val playerBlur by uiPreferences.playerBlurEnabled.collectAsStateWithLifecycle()
+    val backdropDarkness by uiPreferences.playerBackdropDarkness.collectAsStateWithLifecycle()
+    val blurIntensity by uiPreferences.playerBlurIntensity.collectAsStateWithLifecycle()
+    val layoutMode by uiPreferences.layoutMode.collectAsStateWithLifecycle()
+    val screenBlurEnabled by uiPreferences.screenBlurEnabled.collectAsStateWithLifecycle()
+    val screenBlurStyle by uiPreferences.screenBlurStyle.collectAsStateWithLifecycle()
+    val artworkCornerRadius by uiPreferences.artworkCornerRadiusDp.collectAsStateWithLifecycle()
+    val lyricsFont by uiPreferences.lyricsFontOption.collectAsStateWithLifecycle()
+    val lyricsFontSize by uiPreferences.lyricsFontSizeSp.collectAsStateWithLifecycle()
+    val lyricsAlignment by uiPreferences.lyricsAlignment.collectAsStateWithLifecycle()
     var lyricsFontMenuExpanded by remember { mutableStateOf(false) }
     val s = LocalStrings.current
 

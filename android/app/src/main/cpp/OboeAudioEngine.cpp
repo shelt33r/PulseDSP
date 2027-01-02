@@ -1,4 +1,5 @@
 #include "OboeAudioEngine.h"
+#include "PulseDSP/DenormalGuard.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -33,7 +34,9 @@ int32_t computeTargetBufferFrames(oboe::AudioStream* stream, double hwSr, bool i
         ? (powerSavingMode ? 0.250 : 0.150)
         : (powerSavingMode ? 0.085 : 0.046);
     const int32_t desired = static_cast<int32_t>(std::round(hwSr * targetSec));
-    return std::clamp(desired, minFrames, capacity);
+    // Align buffer size to a whole multiple of framesPerBurst for stable callback cadence.
+    const int32_t aligned = std::max(burst, ((desired + burst / 2) / burst) * burst);
+    return std::clamp(aligned, minFrames, capacity);
 }
 
 int64_t steadyNowMs() {
@@ -355,6 +358,7 @@ oboe::DataCallbackResult OboeAudioEngine::onAudioReady(oboe::AudioStream* /*oboe
             flag.store(false, std::memory_order_release);
         }
     } guard(inAudioCallback_);
+    pulsedsp::ScopedNoDenormals noDenormals;
 
     const size_t frames = static_cast<size_t>(numFrames);
 

@@ -1,4 +1,5 @@
 #include "PulseDSP/PeakLimiter.hpp"
+#include "PulseDSP/DenormalGuard.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -25,6 +26,8 @@ void PeakLimiter::reset() noexcept {
     delayLine_.fill(0.0f);
     delayWriteIdx_ = 0;
     gain_ = 1.0f;
+    smoothedMix_ = enabled_ ? 1.0f : 0.0f;
+    mixInitialized_ = false;
 }
 
 void PeakLimiter::updateTiming() noexcept {
@@ -34,19 +37,38 @@ void PeakLimiter::updateTiming() noexcept {
     lookaheadFrames_ = std::clamp<size_t>(la, 16, kMaxLookaheadFrames - 1);
     // ~60 ms release
     releaseCoeff_ = static_cast<float>(std::exp(-1.0 / (0.060 * sr)));
+    // ~7 ms smooth enable/disable crossfade
+    mixSmoothCoeff_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.007 * sr)));
 }
 
 void PeakLimiter::process(float* interleaved, size_t frames) noexcept {
-    if (!interleaved || !enabled_ || frames == 0) {
+    if (!interleaved || frames == 0) {
         return;
     }
 
+    const float targetMix = enabled_ ? 1.0f : 0.0f;
+    if (!mixInitialized_) {
+        smoothedMix_ = targetMix;
+        mixInitialized_ = true;
+    }
+
+    // Zero-CPU bypass when disabled and fully ramped down.
+    if (!enabled_ && smoothedMix_ < 1e-4f) {
+        smoothedMix_ = 0.0f;
+        return;
+    }
+
+    ScopedNoDenormals noDenormals;
+
     const size_t delayLen = lookaheadFrames_;
-    // Loop-invariant (was a float division per attacking sample).
     const float attackCoeff = 1.0f - (1.0f / static_cast<float>(delayLen));
     if (!std::isfinite(gain_)) {
         gain_ = 1.0f;
     }
+
+    const bool ramping = std::fabs(targetMix - smoothedMix_) > 1e-4f;
+    const float smoothC = mixSmoothCoeff_;
+    float mix = smoothedMix_;
 
     for (size_t i = 0; i < frames; ++i) {
         const float rawL = interleaved[i * 2];
@@ -55,7 +77,6 @@ void PeakLimiter::process(float* interleaved, size_t frames) noexcept {
         const float inR = std::isfinite(rawR) ? rawR : 0.0f;
 
         // Read delayed sample
-        // Wrap with a compare instead of an integer modulo per sample.
         size_t readIdx = delayWriteIdx_ + 1;
         if (readIdx >= delayLen) {
             readIdx = 0;
@@ -73,7 +94,6 @@ void PeakLimiter::process(float* interleaved, size_t frames) noexcept {
         const float targetGain = (peak > kCeilingLinear) ? (kCeilingLinear / peak) : 1.0f;
 
         if (targetGain < gain_) {
-            // Instant/fast attack over lookahead window
             gain_ = std::min(targetGain, gain_ * attackCoeff + targetGain * (1.0f - attackCoeff));
         } else {
             gain_ = releaseCoeff_ * gain_ + (1.0f - releaseCoeff_) * targetGain;
@@ -83,9 +103,17 @@ void PeakLimiter::process(float* interleaved, size_t frames) noexcept {
         const float outL = std::clamp(delL * gain_, -kCeilingLinear, kCeilingLinear);
         const float outR = std::clamp(delR * gain_, -kCeilingLinear, kCeilingLinear);
 
-        interleaved[i * 2] = outL;
-        interleaved[i * 2 + 1] = outR;
+        if (ramping) {
+            mix += (targetMix - mix) * smoothC;
+            interleaved[i * 2] = inL + mix * (outL - inL);
+            interleaved[i * 2 + 1] = inR + mix * (outR - inR);
+        } else {
+            interleaved[i * 2] = outL;
+            interleaved[i * 2 + 1] = outR;
+        }
     }
+
+    smoothedMix_ = ramping ? mix : targetMix;
     if (!std::isfinite(gain_)) {
         gain_ = 1.0f;
     }

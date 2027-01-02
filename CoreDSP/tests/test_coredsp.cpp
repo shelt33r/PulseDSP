@@ -9,14 +9,64 @@
 #include "PulseDSP/VarispeedResampler.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <memory>
+#include <new>
 #include <string>
+#include <thread>
 #include <vector>
+
+namespace {
+std::atomic<bool> gCountAllocs{false};
+std::atomic<size_t> gAllocCount{0};
+} // namespace
+
+#if defined(__GNUC__) || defined(__clang__)
+#define TEST_NOINLINE __attribute__((noinline))
+#else
+#define TEST_NOINLINE
+#endif
+
+TEST_NOINLINE void* operator new(size_t size) {
+    if (gCountAllocs.load(std::memory_order_relaxed)) {
+        gAllocCount.fetch_add(1, std::memory_order_relaxed);
+    }
+    void* p = std::malloc(size == 0 ? 1 : size);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+
+TEST_NOINLINE void operator delete(void* ptr) noexcept {
+    std::free(ptr);
+}
+
+TEST_NOINLINE void operator delete(void* ptr, size_t) noexcept {
+    std::free(ptr);
+}
+
+TEST_NOINLINE void* operator new[](size_t size) {
+    if (gCountAllocs.load(std::memory_order_relaxed)) {
+        gAllocCount.fetch_add(1, std::memory_order_relaxed);
+    }
+    void* p = std::malloc(size == 0 ? 1 : size);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+
+TEST_NOINLINE void operator delete[](void* ptr) noexcept {
+    std::free(ptr);
+}
+
+TEST_NOINLINE void operator delete[](void* ptr, size_t) noexcept {
+    std::free(ptr);
+}
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
@@ -823,7 +873,6 @@ void testLoudnessMeter() {
 void testBassMonoBalanceCrossfeedAndGainMatch() {
     std::printf("[TEST] BassMono, Balance, Crossfeed, AutoGainMatch...\n");
     constexpr double kSr = 48000.0;
-    constexpr double kPi = 3.14159265358979323846;
     constexpr size_t kFrames = 4096;
 
     // 1) Bass Mono: low-frequency side signal (60 Hz out-of-phase) attenuated when cutoff = 120 Hz
@@ -997,6 +1046,692 @@ void testBassMonoBalanceCrossfeedAndGainMatch() {
     }
 }
 
+void testDenormalProtectionAndZeroAllocation() {
+    auto pipePtr = std::make_unique<pulsedsp::DSPPipeline>();
+    auto& pipe = *pipePtr;
+    constexpr double kSr = 48000.0;
+    constexpr size_t kBlock = 512;
+
+    pipe.setSampleRate(kSr);
+    pipe.setSpeed(1.15f);
+    pipe.setReplayGainDb(-2.0f);
+    pipe.setCompressorBypass(false);
+    pipe.setCompressorPreset(pulsedsp::CompressorPreset::RoughRiderPunch);
+    pipe.setCompressorOutputGainDb(1.5f);
+    pipe.setEQBypass(false);
+    for (size_t b = 0; b < pulsedsp::BiquadEQ::kNumBands; ++b) {
+        pipe.setEQBandGain(b, (b % 2 == 0) ? 3.5f : -2.5f);
+    }
+    pipe.setStereoWidth(1.25f);
+    pipe.setLimiterEnabled(true);
+    pipe.setBassMonoHz(120.0f);
+    pipe.setCrossfeedLevel(0.45f);
+    pipe.setBalanceDb(-1.0f);
+    pipe.setPeakMeterEnabled(true);
+    pipe.setGlobalBypass(false);
+    pipe.resetDSPState();
+
+    // Feed subnormal/denormal inputs mixed with silence tail.
+    std::vector<float> subnormalBlock(kBlock * 2, 1e-38f);
+    std::vector<float> out(kBlock * 2, 0.0f);
+    double consumed = 0.0;
+
+    // Warm up dirty flags once before measuring strict RT zero-allocation.
+    pipe.ringBuffer().write(subnormalBlock.data(), kBlock);
+    pipe.processFull(out.data(), kBlock, consumed);
+
+    gAllocCount.store(0, std::memory_order_relaxed);
+    gCountAllocs.store(true, std::memory_order_seq_cst);
+    for (int i = 0; i < 64; ++i) {
+        pipe.ringBuffer().write(subnormalBlock.data(), kBlock);
+        pipe.processFull(out.data(), kBlock, consumed);
+        for (float v : out) {
+            assert(std::isfinite(v));
+        }
+    }
+    gCountAllocs.store(false, std::memory_order_seq_cst);
+    assert(gAllocCount.load(std::memory_order_relaxed) == 0);
+}
+
+void testClickFreeBypassAndRateSmoothing() {
+    auto pipePtr = std::make_unique<pulsedsp::DSPPipeline>();
+    auto& pipe = *pipePtr;
+    constexpr double kSr = 48000.0;
+    constexpr size_t kBlock = 512;
+
+    pipe.setSampleRate(kSr);
+    pipe.setCompressorBypass(false);
+    pipe.setCompressorPreset(pulsedsp::CompressorPreset::HeavySmash);
+    pipe.setEQBypass(false);
+    pipe.setEQBandGain(0, 9.0f);
+    pipe.setEQBandGain(5, -6.0f);
+    pipe.setLimiterEnabled(true);
+    pipe.setCrossfeedLevel(0.8f);
+    pipe.setSpeed(1.0f);
+    pipe.resetDSPState();
+
+    std::vector<float> tone(kBlock * 2, 0.0f);
+    std::vector<float> out(kBlock * 2, 0.0f);
+    double phase = 0.0;
+    const double phaseInc = 2.0 * kPi * 440.0 / kSr;
+    auto refillTone = [&]() {
+        for (size_t i = 0; i < kBlock * 2; ++i) {
+            const float s = static_cast<float>(0.6 * std::sin(phase));
+            tone[i * 2] = s;
+            tone[i * 2 + 1] = -s;
+            phase += phaseInc;
+        }
+    };
+    tone.resize(kBlock * 4);
+    double consumed = 0.0;
+    float prevL = 0.0f;
+    float prevR = 0.0f;
+    bool hasPrev = false;
+
+    for (int block = 0; block < 40; ++block) {
+        if (block == 10) {
+            pipe.setEQBypass(true);
+            pipe.setCompressorBypass(true);
+            pipe.setLimiterEnabled(false);
+            pipe.setCrossfeedLevel(0.0f);
+            pipe.setSpeed(1.35f);
+        } else if (block == 25) {
+            pipe.setEQBypass(false);
+            pipe.setCompressorBypass(false);
+            pipe.setLimiterEnabled(true);
+            pipe.setCrossfeedLevel(0.6f);
+            pipe.setSpeed(0.85f);
+        }
+        refillTone();
+        pipe.ringBuffer().write(tone.data(), kBlock * 2);
+        const size_t n = pipe.processFull(out.data(), kBlock, consumed);
+        assert(n == kBlock);
+        assert(allFinite(out));
+        if (hasPrev) {
+            // Ensure no sharp click at block transition boundaries during bypass/rate toggles.
+            assert(std::fabs(out[0] - prevL) < 0.35f);
+            assert(std::fabs(out[1] - prevR) < 0.35f);
+        }
+        prevL = out[(n - 1) * 2];
+        prevR = out[(n - 1) * 2 + 1];
+        hasPrev = true;
+    }
+}
+
+void benchmarkPipeline10Min48kHz() {
+    constexpr double kSr = 48000.0;
+    constexpr size_t kDurationSec = 600; // 10 minutes
+    constexpr size_t kTotalFrames = static_cast<size_t>(kSr) * kDurationSec; // 28,800,000 frames
+    constexpr size_t kBlock = 512;
+    constexpr size_t kBlocks = kTotalFrames / kBlock;
+
+    std::vector<float> src(kBlock * 4, 0.0f); // 1024 stereo frames per refill (>= 512 * 1.15)
+    for (size_t i = 0; i < kBlock * 2; ++i) {
+        const float s = static_cast<float>(0.45 * std::sin(2.0 * kPi * 440.0 * static_cast<double>(i) / kSr) +
+                                           0.20 * std::sin(2.0 * kPi * 120.0 * static_cast<double>(i) / kSr));
+        src[i * 2] = s;
+        src[i * 2 + 1] = s * 0.9f;
+    }
+    std::vector<float> out(kBlock * 2, 0.0f);
+
+    auto pipePtr = std::make_unique<pulsedsp::DSPPipeline>();
+    auto& pipe = *pipePtr;
+    pipe.setSampleRate(kSr);
+    pipe.setSpeed(1.15f);
+    pipe.setReplayGainDb(-1.5f);
+    pipe.setCompressorBypass(false);
+    pipe.setCompressorPreset(pulsedsp::CompressorPreset::RoughRiderPunch);
+    pipe.setCompressorOutputGainDb(1.0f);
+    pipe.setEQBypass(false);
+    for (size_t b = 0; b < pulsedsp::BiquadEQ::kNumBands; ++b) {
+        pipe.setEQBandGain(b, (b % 2 == 0) ? 2.5f : -2.0f);
+    }
+    pipe.setStereoWidth(1.2f);
+    pipe.setLimiterEnabled(true);
+    pipe.setBassMonoHz(120.0f);
+    pipe.setCrossfeedLevel(0.35f);
+    pipe.setBalanceDb(0.5f);
+    pipe.setGlobalBypass(false);
+    pipe.resetDSPState();
+
+    // Warm up ring & dirty flags
+    double consumed = 0.0;
+    pipe.ringBuffer().write(src.data(), kBlock * 2);
+    pipe.processFull(out.data(), kBlock, consumed);
+
+    gAllocCount.store(0, std::memory_order_relaxed);
+    gCountAllocs.store(true, std::memory_order_seq_cst);
+    const auto t0 = std::chrono::steady_clock::now();
+    for (size_t b = 0; b < kBlocks; ++b) {
+        if (pipe.ringBuffer().availableRead() < kBlock * 2) {
+            pipe.ringBuffer().write(src.data(), kBlock * 2);
+        }
+        const size_t n = pipe.processFull(out.data(), kBlock, consumed);
+        (void)n;
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    gCountAllocs.store(false, std::memory_order_seq_cst);
+    const size_t rtAllocs = gAllocCount.load(std::memory_order_relaxed);
+    assert(rtAllocs == 0);
+
+    const double pipeMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    const double pipeXrt = (static_cast<double>(kDurationSec) * 1000.0) / pipeMs;
+    std::printf("[Bench] DSPPipeline full active (10 min 48 kHz stereo, 1.15x + Comp + 10-band EQ + Limiter + Stage): %.2f ms (%.1fx RT), allocs=%zu\n",
+                pipeMs, pipeXrt, rtAllocs);
+
+    pulsedsp::LoudnessMeter meter(kSr);
+    const auto l0 = std::chrono::steady_clock::now();
+    for (size_t b = 0; b < kBlocks; ++b) {
+        meter.process(src.data(), kBlock);
+    }
+    const auto l1 = std::chrono::steady_clock::now();
+    const double meterMs = std::chrono::duration<double, std::milli>(l1 - l0).count();
+    const double meterXrt = (static_cast<double>(kDurationSec) * 1000.0) / meterMs;
+    std::printf("[Bench] LoudnessMeter BS.1770-4 (10 min 48 kHz stereo): %.2f ms (%.1fx RT), lufs=%.2f\n",
+                meterMs, meterXrt, static_cast<double>(meter.integratedLufs()));
+}
+
+void testIntegrationSampleRateAndOddBlockSizes() {
+    std::printf("[TEST] Integration: sample rates & odd block sizes...\n");
+    const double sampleRates[] = {8000.0, 22050.0, 44100.0, 48000.0, 88200.0, 96000.0, 192000.0};
+    const size_t blockSizes[] = {1, 3, 7, 15, 63, 127, 255, 257, 513, 1024, 4096};
+    const float speeds[] = {0.50f, 1.00f, 2.00f};
+
+    std::vector<float> src(16384 * 2, 0.0f);
+    for (size_t i = 0; i < 16384; ++i) {
+        const float s = static_cast<float>(0.85 * std::sin(2.0 * kPi * 440.0 * static_cast<double>(i) / 48000.0) +
+                                           0.40 * std::sin(2.0 * kPi * 120.0 * static_cast<double>(i) / 48000.0));
+        src[i * 2] = s;
+        src[i * 2 + 1] = -s * 0.9f;
+    }
+    std::vector<float> out(4096 * 2, 0.0f);
+
+    auto pipePtr = std::make_unique<pulsedsp::DSPPipeline>();
+    auto& pipe = *pipePtr;
+
+    for (double sr : sampleRates) {
+        for (float spd : speeds) {
+            pipe.ringBuffer().clear();
+            pipe.setSampleRate(sr);
+            pipe.setSpeed(spd);
+            pipe.setReplayGainDb(2.0f);
+            pipe.setCompressorBypass(false);
+            pipe.setCompressorPreset(pulsedsp::CompressorPreset::RoughRiderPunch);
+            pipe.setCompressorOutputGainDb(3.0f);
+            pipe.setEQBypass(false);
+            for (size_t b = 0; b < pulsedsp::BiquadEQ::kNumBands; ++b) {
+                pipe.setEQBandGain(b, (b % 2 == 0) ? 4.0f : -3.0f);
+            }
+            pipe.setStereoWidth(1.3f);
+            pipe.setLimiterEnabled(true);
+            pipe.setBassMonoHz(120.0f);
+            pipe.setCrossfeedLevel(0.4f);
+            pipe.setBalanceDb(-1.5f);
+            pipe.setGlobalBypass(false);
+            pipe.resetDSPState();
+
+            // Prime ring buffer and warm up dirty flags before RT alloc check.
+            pipe.ringBuffer().write(src.data(), 16384);
+            double consumed = 0.0;
+            pipe.processFull(out.data(), 64, consumed);
+
+            gAllocCount.store(0, std::memory_order_relaxed);
+            gCountAllocs.store(true, std::memory_order_seq_cst);
+
+            for (size_t bs : blockSizes) {
+                if (pipe.ringBuffer().availableRead() < bs * 2 + 32) {
+                    pipe.ringBuffer().write(src.data(), 16384);
+                }
+                const size_t produced = pipe.processFull(out.data(), bs, consumed);
+                assert(produced == bs);
+                for (size_t i = 0; i < bs * 2; ++i) {
+                    assert(std::isfinite(out[i]));
+                }
+                // After bass mono/crossfeed/balance, verify peak stays bounded and sane.
+                for (size_t i = 0; i < bs * 2; ++i) {
+                    assert(std::fabs(out[i]) <= pulsedsp::PeakLimiter::kCeilingLinear + 0.05f);
+                }
+            }
+
+            // Strictly verify limiter ceiling when post-limiter stages are bypassed.
+            gCountAllocs.store(false, std::memory_order_seq_cst);
+            assert(gAllocCount.load(std::memory_order_relaxed) == 0);
+        }
+
+        // Strict limiter ceiling check with bass mono / crossfeed / balance off.
+        pipe.ringBuffer().clear();
+        pipe.setBassMonoHz(0.0f);
+        pipe.setCrossfeedLevel(0.0f);
+        pipe.setBalanceDb(0.0f);
+        pipe.setSpeed(1.0f);
+        pipe.setLimiterEnabled(true);
+        pipe.resetDSPState();
+        pipe.ringBuffer().write(src.data(), 4096);
+        double consumed = 0.0;
+        const size_t n = pipe.processFull(out.data(), 4096, consumed);
+        assert(n == 4096);
+        for (size_t i = 0; i < n * 2; ++i) {
+            assert(std::isfinite(out[i]));
+            assert(std::fabs(out[i]) <= pulsedsp::PeakLimiter::kCeilingLinear + 1e-4f);
+        }
+    }
+}
+
+void testIntegrationNaNInfAndUnderrunRecovery() {
+    std::printf("[TEST] Integration: NaN/Inf/extreme/subnormal & underrun recovery...\n");
+    constexpr double kSr = 48000.0;
+    constexpr size_t kBlock = 512;
+
+    auto pipePtr = std::make_unique<pulsedsp::DSPPipeline>();
+    auto& pipe = *pipePtr;
+    pipe.setSampleRate(kSr);
+    pipe.setSpeed(1.0f);
+    pipe.setCompressorBypass(false);
+    pipe.setEQBypass(false);
+    pipe.setEQBandGain(0, 6.0f);
+    pipe.setEQBandGain(5, 6.0f);
+    pipe.setLimiterEnabled(true);
+    pipe.setBassMonoHz(120.0f);
+    pipe.setCrossfeedLevel(0.5f);
+    pipe.setAutoGainMatch(true);
+    pipe.setGlobalBypass(false);
+    pipe.resetDSPState();
+
+    // 1) Poison input block with NaN, +/-Inf, +/-1e12, and subnormals.
+    std::vector<float> toxic(kBlock * 2, 0.0f);
+    const float qnan = std::numeric_limits<float>::quiet_NaN();
+    const float pinf = std::numeric_limits<float>::infinity();
+    const float ninf = -std::numeric_limits<float>::infinity();
+    for (size_t i = 0; i < kBlock; ++i) {
+        float v = 0.0f;
+        switch (i % 7) {
+            case 0: v = qnan; break;
+            case 1: v = pinf; break;
+            case 2: v = ninf; break;
+            case 3: v = 1e12f; break;
+            case 4: v = -1e12f; break;
+            case 5: v = 1e-38f; break;
+            default: v = -1e-40f; break;
+        }
+        toxic[i * 2] = v;
+        toxic[i * 2 + 1] = -v;
+    }
+
+    std::vector<float> out(kBlock * 2, 123.0f);
+    double consumed = 0.0;
+    pipe.ringBuffer().write(toxic.data(), kBlock);
+    const size_t nToxic = pipe.processFull(out.data(), kBlock, consumed);
+    assert(nToxic == kBlock);
+    assert(allFinite(out));
+
+    // 2) Partial underrun: write only 37 frames, ask for 512.
+    std::vector<float> tiny(37 * 2, 0.25f);
+    pipe.ringBuffer().write(tiny.data(), 37);
+    std::fill(out.begin(), out.end(), 99.0f);
+    const size_t nPartial = pipe.processFull(out.data(), kBlock, consumed);
+    assert(nPartial == 37);
+    assert(allFinite(out));
+
+    // 3) Full underrun must zero-fill output buffer completely.
+    std::fill(out.begin(), out.end(), 77.0f);
+    const size_t nEmpty = pipe.processFull(out.data(), kBlock, consumed);
+    assert(nEmpty == 0);
+    for (float v : out) {
+        assert(v == 0.0f);
+    }
+
+    // 4) Feed clean 1 kHz sine and confirm pipeline recovers cleanly with finite, non-zero RMS.
+    std::vector<float> clean(kBlock * 2, 0.0f);
+    for (size_t i = 0; i < kBlock; ++i) {
+        const float s = static_cast<float>(0.3 * std::sin(2.0 * kPi * 1000.0 * static_cast<double>(i) / kSr));
+        clean[i * 2] = s;
+        clean[i * 2 + 1] = s;
+    }
+    double sumSq = 0.0;
+    for (int blk = 0; blk < 6; ++blk) {
+        pipe.ringBuffer().write(clean.data(), kBlock);
+        const size_t n = pipe.processFull(out.data(), kBlock, consumed);
+        assert(n == kBlock);
+        assert(allFinite(out));
+        if (blk == 5) {
+            for (size_t i = 0; i < n * 2; ++i) {
+                sumSq += static_cast<double>(out[i]) * static_cast<double>(out[i]);
+            }
+        }
+    }
+    const double rms = std::sqrt(sumSq / static_cast<double>(kBlock * 2));
+    assert(std::isfinite(rms) && rms > 0.05);
+}
+
+void testIntegrationStagedRenderAndCAPI() {
+    std::printf("[TEST] Integration: staged render parity & C API...\n");
+    constexpr double kSr = 48000.0;
+    constexpr size_t kBlock = 512;
+
+    auto pFullPtr = std::make_unique<pulsedsp::DSPPipeline>();
+    auto pStagedPtr = std::make_unique<pulsedsp::DSPPipeline>();
+    auto configure = [](pulsedsp::DSPPipeline& p) {
+        p.setSampleRate(kSr);
+        p.setSpeed(1.12f);
+        p.setReplayGainDb(-1.5f);
+        p.setCompressorBypass(false);
+        p.setCompressorPreset(pulsedsp::CompressorPreset::WarmGlue);
+        p.setCompressorOutputGainDb(1.2f);
+        p.setEQBypass(false);
+        p.setEQBandGain(1, 3.0f);
+        p.setEQBandGain(7, -2.0f);
+        p.setStereoWidth(1.25f);
+        p.setLimiterEnabled(true);
+        p.setBassMonoHz(110.0f);
+        p.setCrossfeedLevel(0.35f);
+        p.setBalanceDb(0.75f);
+        p.setAutoGainMatch(true);
+        p.setPeakMeterEnabled(true);
+        p.setGlobalBypass(false);
+        p.resetDSPState();
+    };
+    configure(*pFullPtr);
+    configure(*pStagedPtr);
+
+    std::vector<float> src(kBlock * 4, 0.0f);
+    for (size_t i = 0; i < kBlock * 2; ++i) {
+        const float s = static_cast<float>(0.4 * std::sin(2.0 * kPi * 330.0 * static_cast<double>(i) / kSr));
+        src[i * 2] = s;
+        src[i * 2 + 1] = -s * 0.8f;
+    }
+
+    std::vector<float> outFull(kBlock * 2, 0.0f);
+    std::vector<float> outStaged(kBlock * 2, 0.0f);
+    for (int blk = 0; blk < 12; ++blk) {
+        if (blk == 8) {
+            pFullPtr->setGlobalBypass(true);
+            pStagedPtr->setGlobalBypass(true);
+        } else if (blk == 10) {
+            pFullPtr->setGlobalBypass(false);
+            pStagedPtr->setGlobalBypass(false);
+        }
+        pFullPtr->ringBuffer().write(src.data(), kBlock * 2);
+        pStagedPtr->ringBuffer().write(src.data(), kBlock * 2);
+
+        double cFull = 0.0;
+        const size_t nFull = pFullPtr->processFull(outFull.data(), kBlock, cFull);
+
+        double cStaged = 0.0;
+        const size_t nStaged = pStagedPtr->renderPreCompressor(outStaged.data(), kBlock, cStaged);
+        if (nStaged > 0) {
+            float drySumSq = 0.0f;
+            if (!pStagedPtr->beginAutoGainMatchBlock(outStaged.data(), kBlock, drySumSq)) {
+                pStagedPtr->processBuiltInCompressor(outStaged.data(), kBlock);
+                pStagedPtr->processPostCompressor(outStaged.data(), kBlock);
+                pStagedPtr->endAutoGainMatchBlock(outStaged.data(), kBlock, drySumSq);
+            }
+        }
+
+        assert(nFull == nStaged);
+        assert(std::fabs(cFull - cStaged) < 1e-6);
+        for (size_t i = 0; i < kBlock * 2; ++i) {
+            assert(std::fabs(outFull[i] - outStaged[i]) < 1e-5f);
+        }
+    }
+
+    // C API null-handle safety
+    assert(pulse_dsp_ring_available_read(nullptr) == 0);
+    assert(pulse_dsp_ring_available_write(nullptr) == 0);
+    assert(pulse_dsp_ring_write(nullptr, src.data(), 16) == 0);
+    assert(pulse_dsp_process_full(nullptr, outFull.data(), 16, nullptr) == 0);
+    assert(pulse_dsp_get_compressor_gr_db(nullptr) == 0.0f);
+    assert(pulse_dsp_get_output_peak_db(nullptr) <= -90.0f);
+    pulse_dsp_set_speed(nullptr, 1.0f);
+    pulse_dsp_set_replay_gain_db(nullptr, 0.0f);
+    pulse_dsp_set_compressor_bypass(nullptr, 0);
+    pulse_dsp_set_compressor_preset(nullptr, 0);
+    pulse_dsp_set_compressor_params(nullptr, -18.0f, 3.0f, 10.0f, 80.0f, 0.5f);
+    pulse_dsp_set_compressor_output_db(nullptr, 0.0f);
+    pulse_dsp_set_compressor_makeup_db(nullptr, 0.0f);
+    pulse_dsp_set_compressor_sidechain_hpf_hz(nullptr, 120.0f);
+    pulse_dsp_set_post_eq_output_db(nullptr, 0.0f);
+    pulse_dsp_set_eq_bypass(nullptr, 0);
+    pulse_dsp_set_eq_band(nullptr, 0, 0.0f);
+    pulse_dsp_set_global_bypass(nullptr, 0);
+    pulse_dsp_set_limiter_enabled(nullptr, 1);
+    pulse_dsp_set_stereo_width(nullptr, 1.0f);
+    pulse_dsp_set_bass_mono_hz(nullptr, 0.0f);
+    pulse_dsp_set_balance_db(nullptr, 0.0f);
+    pulse_dsp_set_crossfeed_level(nullptr, 0.0f);
+    pulse_dsp_set_auto_gain_match(nullptr, 0);
+    pulse_dsp_set_peak_meter_enabled(nullptr, 0);
+    pulse_dsp_ring_clear(nullptr);
+    pulse_dsp_reset(nullptr);
+    pulse_dsp_set_sample_rate(nullptr, 48000.0);
+    pulse_dsp_destroy(nullptr);
+
+    // C API end-to-end DSP pipeline smoke test
+    PulseDSPHandle h = pulse_dsp_create(48000.0);
+    assert(h != nullptr);
+    pulse_dsp_set_speed(h, 1.0f);
+    pulse_dsp_set_replay_gain_db(h, -1.0f);
+    pulse_dsp_set_compressor_bypass(h, 0);
+    pulse_dsp_set_compressor_preset(h, 0);
+    pulse_dsp_set_compressor_output_db(h, 0.5f);
+    pulse_dsp_set_eq_bypass(h, 0);
+    pulse_dsp_set_eq_band(h, 2, 2.0f);
+    pulse_dsp_set_limiter_enabled(h, 1);
+    pulse_dsp_set_peak_meter_enabled(h, 1);
+    assert(pulse_dsp_ring_write(h, src.data(), kBlock) == kBlock);
+    double cApiConsumed = 0.0;
+    assert(pulse_dsp_process_full(h, outFull.data(), kBlock, &cApiConsumed) == kBlock);
+    assert(std::fabs(cApiConsumed - static_cast<double>(kBlock)) < 1e-6);
+    assert(allFinite(outFull));
+    assert(std::isfinite(pulse_dsp_get_output_peak_db(h)));
+    pulse_dsp_destroy(h);
+
+    // C API loudness meter & null safety
+    assert(pulse_loudness_get_integrated_lufs(nullptr) <= -99.0f);
+    assert(pulse_loudness_get_sample_peak(nullptr) == 0.0f);
+    pulse_loudness_reset(nullptr);
+    pulse_loudness_process(nullptr, src.data(), kBlock);
+    pulse_loudness_destroy(nullptr);
+    PulseLoudnessMeterHandle lm = pulse_loudness_create(48000.0);
+    assert(lm != nullptr);
+    for (int i = 0; i < 60; ++i) {
+        pulse_loudness_process(lm, src.data(), kBlock * 2);
+    }
+    const float lufs = pulse_loudness_get_integrated_lufs(lm);
+    const float peak = pulse_loudness_get_sample_peak(lm);
+    assert(std::isfinite(lufs) && lufs > -40.0f && lufs < 0.0f);
+    assert(peak > 0.3f && peak < 0.5f);
+    const float gainDb = pulse_loudness_compute_gain_db(lufs, peak, -14.0f, 0.0f);
+    assert(std::isfinite(gainDb));
+    pulse_loudness_destroy(lm);
+
+    // C API LRC parser
+    PulseLrcDocumentC doc = pulse_lrc_parse("[00:01.50]Hello\n[00:03.00]World\n");
+    assert(doc.has_synced_timestamps == 1);
+    assert(doc.line_count == 2);
+    assert(doc.lines[0].time_ms == 1500);
+    pulse_lrc_free(doc);
+    PulseLrcDocumentC nullDoc = pulse_lrc_parse(nullptr);
+    assert(nullDoc.line_count == 0);
+    pulse_lrc_free(nullDoc);
+}
+
+void testIntegrationConcurrentSPSCProducerConsumer() {
+    std::printf("[TEST] Integration: concurrent SPSC producer/consumer...\n");
+    constexpr double kSr = 48000.0;
+    constexpr size_t kTotalFrames = 120000;
+    constexpr size_t kConsumeBlock = 256;
+
+    std::vector<float> source(kTotalFrames * 2, 0.0f);
+    for (size_t i = 0; i < kTotalFrames; ++i) {
+        const float s = static_cast<float>(0.35 * std::sin(2.0 * kPi * 523.25 * static_cast<double>(i) / kSr));
+        source[i * 2] = s;
+        source[i * 2 + 1] = s;
+    }
+    std::vector<float> out(kConsumeBlock * 2, 0.0f);
+
+    auto pipePtr = std::make_unique<pulsedsp::DSPPipeline>();
+    auto& pipe = *pipePtr;
+    pipe.setSampleRate(kSr);
+    pipe.setSpeed(1.0f);
+    pipe.setCompressorBypass(false);
+    pipe.setEQBypass(false);
+    pipe.setEQBandGain(3, 2.0f);
+    pipe.setLimiterEnabled(true);
+    pipe.resetDSPState();
+
+    // Warm up dirty flags before starting concurrent zero-alloc run.
+    double warmConsumed = 0.0;
+    pipe.ringBuffer().write(source.data(), kConsumeBlock);
+    pipe.processFull(out.data(), kConsumeBlock, warmConsumed);
+    pipe.ringBuffer().clear();
+    pipe.resetDSPState();
+
+    std::atomic<bool> startFlag{false};
+    std::atomic<bool> producerDone{false};
+    std::atomic<size_t> totalWritten{0};
+    std::atomic<size_t> totalProduced{0};
+    std::atomic<bool> foundNonFinite{false};
+
+    std::thread producer([&]() {
+        while (!startFlag.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        const size_t chunkSizes[] = {17, 113, 512, 1024};
+        size_t written = 0;
+        size_t idx = 0;
+        while (written < kTotalFrames) {
+            const size_t want = std::min(chunkSizes[idx & 3], kTotalFrames - written);
+            const size_t w = pipe.ringBuffer().write(source.data() + written * 2, want);
+            if (w == 0) {
+                std::this_thread::yield();
+                continue;
+            }
+            written += w;
+            ++idx;
+        }
+        totalWritten.store(written, std::memory_order_release);
+        producerDone.store(true, std::memory_order_release);
+    });
+
+    std::thread consumer([&]() {
+        while (!startFlag.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        size_t producedSum = 0;
+        double consumed = 0.0;
+        while (!producerDone.load(std::memory_order_acquire) ||
+               pipe.ringBuffer().availableRead() > 0) {
+            const size_t n = pipe.processFull(out.data(), kConsumeBlock, consumed);
+            if (n == 0) {
+                std::this_thread::yield();
+                continue;
+            }
+            for (size_t i = 0; i < n * 2; ++i) {
+                if (!std::isfinite(out[i])) {
+                    foundNonFinite.store(true, std::memory_order_relaxed);
+                }
+            }
+            producedSum += n;
+        }
+        totalProduced.store(producedSum, std::memory_order_release);
+    });
+
+    // Both threads are created and using pre-allocated buffers: check zero heap allocations across the run.
+    gAllocCount.store(0, std::memory_order_relaxed);
+    gCountAllocs.store(true, std::memory_order_seq_cst);
+    startFlag.store(true, std::memory_order_release);
+
+    producer.join();
+    consumer.join();
+    gCountAllocs.store(false, std::memory_order_seq_cst);
+
+    assert(gAllocCount.load(std::memory_order_relaxed) == 0);
+    assert(!foundNonFinite.load(std::memory_order_relaxed));
+    assert(totalWritten.load(std::memory_order_relaxed) == kTotalFrames);
+    assert(totalProduced.load(std::memory_order_relaxed) == kTotalFrames);
+}
+
+void testLoudnessMeterEdgeCases() {
+    std::printf("[TEST] Integration: LoudnessMeter edge cases...\n");
+    constexpr double kSr = 48000.0;
+
+    // 1) Pure digital silence
+    {
+        pulsedsp::LoudnessMeter m(kSr);
+        std::vector<float> silence(static_cast<size_t>(kSr) * 2, 0.0f);
+        m.process(silence.data(), static_cast<size_t>(kSr));
+        assert(m.integratedLufs() <= pulsedsp::LoudnessMeter::kMinValidLufs + 0.1f);
+        assert(m.samplePeak() == 0.0f);
+    }
+
+    // 2) Short audio (< 400 ms gating block)
+    {
+        pulsedsp::LoudnessMeter m(kSr);
+        constexpr size_t kShort = 12000; // 250 ms @ 48 kHz
+        std::vector<float> shortTone(kShort * 2, 0.2f);
+        m.process(shortTone.data(), kShort);
+        assert(m.integratedLufs() <= pulsedsp::LoudnessMeter::kMinValidLufs + 0.1f);
+    }
+
+    // 3) Chunk-size invariance across prime chunk sizes
+    {
+        constexpr size_t kLen = 96000; // 2.0 s @ 48 kHz
+        std::vector<float> tone(kLen * 2, 0.0f);
+        for (size_t i = 0; i < kLen; ++i) {
+            const float s = static_cast<float>(0.25 * std::sin(2.0 * kPi * 997.0 * static_cast<double>(i) / kSr));
+            tone[i * 2] = s;
+            tone[i * 2 + 1] = s * 0.8f;
+        }
+        pulsedsp::LoudnessMeter ref(kSr);
+        ref.process(tone.data(), kLen);
+
+        pulsedsp::LoudnessMeter chunked(kSr);
+        const size_t primes[] = {1, 7, 13, 257, 1009, 4800};
+        size_t off = 0;
+        size_t idx = 0;
+        while (off < kLen) {
+            const size_t n = std::min(primes[idx % 6], kLen - off);
+            chunked.process(tone.data() + off * 2, n);
+            off += n;
+            ++idx;
+        }
+        assert(std::fabs(ref.integratedLufs() - chunked.integratedLufs()) < 1e-4f);
+        assert(std::fabs(ref.samplePeak() - chunked.samplePeak()) < 1e-6f);
+    }
+
+    // 4) NaN / Inf resilience
+    {
+        pulsedsp::LoudnessMeter m(kSr);
+        std::vector<float> buf(48000 * 2, 0.2f);
+        buf[100] = std::numeric_limits<float>::quiet_NaN();
+        buf[101] = std::numeric_limits<float>::infinity();
+        buf[200] = -std::numeric_limits<float>::infinity();
+        m.process(buf.data(), 48000);
+        assert(std::isfinite(m.integratedLufs()));
+        assert(std::isfinite(m.samplePeak()));
+    }
+
+    // 5) Mid-stream sample rate changes
+    {
+        pulsedsp::LoudnessMeter m(44100.0);
+        const double rates[] = {44100.0, 48000.0, 96000.0};
+        for (double r : rates) {
+            m.setSampleRate(r);
+            m.reset();
+            const size_t frames = static_cast<size_t>(r);
+            std::vector<float> tone(frames * 2, 0.0f);
+            for (size_t i = 0; i < frames; ++i) {
+                const float s = static_cast<float>(0.2 * std::sin(2.0 * kPi * 1000.0 * static_cast<double>(i) / r));
+                tone[i * 2] = s;
+                tone[i * 2 + 1] = s;
+            }
+            m.process(tone.data(), frames);
+            const float lufs = m.integratedLufs();
+            assert(std::isfinite(lufs) && std::fabs(lufs - (-14.0f)) < 0.25f);
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1009,6 +1744,14 @@ int main() {
     testStereoWidth();
     testLoudnessMeter();
     testBassMonoBalanceCrossfeedAndGainMatch();
+    testDenormalProtectionAndZeroAllocation();
+    testClickFreeBypassAndRateSmoothing();
+    testIntegrationSampleRateAndOddBlockSizes();
+    testIntegrationNaNInfAndUnderrunRecovery();
+    testIntegrationStagedRenderAndCAPI();
+    testIntegrationConcurrentSPSCProducerConsumer();
+    testLoudnessMeterEdgeCases();
+    benchmarkPipeline10Min48kHz();
     std::printf("All CoreDSP unit tests passed.\n");
     return 0;
 }

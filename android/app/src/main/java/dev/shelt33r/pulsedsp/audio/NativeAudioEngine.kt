@@ -251,8 +251,23 @@ class NativeAudioEngine(
 
     fun loudnessCreate(sampleRate: Double): Long = nativeLoudnessCreate(sampleRate)
     fun loudnessDestroy(handle: Long) { if (handle != 0L) nativeLoudnessDestroy(handle) }
+    fun loudnessSetSampleRate(handle: Long, sampleRate: Double) {
+        if (handle != 0L && sampleRate >= 8000.0) nativeLoudnessSetSampleRate(handle, sampleRate)
+    }
     fun loudnessProcess(handle: Long, pcmInterleaved: FloatArray, frames: Int) {
         if (handle != 0L && frames > 0) nativeLoudnessProcess(handle, pcmInterleaved, frames)
+    }
+    fun loudnessProcessDirect(
+        handle: Long,
+        buffer: java.nio.ByteBuffer,
+        offsetBytes: Int,
+        sizeBytes: Int,
+        channels: Int,
+        isFloat: Boolean
+    ) {
+        if (handle != 0L && buffer.isDirect && offsetBytes >= 0 && sizeBytes > 0 && channels > 0) {
+            nativeLoudnessProcessDirect(handle, buffer, offsetBytes, sizeBytes, channels, isFloat)
+        }
     }
     fun loudnessGetIntegratedLufs(handle: Long): Float =
         if (handle != 0L) nativeLoudnessGetIntegratedLufs(handle) else -100f
@@ -343,7 +358,16 @@ class NativeAudioEngine(
     private external fun nativeSetFadeMultiplier(handle: Long, multiplier: Float)
     private external fun nativeLoudnessCreate(sampleRate: Double): Long
     private external fun nativeLoudnessDestroy(handle: Long)
+    private external fun nativeLoudnessSetSampleRate(handle: Long, sampleRate: Double)
     private external fun nativeLoudnessProcess(handle: Long, pcmInterleaved: FloatArray, frames: Int)
+    private external fun nativeLoudnessProcessDirect(
+        handle: Long,
+        buffer: java.nio.ByteBuffer,
+        offsetBytes: Int,
+        sizeBytes: Int,
+        channels: Int,
+        isFloat: Boolean
+    )
     private external fun nativeLoudnessGetIntegratedLufs(handle: Long): Float
     private external fun nativeLoudnessGetSamplePeak(handle: Long): Float
     private external fun nativeLoudnessComputeGainDb(lufs: Float, samplePeak: Float, targetLufs: Float, preampDb: Float): Float

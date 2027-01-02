@@ -936,6 +936,7 @@ private struct OutputPeakHeadroomMeterView: View {
                         .fill(barColor)
                         .frame(width: max(0, geo.size.width * fraction))
                 }
+                .drawingGroup()
             }
             .frame(height: 6)
         }
@@ -962,11 +963,16 @@ private struct OutputPeakHeadroomMeterView: View {
 }
 
 private struct CompressorGainReductionMeterView: View {
+    @Environment(\.scenePhase) private var scenePhase
     let active: Bool
     var label: String = "Gain Reduction"
     let readGrDb: () -> Float
 
     @State private var grDb: Float = 0.0
+
+    private var shouldPoll: Bool {
+        active && scenePhase == .active
+    }
 
     var body: some View {
         let fraction = CGFloat(min(1.0, max(0.0, -grDb / 24.0)))
@@ -990,13 +996,14 @@ private struct CompressorGainReductionMeterView: View {
                             .frame(width: geo.size.width * fraction)
                     }
                 }
+                .drawingGroup()
             }
             .frame(height: 6)
         }
         .padding(.vertical, 4)
         // Zero-idle-cost: only polls while sheet is open, params expanded, un-bypassed, playing & active.
-        .task(id: active) {
-            guard active else {
+        .task(id: shouldPoll) {
+            guard shouldPoll else {
                 grDb = 0.0
                 return
             }

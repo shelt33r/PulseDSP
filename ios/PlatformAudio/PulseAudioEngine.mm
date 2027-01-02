@@ -1,6 +1,7 @@
 #import "PulseAudioEngine.h"
 #import "AUv3LifecycleGuard.h"
 #import "PulseDSP/DSPPipeline.hpp"
+#import "PulseDSP/DenormalGuard.hpp"
 
 #import <Accelerate/Accelerate.h>
 #import <AudioUnit/AudioUnit.h>
@@ -568,6 +569,7 @@ static OSStatus PulseAudioEngineRenderRT(PulseAudioEngine * __unsafe_unretained 
             flag.store(false, std::memory_order_release);
         }
     } guard(engine->_inRenderCallback);
+    pulsedsp::ScopedNoDenormals noDenormals;
 
     const UInt32 capL = ioData->mBuffers[0].mDataByteSize / sizeof(float);
     const UInt32 capR = ioData->mBuffers[1].mDataByteSize / sizeof(float);

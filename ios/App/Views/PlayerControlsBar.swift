@@ -36,6 +36,7 @@ struct PlayerProgressSectionView: View {
                         .fill(accentColor.opacity(0.95))
                         .frame(width: max(4, geo.size.width * pct), height: isDraggingSlider ? 7 : 4.5)
                 }
+                .drawingGroup()
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(

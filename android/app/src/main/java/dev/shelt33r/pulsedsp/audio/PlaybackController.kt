@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.PulseDatabase
 import dev.shelt33r.pulsedsp.library.ReplayGainManager
@@ -38,6 +40,7 @@ enum class RepeatMode(val rawValue: Int) {
     }
 }
 
+@Immutable
 data class AudioDiagnostics(
     val hardwareSampleRate: Double = 48000.0,
     val sourceSampleRate: Double = 44100.0,
@@ -46,6 +49,7 @@ data class AudioDiagnostics(
     val audioSessionId: Int = 0
 )
 
+@Immutable
 data class PlaybackAnchor(
     val positionMs: Long = 0L,
     val anchorNanos: Long = System.nanoTime(),
@@ -55,6 +59,7 @@ data class PlaybackAnchor(
     val outputLatencyMs: Double = 0.0
 )
 
+@Stable
 class PlaybackController(
     private val context: Context,
     private val library: LibraryManager,

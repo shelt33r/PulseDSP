@@ -1,5 +1,7 @@
 package dev.shelt33r.pulsedsp.library
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -9,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+@Immutable
 data class ResolvedPlaylistItem(
     val position: Int,
     val trackId: String,
@@ -19,6 +22,7 @@ data class ResolvedPlaylistItem(
     val isAvailable: Boolean get() = track != null
 }
 
+@Immutable
 data class PlaylistModel(
     val entity: PlaylistEntity,
     val items: List<ResolvedPlaylistItem>
@@ -26,6 +30,7 @@ data class PlaylistModel(
     val availableTracks: List<Track> get() = items.mapNotNull { it.track }
 }
 
+@Stable
 class PlaylistManager(
     private val dao: PlaylistDao
 ) {

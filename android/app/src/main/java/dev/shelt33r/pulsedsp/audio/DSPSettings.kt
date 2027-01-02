@@ -1,6 +1,7 @@
 package dev.shelt33r.pulsedsp.audio
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,6 +36,7 @@ enum class PulseFxCompatMode(val rawValue: Int) {
     }
 }
 
+@Immutable
 data class CompressorPresetParams(
     val thresholdDb: Float,
     val ratio: Float,
@@ -62,6 +64,7 @@ enum class BuiltInCompressorPreset(val rawValue: Int, val title: String) {
     }
 }
 
+@Immutable
 data class DSPSettings(
     val speed: Float = 1.00f,
     val compressorPreset: BuiltInCompressorPreset = BuiltInCompressorPreset.ROUGH_RIDER_PUNCH,

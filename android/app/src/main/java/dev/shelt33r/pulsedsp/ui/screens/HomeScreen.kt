@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,12 +97,12 @@ fun HomeScreen(
     onOpenPlaylist: (title: String, tracks: List<Track>) -> Unit
 ) {
     val s = LocalStrings.current
-    val tracks by library.tracks.collectAsState()
-    val scanProgress by library.scanProgress.collectAsState()
-    val currentTrack by playback.currentTrack.collectAsState()
-    val isPlaying by playback.isPlaying.collectAsState()
+    val tracks by library.tracks.collectAsStateWithLifecycle()
+    val scanProgress by library.scanProgress.collectAsStateWithLifecycle()
+    val currentTrack by playback.currentTrack.collectAsStateWithLifecycle()
+    val isPlaying by playback.isPlaying.collectAsStateWithLifecycle()
 
-    val homeMixRevision by library.homeMixRevision.collectAsState()
+    val homeMixRevision by library.homeMixRevision.collectAsStateWithLifecycle()
     val dailyMix = remember(tracks) { library.dailyMixTracks(tracks) }
     val playedTrackCount = remember(tracks) { tracks.count { it.playCount > 0 } }
     val topArtist = remember(homeMixRevision, tracks.isEmpty()) { library.sessionTopArtistMix(tracks) }
@@ -250,14 +251,18 @@ fun HomeScreen(
                                 key = { it.id },
                                 contentType = { "track" }
                             ) { track ->
+                                val isCurrent = currentTrack?.id == track.id
+                                val onCardClick = remember(track.id, isCurrent, quickStartTracks) {
+                                    {
+                                        if (isCurrent) playback.togglePlayPause()
+                                        else playback.playTrack(track, quickStartTracks.items)
+                                    }
+                                }
                                 QuickStartTrackCard(
                                     library = library,
                                     track = track,
-                                    isNowPlaying = currentTrack?.id == track.id && isPlaying,
-                                    onClick = {
-                                        if (currentTrack?.id == track.id) playback.togglePlayPause()
-                                        else playback.playTrack(track, quickStartTracks.items)
-                                    }
+                                    isNowPlaying = isCurrent && isPlaying,
+                                    onClick = onCardClick
                                 )
                             }
                         }
@@ -453,12 +458,13 @@ fun HomeScreen(
                                     key = { it.artist },
                                     contentType = { "artist" }
                                 ) { artistMix ->
+                                    val onArtistClick = remember(artistMix.artist, onOpenPlaylist) {
+                                        { onOpenPlaylist(artistMix.artist, artistMix.tracks) }
+                                    }
                                     TopArtistCircleCard(
                                         library = library,
                                         artistMix = artistMix,
-                                        onClick = {
-                                            onOpenPlaylist(artistMix.artist, artistMix.tracks)
-                                        }
+                                        onClick = onArtistClick
                                     )
                                 }
                             }
@@ -512,15 +518,19 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         row.forEach { track ->
+                            val isCurrent = currentTrack?.id == track.id
+                            val onRecentClick = remember(track.id, isCurrent, recent) {
+                                {
+                                    if (isCurrent) playback.togglePlayPause()
+                                    else playback.playTrack(track, recent)
+                                }
+                            }
                             RecentTrackCard(
                                 library = library,
                                 track = track,
-                                isNowPlaying = currentTrack?.id == track.id && isPlaying,
+                                isNowPlaying = isCurrent && isPlaying,
                                 modifier = Modifier.weight(1f),
-                                onClick = {
-                                    if (currentTrack?.id == track.id) playback.togglePlayPause()
-                                    else playback.playTrack(track, recent)
-                                }
+                                onClick = onRecentClick
                             )
                         }
                         repeat(recentCols - row.size) {

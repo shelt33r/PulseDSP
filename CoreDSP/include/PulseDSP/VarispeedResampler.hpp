@@ -18,6 +18,7 @@ public:
 
     VarispeedResampler() noexcept;
 
+    void setSampleRate(double sampleRate) noexcept;
     void reset() noexcept;
 
     /// Render `outFrames` stereo interleaved frames from `ring` at `rate`.
@@ -31,6 +32,11 @@ public:
 
 private:
     static float hermite4(float xm1, float x0, float x1, float x2, float t) noexcept;
+
+    double sampleRate_{48000.0};
+    float rateSmoothCoeff_{0.002971f}; // ~7 ms one-pole @ 48 kHz
+    float smoothedRate_{1.0f};
+    bool rateInitialized_{false};
 
     // 4-frame stereo history tail from the previous callback for seamless boundary interpolation.
     std::array<float, 4 * 2> hist_{};

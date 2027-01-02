@@ -195,18 +195,21 @@ struct ArtworkImageView: View {
 
     @State private var loadedImage: UIImage? = nil
 
-    private var isThumbnail: Bool {
-        (size ?? 80) <= 64
+    private var targetPixelBucket: Int? {
+        guard let size = size else { return 384 } // Cards/collages without fixed size
+        if size <= 72 { return 160 }
+        if size <= 220 { return 384 }
+        return nil // Full-resolution artwork (e.g., FullPlayerView)
     }
 
     private var cacheKey: String {
-        "\(track?.artworkFileName ?? "")_\(isThumbnail ? "t" : "f")"
+        "\(track?.artworkFileName ?? "")_\(targetPixelBucket.map { "t\($0)" } ?? "f")"
     }
 
     var body: some View {
-        let cached: UIImage? = isThumbnail
-            ? library.cachedThumbnail(for: track)
-            : library.cachedArtwork(for: track)
+        let bucket = targetPixelBucket
+        let cached: UIImage? = bucket.map { library.cachedThumbnail(for: track, maxPixelSize: $0) }
+            ?? (bucket == nil ? library.cachedArtwork(for: track) : nil)
         let uiImage = cached ?? loadedImage
 
         Group {
@@ -238,9 +241,12 @@ struct ArtworkImageView: View {
                 loadedImage = cached
                 return
             }
-            let img = isThumbnail
-                ? await library.loadThumbnailAsync(for: track)
-                : await library.loadArtworkAsync(for: track)
+            let img: UIImage?
+            if let bucket = bucket {
+                img = await library.loadThumbnailAsync(for: track, maxPixelSize: bucket)
+            } else {
+                img = await library.loadArtworkAsync(for: track)
+            }
             if !Task.isCancelled {
                 loadedImage = img
             }
@@ -467,6 +473,50 @@ struct ScanProgressCardView: View {
     }
 }
 
+private struct TrackRowContentView: View, Equatable {
+    let track: Track
+    let isActive: Bool
+    let isRowPlaying: Bool
+
+    static func == (lhs: TrackRowContentView, rhs: TrackRowContentView) -> Bool {
+        lhs.track == rhs.track &&
+        lhs.isActive == rhs.isActive &&
+        lhs.isRowPlaying == rhs.isRowPlaying
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ArtworkImageView(track: track, cornerRadius: 8, size: 50)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(track.title)
+                        .font(PulseTheme.listTitleFont)
+                        .foregroundColor(isActive ? PulseTheme.accent : .white)
+                        .lineLimit(1)
+
+                    if isRowPlaying {
+                        Image(systemName: "speaker.wave.2.fill")
+                            .font(.system(size: 12))
+                            .foregroundColor(PulseTheme.accent)
+                    }
+                }
+
+                Text(track.artist)
+                    .font(PulseTheme.listSubtitleFont)
+                    .foregroundColor(PulseTheme.secondaryText)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            Text(Track.formatDuration(track.duration))
+                .font(Font.system(size: 13, weight: .medium).monospacedDigit())
+                .foregroundColor(PulseTheme.secondaryText)
+        }
+    }
+}
+
 struct TrackRowView: View {
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var playback: PlaybackController
@@ -486,34 +536,15 @@ struct TrackRowView: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            ArtworkImageView(track: track, cornerRadius: 8, size: 50)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(track.title)
-                        .font(PulseTheme.listTitleFont)
-                        .foregroundColor(isActive ? PulseTheme.accent : .white)
-                        .lineLimit(1)
-
-                    if isActive && playback.isPlaying {
-                        Image(systemName: "speaker.wave.2.fill")
-                            .font(.system(size: 12))
-                            .foregroundColor(PulseTheme.accent)
-                    }
-                }
-
-                Text(track.artist)
-                    .font(PulseTheme.listSubtitleFont)
-                    .foregroundColor(PulseTheme.secondaryText)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-
-            Text(Track.formatDuration(track.duration))
-                .font(Font.system(size: 13, weight: .medium).monospacedDigit())
-                .foregroundColor(PulseTheme.secondaryText)
+        let active = isActive
+        let rowPlaying = active && playback.isPlaying
+        HStack(spacing: 0) {
+            TrackRowContentView(
+                track: track,
+                isActive: active,
+                isRowPlaying: rowPlaying
+            )
+            .equatable()
 
             Menu {
                 Button {

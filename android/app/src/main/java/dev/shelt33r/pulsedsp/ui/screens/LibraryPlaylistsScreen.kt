@@ -43,12 +43,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,9 +88,9 @@ fun LibraryPlaylistsScreen(
 ) {
     val s = LocalStrings.current
     val context = LocalContext.current
-    val tracks by library.tracks.collectAsState()
-    val playlists by playlistManager.playlists.collectAsState()
-    val itemsMap by playlistManager.itemsByPlaylist.collectAsState()
+    val tracks by library.tracks.collectAsStateWithLifecycle()
+    val playlists by playlistManager.playlists.collectAsStateWithLifecycle()
+    val itemsMap by playlistManager.itemsByPlaylist.collectAsStateWithLifecycle()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -185,7 +185,7 @@ fun LibraryPlaylistsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (importSummary != null) {
-                item {
+                item(key = "import_summary", contentType = "banner") {
                     Text(
                         text = importSummary!!,
                         fontSize = 13.5.sp,
@@ -197,7 +197,7 @@ fun LibraryPlaylistsScreen(
             }
 
             if (playlists.isEmpty()) {
-                item {
+                item(key = "empty_playlists", contentType = "empty") {
                     Column(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(PulseTheme.CardSurface).padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -213,7 +213,7 @@ fun LibraryPlaylistsScreen(
                     }
                 }
             } else {
-                item {
+                item(key = "playlists_card", contentType = "playlists_card") {
                     Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PulseTheme.CardSurface)) {
                         playlists.forEachIndexed { idx, pl ->
                             if (idx > 0) HorizontalDivider(color = PulseTheme.DividerColor, modifier = Modifier.padding(start = 52.dp))
@@ -311,9 +311,9 @@ fun PlaylistDetailScreen(
 ) {
     val s = LocalStrings.current
     val context = LocalContext.current
-    val tracks by library.tracks.collectAsState()
-    val playlists by playlistManager.playlists.collectAsState()
-    val itemsMap by playlistManager.itemsByPlaylist.collectAsState()
+    val tracks by library.tracks.collectAsStateWithLifecycle()
+    val playlists by playlistManager.playlists.collectAsStateWithLifecycle()
+    val itemsMap by playlistManager.itemsByPlaylist.collectAsStateWithLifecycle()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val playlist = playlists.firstOrNull { it.id == playlistId }
@@ -619,9 +619,9 @@ private fun PlaylistTrackRowItem(
     onEditLyrics: () -> Unit,
     onOpenDSP: () -> Unit
 ) {
-    val currentTrack by playback.currentTrack.collectAsState()
+    val currentTrack by playback.currentTrack.collectAsStateWithLifecycle()
     val isActive = currentTrack?.id == track.id
-    val isPlaying by playback.isPlaying.collectAsState()
+    val isPlaying by playback.isPlaying.collectAsStateWithLifecycle()
 
     TrackRow(
         library = library,

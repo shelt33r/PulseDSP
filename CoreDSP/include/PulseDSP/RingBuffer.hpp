@@ -98,13 +98,30 @@ public:
         return toDiscard;
     }
 
-    /// Consumer: read `frames` interleaved stereo samples and advance readPos.
+    /// Consumer: read `frames` interleaved stereo samples and advance readPos in a single pass.
     size_t read(float* dst, size_t frames) noexcept {
-        const size_t readCount = peek(dst, frames);
-        if (readCount > 0) {
-            discard(readCount);
+        if (!dst || frames == 0) {
+            return 0;
         }
-        return readCount;
+        const uint64_t w = writePos_.load(std::memory_order_acquire);
+        const uint64_t r = readPos_.load(std::memory_order_relaxed);
+        const size_t avail = static_cast<size_t>(w - r);
+        const size_t toRead = std::min(frames, avail);
+        if (toRead == 0) {
+            return 0;
+        }
+
+        const size_t startIdx = static_cast<size_t>(r & kMask);
+        const size_t firstPart = std::min(toRead, kCapacityFrames - startIdx);
+        const size_t secondPart = toRead - firstPart;
+
+        std::memcpy(dst, &buffer_[startIdx * kChannels], firstPart * kChannels * sizeof(float));
+        if (secondPart > 0) {
+            std::memcpy(dst + firstPart * kChannels, &buffer_[0], secondPart * kChannels * sizeof(float));
+        }
+
+        readPos_.store(r + toRead, std::memory_order_release);
+        return toRead;
     }
 
     /// Reset buffer indices. Only call when producer & consumer are quiescent (muted/paused).
@@ -116,7 +133,7 @@ public:
 private:
     alignas(64) std::atomic<uint64_t> writePos_{0};
     alignas(64) std::atomic<uint64_t> readPos_{0};
-    std::array<float, kCapacityFrames * kChannels> buffer_{};
+    alignas(64) std::array<float, kCapacityFrames * kChannels> buffer_{};
 };
 
 } // namespace pulsedsp

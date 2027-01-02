@@ -63,12 +63,12 @@ import dev.shelt33r.pulsedsp.ui.theme.rememberPulseLayoutConfig
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -189,33 +189,33 @@ fun RootScreen(
     var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var lrcEditorTrack by remember { mutableStateOf<Track?>(null) }
 
-    val tracks by library.tracks.collectAsState()
-    val currentTrack by playback.currentTrack.collectAsState()
-    val isPlaying by playback.isPlaying.collectAsState()
+    val tracks by library.tracks.collectAsStateWithLifecycle()
+    val currentTrack by playback.currentTrack.collectAsStateWithLifecycle()
+    val isPlaying by playback.isPlaying.collectAsStateWithLifecycle()
     // Held as State (not delegated) so only the MiniPlayer progress bar reads it, instead of
     // recomposing the entire RootScreen on every 250 ms / 1 s position tick.
-    val currentTimeState = playback.currentTimeSec.collectAsState()
-    val duration by playback.durationSec.collectAsState()
-    val customHomeTitle by uiPreferences.customHomeTitle.collectAsState()
-    val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsState()
-    val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsState()
-    val powerSavingMode by uiPreferences.powerSavingMode.collectAsState()
-    val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsState()
-    val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsState()
-    val playerBlurEnabled by uiPreferences.playerBlurEnabled.collectAsState()
-    val playlistOledMode by uiPreferences.playlistOledModeEnabled.collectAsState()
-    val playerBackdropDarkness by uiPreferences.playerBackdropDarkness.collectAsState()
-    val playerBlurIntensity by uiPreferences.playerBlurIntensity.collectAsState()
-    val layoutMode by uiPreferences.layoutMode.collectAsState()
+    val currentTimeState = playback.currentTimeSec.collectAsStateWithLifecycle()
+    val duration by playback.durationSec.collectAsStateWithLifecycle()
+    val customHomeTitle by uiPreferences.customHomeTitle.collectAsStateWithLifecycle()
+    val keepScreenOnPlayer by uiPreferences.keepScreenOnPlayer.collectAsStateWithLifecycle()
+    val keepScreenOnLyrics by uiPreferences.keepScreenOnLyrics.collectAsStateWithLifecycle()
+    val powerSavingMode by uiPreferences.powerSavingMode.collectAsStateWithLifecycle()
+    val lyricsOnlineLrclib by uiPreferences.lyricsOnlineLrclib.collectAsStateWithLifecycle()
+    val lyricsOnlineNetease by uiPreferences.lyricsOnlineNetease.collectAsStateWithLifecycle()
+    val playerBlurEnabled by uiPreferences.playerBlurEnabled.collectAsStateWithLifecycle()
+    val playlistOledMode by uiPreferences.playlistOledModeEnabled.collectAsStateWithLifecycle()
+    val playerBackdropDarkness by uiPreferences.playerBackdropDarkness.collectAsStateWithLifecycle()
+    val playerBlurIntensity by uiPreferences.playerBlurIntensity.collectAsStateWithLifecycle()
+    val layoutMode by uiPreferences.layoutMode.collectAsStateWithLifecycle()
     val layoutConfig = rememberPulseLayoutConfig(layoutMode, uiPreferences.detectedIsTablet)
-    val screenBlurEnabled by uiPreferences.screenBlurEnabled.collectAsState()
-    val screenBlurStyle by uiPreferences.screenBlurStyle.collectAsState()
+    val screenBlurEnabled by uiPreferences.screenBlurEnabled.collectAsStateWithLifecycle()
+    val screenBlurStyle by uiPreferences.screenBlurStyle.collectAsStateWithLifecycle()
     val oledMode = LocalOledMode.current
-    val artworkCornerRadiusDp by uiPreferences.artworkCornerRadiusDp.collectAsState()
-    val lyricsFontOption by uiPreferences.lyricsFontOption.collectAsState()
-    val lyricsFontSizeSp by uiPreferences.lyricsFontSizeSp.collectAsState()
-    val lyricsAlignment by uiPreferences.lyricsAlignment.collectAsState()
-    val importBannerMessage by library.importBannerMessage.collectAsState()
+    val artworkCornerRadiusDp by uiPreferences.artworkCornerRadiusDp.collectAsStateWithLifecycle()
+    val lyricsFontOption by uiPreferences.lyricsFontOption.collectAsStateWithLifecycle()
+    val lyricsFontSizeSp by uiPreferences.lyricsFontSizeSp.collectAsStateWithLifecycle()
+    val lyricsAlignment by uiPreferences.lyricsAlignment.collectAsStateWithLifecycle()
+    val importBannerMessage by library.importBannerMessage.collectAsStateWithLifecycle()
 
     LaunchedEffect(isPlayerOpen, lrcEditorTrack) {
         onHighFreqProgressChange(isPlayerOpen || lrcEditorTrack != null)
@@ -516,7 +516,7 @@ fun RootScreen(
                     enabled = swipeBackEnabled,
                     onBack = closeAlbum
                 ) {
-                    val albumsVersion by library.albumsVersion.collectAsState()
+                    val albumsVersion by library.albumsVersion.collectAsStateWithLifecycle()
                     val album = remember(route.albumKey, albumsVersion) {
                         library.albumGroup(route.albumKey, tracks)
                     }

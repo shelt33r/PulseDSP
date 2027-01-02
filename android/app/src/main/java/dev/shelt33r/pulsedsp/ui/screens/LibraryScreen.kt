@@ -40,11 +40,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,19 +91,19 @@ fun LibraryScreen(
 ) {
     val s = LocalStrings.current
     val lang = LocalAppLanguage.current
-    val tracks by library.tracks.collectAsState()
-    val folders by library.folders.collectAsState()
-    val scanProgress by library.scanProgress.collectAsState()
-    val sortOrder by library.sortOrder.collectAsState()
+    val tracks by library.tracks.collectAsStateWithLifecycle()
+    val folders by library.folders.collectAsStateWithLifecycle()
+    val scanProgress by library.scanProgress.collectAsStateWithLifecycle()
+    val sortOrder by library.sortOrder.collectAsStateWithLifecycle()
     val currentTrackIdFlow = remember(playback) {
         playback.currentTrack.map { it?.id }.distinctUntilChanged()
     }
-    val currentTrackId by currentTrackIdFlow.collectAsState(initial = playback.currentTrack.value?.id)
-    val isPlaying by playback.isPlaying.collectAsState()
+    val currentTrackId by currentTrackIdFlow.collectAsStateWithLifecycle(initialValue = playback.currentTrack.value?.id)
+    val isPlaying by playback.isPlaying.collectAsStateWithLifecycle()
     val favorites = remember(tracks) { library.favoriteTracks(tracks) }
-    val albumsVersion by library.albumsVersion.collectAsState()
+    val albumsVersion by library.albumsVersion.collectAsStateWithLifecycle()
     val albums = remember(albumsVersion) { library.albumGroups(tracks) }
-    val playlists by library.playlistManager.playlists.collectAsState()
+    val playlists by library.playlistManager.playlists.collectAsStateWithLifecycle()
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -116,7 +116,7 @@ fun LibraryScreen(
                 it.album.contains(q, ignoreCase = true) ||
                 it.fileName.contains(q, ignoreCase = true)
         }
-    }
+    }.let { list -> remember(list) { dev.shelt33r.pulsedsp.ui.components.ImmutableList(list) } }
 
     val screenBg = if (LocalScreenBackdropActive.current) Color.Transparent else PulseTheme.Background
     Column(
@@ -335,6 +335,7 @@ fun LibraryScreen(
                 contentType = { "track" }
             ) { track ->
                 val isActive = track.id == currentTrackId
+                val onEditLyrics = remember(track.id, onOpenLrcEditor) { { onOpenLrcEditor(track) } }
                 LibraryTrackRowItem(
                     library = library,
                     playback = playback,
@@ -342,7 +343,7 @@ fun LibraryScreen(
                     isActive = isActive,
                     isRowPlaying = isActive && isPlaying,
                     displayedTracks = displayedTracks,
-                    onEditLyrics = { onOpenLrcEditor(track) },
+                    onEditLyrics = onEditLyrics,
                     onOpenDSP = onOpenDSP
                 )
                 HorizontalDivider(
@@ -362,21 +363,25 @@ private fun LibraryTrackRowItem(
     track: Track,
     isActive: Boolean,
     isRowPlaying: Boolean,
-    displayedTracks: List<Track>,
+    displayedTracks: dev.shelt33r.pulsedsp.ui.components.ImmutableList<Track>,
     onEditLyrics: () -> Unit,
     onOpenDSP: () -> Unit
 ) {
+    val onTap = remember(track.id, displayedTracks) { { playback.playTrack(track, displayedTracks) } }
+    val onToggleFavorite = remember(track.id) { { library.toggleFavorite(track) } }
+    val onPlayNext = remember(track.id) { { playback.playNext(track) } }
+    val onAddToQueue = remember(track.id) { { playback.addToQueue(track) } }
     TrackRow(
         library = library,
         track = track,
         isActive = isActive,
         isPlaying = isRowPlaying,
-        onTap = { playback.playTrack(track, displayedTracks) },
-        onToggleFavorite = { library.toggleFavorite(track) },
+        onTap = onTap,
+        onToggleFavorite = onToggleFavorite,
         onEditLyrics = onEditLyrics,
         onOpenDSP = onOpenDSP,
-        onPlayNext = { playback.playNext(track) },
-        onAddToQueue = { playback.addToQueue(track) }
+        onPlayNext = onPlayNext,
+        onAddToQueue = onAddToQueue
     )
 }
 

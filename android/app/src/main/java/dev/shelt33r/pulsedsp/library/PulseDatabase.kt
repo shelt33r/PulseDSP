@@ -3,6 +3,7 @@ package dev.shelt33r.pulsedsp.library
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -86,6 +87,7 @@ data class TrackEntity(
     }
 }
 
+@Immutable
 @Entity(tableName = "music_folders")
 data class MusicFolderEntity(
     @PrimaryKey val treeUri: String,

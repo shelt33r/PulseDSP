@@ -28,9 +28,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +47,11 @@ import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.LocalScreenBackdropActive
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
 
+private val AlbumShapeSingle = RoundedCornerShape(16.dp)
+private val AlbumShapeTop = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+private val AlbumShapeBottom = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+private val AlbumShapeMiddle = RoundedCornerShape(0.dp)
+
 @Composable
 fun LibraryAlbumsScreen(
     library: LibraryManager,
@@ -55,7 +60,7 @@ fun LibraryAlbumsScreen(
     onOpenAlbum: (albumKey: String) -> Unit
 ) {
     val s = LocalStrings.current
-    val albumsVersion by library.albumsVersion.collectAsState()
+    val albumsVersion by library.albumsVersion.collectAsStateWithLifecycle()
     val albums = remember(albumsVersion) { library.albumGroups() }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
@@ -111,7 +116,7 @@ fun LibraryAlbumsScreen(
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             if (albums.isEmpty()) {
-                item(key = "empty_albums") {
+                item(key = "empty_albums", contentType = "empty") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -148,16 +153,18 @@ fun LibraryAlbumsScreen(
                     contentType = { _, _ -> "album" }
                 ) { index, album ->
                     val shape = when {
-                        albums.size == 1 -> RoundedCornerShape(16.dp)
-                        index == 0 -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-                        index == albums.lastIndex -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
-                        else -> RoundedCornerShape(0.dp)
+                        albums.size == 1 -> AlbumShapeSingle
+                        index == 0 -> AlbumShapeTop
+                        index == albums.lastIndex -> AlbumShapeBottom
+                        else -> AlbumShapeMiddle
                     }
                     val subtitleText = if (!album.artistDisplay.isNullOrBlank()) {
                         "${album.artistDisplay} • ${s.tracksCountShort(album.tracks.size)}"
                     } else {
                         s.tracksCountShort(album.tracks.size)
                     }
+                    val onAlbumClick = remember(album.id, onOpenAlbum) { { onOpenAlbum(album.id) } }
+                    val thumbSizePx = with(androidx.compose.ui.platform.LocalDensity.current) { 50.dp.roundToPx() }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -173,7 +180,7 @@ fun LibraryAlbumsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onOpenAlbum(album.id) }
+                                .clickable(onClick = onAlbumClick)
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -182,6 +189,7 @@ fun LibraryAlbumsScreen(
                                 track = album.coverTrack,
                                 cornerRadius = 8.dp,
                                 thumbnail = true,
+                                targetSizePx = thumbSizePx,
                                 modifier = Modifier.size(50.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))

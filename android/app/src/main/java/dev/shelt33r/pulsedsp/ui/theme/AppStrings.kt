@@ -1,8 +1,10 @@
 package dev.shelt33r.pulsedsp.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.shelt33r.pulsedsp.library.TrackSortOrder
 
+@Immutable
 data class PulseStrings(
     val isEnglish: Boolean,
     // Tabs & Common

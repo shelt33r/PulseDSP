@@ -33,11 +33,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +54,10 @@ import dev.shelt33r.pulsedsp.library.LibraryManager
 import dev.shelt33r.pulsedsp.library.Track
 import dev.shelt33r.pulsedsp.library.TrackSortOrder
 import dev.shelt33r.pulsedsp.ui.components.ArtworkImage
+import dev.shelt33r.pulsedsp.ui.components.ImmutableList
 import dev.shelt33r.pulsedsp.ui.components.StaticBlurredBackdrop
 import dev.shelt33r.pulsedsp.ui.components.TrackRow
+import dev.shelt33r.pulsedsp.ui.components.toImmutableList
 import dev.shelt33r.pulsedsp.ui.theme.LocalAppLanguage
 import dev.shelt33r.pulsedsp.ui.theme.LocalStrings
 import dev.shelt33r.pulsedsp.ui.theme.PulseTheme
@@ -79,12 +81,13 @@ fun TrackCollectionScreen(
 ) {
     val s = LocalStrings.current
     val lang = LocalAppLanguage.current
-    val sortOrder by library.sortOrder.collectAsState()
+    val sortOrder by library.sortOrder.collectAsStateWithLifecycle()
     val currentTrackIdFlow = remember(playback) {
         playback.currentTrack.map { it?.id }.distinctUntilChanged()
     }
-    val currentTrackId by currentTrackIdFlow.collectAsState(initial = playback.currentTrack.value?.id)
-    val isPlaying by playback.isPlaying.collectAsState()
+    val currentTrackId by currentTrackIdFlow.collectAsStateWithLifecycle(initialValue = playback.currentTrack.value?.id)
+    val isPlaying by playback.isPlaying.collectAsStateWithLifecycle()
+    val immutableTracks = remember(tracks) { tracks.toImmutableList() }
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val totalSec = remember(tracks) { tracks.sumOf { it.durationSec }.toInt() }
@@ -207,20 +210,21 @@ fun TrackCollectionScreen(
             }
 
             items(
-                items = tracks,
+                items = immutableTracks,
                 key = { it.id },
                 contentType = { "track" }
             ) { track ->
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                     val isActive = track.id == currentTrackId
+                    val onEditLyrics = remember(track.id, onOpenLrcEditor) { { onOpenLrcEditor(track) } }
                     CollectionTrackRowItem(
                         library = library,
                         playback = playback,
                         track = track,
                         isActive = isActive,
                         isRowPlaying = isActive && isPlaying,
-                        allTracks = tracks,
-                        onEditLyrics = { onOpenLrcEditor(track) },
+                        allTracks = immutableTracks,
+                        onEditLyrics = onEditLyrics,
                         onOpenDSP = onOpenDSP
                     )
                     HorizontalDivider(
@@ -304,17 +308,19 @@ private fun CollectionTrackRowItem(
     track: Track,
     isActive: Boolean,
     isRowPlaying: Boolean,
-    allTracks: List<Track>,
+    allTracks: ImmutableList<Track>,
     onEditLyrics: () -> Unit,
     onOpenDSP: () -> Unit
 ) {
+    val onTap = remember(track.id, allTracks) { { playback.playTrack(track, allTracks) } }
+    val onToggleFavorite = remember(track.id) { { library.toggleFavorite(track) } }
     TrackRow(
         library = library,
         track = track,
         isActive = isActive,
         isPlaying = isRowPlaying,
-        onTap = { playback.playTrack(track, allTracks) },
-        onToggleFavorite = { library.toggleFavorite(track) },
+        onTap = onTap,
+        onToggleFavorite = onToggleFavorite,
         onEditLyrics = onEditLyrics,
         onOpenDSP = onOpenDSP,
         onPlayNext = { playback.playNext(track) },

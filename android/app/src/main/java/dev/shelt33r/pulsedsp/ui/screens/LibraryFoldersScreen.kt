@@ -33,9 +33,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,8 +60,8 @@ fun LibraryFoldersScreen(
     onOpenFolderPicker: () -> Unit
 ) {
     val s = LocalStrings.current
-    val folders by library.folders.collectAsState()
-    val tracks by library.tracks.collectAsState()
+    val folders by library.folders.collectAsStateWithLifecycle()
+    val tracks by library.tracks.collectAsStateWithLifecycle()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val countsByTree = remember(tracks) {
@@ -86,7 +86,7 @@ fun LibraryFoldersScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (folders.isEmpty() && importedCount == 0) {
-                item(key = "empty_folders") {
+                item(key = "empty_folders", contentType = "empty") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -139,10 +139,16 @@ fun LibraryFoldersScreen(
                                 )
                             }
                             val count = countsByTree[folder.treeUri] ?: 0
+                            val onFolderClick = remember(folder.treeUri, folder.displayName, onOpenFolder) {
+                                { onOpenFolder(folder.treeUri, folder.displayName) }
+                            }
+                            val onRemoveClick = remember(folder.treeUri, library) {
+                                { library.removeMusicFolder(folder.treeUri) }
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onOpenFolder(folder.treeUri, folder.displayName) }
+                                    .clickable(onClick = onFolderClick)
                                     .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -169,7 +175,7 @@ fun LibraryFoldersScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { library.removeMusicFolder(folder.treeUri) },
+                                    onClick = onRemoveClick,
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(

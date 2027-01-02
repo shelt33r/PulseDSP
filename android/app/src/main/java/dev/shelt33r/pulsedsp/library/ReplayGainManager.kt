@@ -375,7 +375,11 @@ class ReplayGainManager(
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val outFmt = codec.outputFormat
                         if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                            sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                            val newSr = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                            if (newSr > 0 && newSr != sampleRate) {
+                                sampleRate = newSr
+                                engine.loudnessSetSampleRate(meterHandle, sampleRate.toDouble())
+                            }
                         }
                         if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                             channelCount = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
@@ -388,56 +392,68 @@ class ReplayGainManager(
                         if (info.size > 0 && channelCount > 0) {
                             val outBuf = codec.getOutputBuffer(outIdx)
                             if (outBuf != null) {
-                                outBuf.position(info.offset)
-                                outBuf.limit(info.offset + info.size)
-                                outBuf.order(ByteOrder.LITTLE_ENDIAN)
-
                                 val isFloat = pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT
-                                val sampleCount = info.size / (if (isFloat) 4 else 2)
-                                val frames = sampleCount / channelCount
-                                if (frames > 0) {
-                                    if (stereoScratch.size < frames * 2) {
-                                        stereoScratch = FloatArray(frames * 2)
-                                    }
-                                    if (isFloat) {
-                                        if (floatScratch.size < sampleCount) {
-                                            floatScratch = FloatArray(sampleCount)
+                                if (outBuf.isDirect) {
+                                    // Zero-copy fast path directly from MediaCodec's native DirectByteBuffer.
+                                    engine.loudnessProcessDirect(
+                                        meterHandle,
+                                        outBuf,
+                                        info.offset,
+                                        info.size,
+                                        channelCount,
+                                        isFloat
+                                    )
+                                } else {
+                                    outBuf.position(info.offset)
+                                    outBuf.limit(info.offset + info.size)
+                                    outBuf.order(ByteOrder.LITTLE_ENDIAN)
+
+                                    val sampleCount = info.size / (if (isFloat) 4 else 2)
+                                    val frames = sampleCount / channelCount
+                                    if (frames > 0) {
+                                        if (stereoScratch.size < frames * 2) {
+                                            stereoScratch = FloatArray(frames * 2)
                                         }
-                                        outBuf.asFloatBuffer().get(floatScratch, 0, sampleCount)
-                                        if (channelCount == 2) {
-                                            System.arraycopy(floatScratch, 0, stereoScratch, 0, frames * 2)
+                                        if (isFloat) {
+                                            if (floatScratch.size < sampleCount) {
+                                                floatScratch = FloatArray(sampleCount)
+                                            }
+                                            outBuf.asFloatBuffer().get(floatScratch, 0, sampleCount)
+                                            if (channelCount == 2) {
+                                                System.arraycopy(floatScratch, 0, stereoScratch, 0, frames * 2)
+                                            } else {
+                                                var srcIdx = 0
+                                                for (i in 0 until frames) {
+                                                    val l = floatScratch[srcIdx]
+                                                    val r = if (channelCount > 1) floatScratch[srcIdx + 1] else l
+                                                    stereoScratch[i * 2] = l
+                                                    stereoScratch[i * 2 + 1] = r
+                                                    srcIdx += channelCount
+                                                }
+                                            }
                                         } else {
-                                            var srcIdx = 0
-                                            for (i in 0 until frames) {
-                                                val l = floatScratch[srcIdx]
-                                                val r = if (channelCount > 1) floatScratch[srcIdx + 1] else l
-                                                stereoScratch[i * 2] = l
-                                                stereoScratch[i * 2 + 1] = r
-                                                srcIdx += channelCount
+                                            if (shortScratch.size < sampleCount) {
+                                                shortScratch = ShortArray(sampleCount)
+                                            }
+                                            outBuf.asShortBuffer().get(shortScratch, 0, sampleCount)
+                                            val scale = 1.0f / 32768.0f
+                                            if (channelCount == 2) {
+                                                for (i in 0 until frames * 2) {
+                                                    stereoScratch[i] = shortScratch[i] * scale
+                                                }
+                                            } else {
+                                                var srcIdx = 0
+                                                for (i in 0 until frames) {
+                                                    val l = shortScratch[srcIdx] * scale
+                                                    val r = if (channelCount > 1) shortScratch[srcIdx + 1] * scale else l
+                                                    stereoScratch[i * 2] = l
+                                                    stereoScratch[i * 2 + 1] = r
+                                                    srcIdx += channelCount
+                                                }
                                             }
                                         }
-                                    } else {
-                                        if (shortScratch.size < sampleCount) {
-                                            shortScratch = ShortArray(sampleCount)
-                                        }
-                                        outBuf.asShortBuffer().get(shortScratch, 0, sampleCount)
-                                        val scale = 1.0f / 32768.0f
-                                        if (channelCount == 2) {
-                                            for (i in 0 until frames * 2) {
-                                                stereoScratch[i] = shortScratch[i] * scale
-                                            }
-                                        } else {
-                                            var srcIdx = 0
-                                            for (i in 0 until frames) {
-                                                val l = shortScratch[srcIdx] * scale
-                                                val r = if (channelCount > 1) shortScratch[srcIdx + 1] * scale else l
-                                                stereoScratch[i * 2] = l
-                                                stereoScratch[i * 2 + 1] = r
-                                                srcIdx += channelCount
-                                            }
-                                        }
+                                        engine.loudnessProcess(meterHandle, stereoScratch, frames)
                                     }
-                                    engine.loudnessProcess(meterHandle, stereoScratch, frames)
                                 }
                             }
                         }

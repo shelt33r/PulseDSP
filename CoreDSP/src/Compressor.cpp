@@ -1,4 +1,5 @@
 #include "PulseDSP/Compressor.hpp"
+#include "PulseDSP/DenormalGuard.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -171,6 +172,8 @@ void Compressor::process(float* interleaved, size_t frames) noexcept {
     if (!interleaved || frames == 0) {
         return;
     }
+
+    ScopedNoDenormals noDenormals;
 
     const float thresh = params_.thresholdDb;
     const float ratio = params_.ratio;

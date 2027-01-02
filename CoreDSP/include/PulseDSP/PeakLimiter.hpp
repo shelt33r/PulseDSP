@@ -26,6 +26,9 @@ private:
 
     double sampleRate_{48000.0};
     bool enabled_{false};
+    bool mixInitialized_{false};
+    float smoothedMix_{0.0f};
+    float mixSmoothCoeff_{0.002971f}; // ~7 ms one-pole @ 48 kHz
 
     size_t lookaheadFrames_{120}; // ~2.5 ms @ 48 kHz
     size_t delayWriteIdx_{0};

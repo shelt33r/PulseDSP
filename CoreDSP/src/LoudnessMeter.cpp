@@ -1,6 +1,15 @@
 #include "PulseDSP/LoudnessMeter.hpp"
+#include "PulseDSP/DenormalGuard.hpp"
 #include <algorithm>
 #include <cmath>
+
+#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#include <emmintrin.h>
+#define PULSEDSP_LM_SSE2 1
+#elif defined(__aarch64__)
+#include <arm_neon.h>
+#define PULSEDSP_LM_NEON64 1
+#endif
 
 namespace pulsedsp {
 
@@ -91,25 +100,139 @@ void LoudnessMeter::reset() noexcept {
 void LoudnessMeter::process(const float* interleavedStereo, size_t frames) noexcept {
     if (!interleavedStereo || frames == 0) return;
 
-    for (size_t i = 0; i < frames; ++i) {
-        const float rawL = interleavedStereo[i * 2];
-        const float rawR = interleavedStereo[i * 2 + 1];
-        const float fL = std::isfinite(rawL) ? rawL : 0.0f;
-        const float fR = std::isfinite(rawR) ? rawR : 0.0f;
+    ScopedNoDenormals noDenormals;
 
-        const float absL = std::fabs(fL);
-        const float absR = std::fabs(fR);
-        if (absL > samplePeak_) samplePeak_ = absL;
-        if (absR > samplePeak_) samplePeak_ = absR;
+    float peak = samplePeak_;
+    size_t offset = 0;
 
-        double sL = 0.0, sR = 0.0;
-        double yL = 0.0, yR = 0.0;
-        shelf_.processSample(static_cast<double>(fL), static_cast<double>(fR), sL, sR);
-        highpass_.processSample(sL, sR, yL, yR);
+    while (offset < frames) {
+        const size_t remInHop = (hopSize_ > framesInHop_) ? (hopSize_ - framesInHop_) : hopSize_;
+        const size_t chunk = std::min(frames - offset, remInHop);
+        const float* ptr = interleavedStereo + offset * 2;
+        double energy = hopEnergyAccum_;
 
-        // Stereo channel weights: 1.0 for L and R -> sum of squared K-weighted samples.
-        hopEnergyAccum_ += yL * yL + yR * yR;
-        ++framesInHop_;
+#if defined(PULSEDSP_LM_SSE2)
+        const __m128d sb0 = _mm_set1_pd(shelf_.b0);
+        const __m128d sb1 = _mm_set1_pd(shelf_.b1);
+        const __m128d sb2 = _mm_set1_pd(shelf_.b2);
+        const __m128d sa1 = _mm_set1_pd(shelf_.a1);
+        const __m128d sa2 = _mm_set1_pd(shelf_.a2);
+        __m128d sz1 = _mm_set_pd(shelf_.z1R, shelf_.z1L);
+        __m128d sz2 = _mm_set_pd(shelf_.z2R, shelf_.z2L);
+
+        const __m128d hb0 = _mm_set1_pd(highpass_.b0);
+        const __m128d hb1 = _mm_set1_pd(highpass_.b1);
+        const __m128d hb2 = _mm_set1_pd(highpass_.b2);
+        const __m128d ha1 = _mm_set1_pd(highpass_.a1);
+        const __m128d ha2 = _mm_set1_pd(highpass_.a2);
+        __m128d hz1 = _mm_set_pd(highpass_.z1R, highpass_.z1L);
+        __m128d hz2 = _mm_set_pd(highpass_.z2R, highpass_.z2L);
+
+        __m128d acc = _mm_setzero_pd();
+
+        for (size_t i = 0; i < chunk; ++i) {
+            const float rawL = ptr[i * 2];
+            const float rawR = ptr[i * 2 + 1];
+            const float fL = std::isfinite(rawL) ? rawL : 0.0f;
+            const float fR = std::isfinite(rawR) ? rawR : 0.0f;
+
+            const float absL = std::fabs(fL);
+            const float absR = std::fabs(fR);
+            if (absL > peak) peak = absL;
+            if (absR > peak) peak = absR;
+
+            const __m128d x = _mm_set_pd(static_cast<double>(fR), static_cast<double>(fL));
+            const __m128d s = _mm_add_pd(_mm_mul_pd(sb0, x), sz1);
+            sz1 = _mm_add_pd(_mm_sub_pd(_mm_mul_pd(sb1, x), _mm_mul_pd(sa1, s)), sz2);
+            sz2 = _mm_sub_pd(_mm_mul_pd(sb2, x), _mm_mul_pd(sa2, s));
+
+            const __m128d y = _mm_add_pd(_mm_mul_pd(hb0, s), hz1);
+            hz1 = _mm_add_pd(_mm_sub_pd(_mm_mul_pd(hb1, s), _mm_mul_pd(ha1, y)), hz2);
+            hz2 = _mm_sub_pd(_mm_mul_pd(hb2, s), _mm_mul_pd(ha2, y));
+
+            acc = _mm_add_pd(acc, _mm_mul_pd(y, y));
+        }
+
+        alignas(16) double tmp[2];
+        _mm_store_pd(tmp, acc);
+        energy += tmp[0] + tmp[1];
+
+        _mm_store_pd(tmp, sz1); shelf_.z1L = tmp[0]; shelf_.z1R = tmp[1];
+        _mm_store_pd(tmp, sz2); shelf_.z2L = tmp[0]; shelf_.z2R = tmp[1];
+        _mm_store_pd(tmp, hz1); highpass_.z1L = tmp[0]; highpass_.z1R = tmp[1];
+        _mm_store_pd(tmp, hz2); highpass_.z2L = tmp[0]; highpass_.z2R = tmp[1];
+#elif defined(PULSEDSP_LM_NEON64)
+        const float64x2_t sb0 = vdupq_n_f64(shelf_.b0);
+        const float64x2_t sb1 = vdupq_n_f64(shelf_.b1);
+        const float64x2_t sb2 = vdupq_n_f64(shelf_.b2);
+        const float64x2_t sa1 = vdupq_n_f64(shelf_.a1);
+        const float64x2_t sa2 = vdupq_n_f64(shelf_.a2);
+        float64x2_t sz1 = {shelf_.z1L, shelf_.z1R};
+        float64x2_t sz2 = {shelf_.z2L, shelf_.z2R};
+
+        const float64x2_t hb0 = vdupq_n_f64(highpass_.b0);
+        const float64x2_t hb1 = vdupq_n_f64(highpass_.b1);
+        const float64x2_t hb2 = vdupq_n_f64(highpass_.b2);
+        const float64x2_t ha1 = vdupq_n_f64(highpass_.a1);
+        const float64x2_t ha2 = vdupq_n_f64(highpass_.a2);
+        float64x2_t hz1 = {highpass_.z1L, highpass_.z1R};
+        float64x2_t hz2 = {highpass_.z2L, highpass_.z2R};
+
+        float64x2_t acc = vdupq_n_f64(0.0);
+
+        for (size_t i = 0; i < chunk; ++i) {
+            const float rawL = ptr[i * 2];
+            const float rawR = ptr[i * 2 + 1];
+            const float fL = std::isfinite(rawL) ? rawL : 0.0f;
+            const float fR = std::isfinite(rawR) ? rawR : 0.0f;
+
+            const float absL = std::fabs(fL);
+            const float absR = std::fabs(fR);
+            if (absL > peak) peak = absL;
+            if (absR > peak) peak = absR;
+
+            const float64x2_t x = {static_cast<double>(fL), static_cast<double>(fR)};
+            const float64x2_t s = vmlaq_f64(sz1, sb0, x);
+            sz1 = vmlsq_f64(vmlaq_f64(sz2, sb1, x), sa1, s);
+            sz2 = vmlsq_f64(vmulq_f64(sb2, x), sa2, s);
+
+            const float64x2_t y = vmlaq_f64(hz1, hb0, s);
+            hz1 = vmlsq_f64(vmlaq_f64(hz2, hb1, s), ha1, y);
+            hz2 = vmlsq_f64(vmulq_f64(hb2, s), ha2, y);
+
+            acc = vmlaq_f64(acc, y, y);
+        }
+
+        energy += vgetq_lane_f64(acc, 0) + vgetq_lane_f64(acc, 1);
+
+        shelf_.z1L = vgetq_lane_f64(sz1, 0); shelf_.z1R = vgetq_lane_f64(sz1, 1);
+        shelf_.z2L = vgetq_lane_f64(sz2, 0); shelf_.z2R = vgetq_lane_f64(sz2, 1);
+        highpass_.z1L = vgetq_lane_f64(hz1, 0); highpass_.z1R = vgetq_lane_f64(hz1, 1);
+        highpass_.z2L = vgetq_lane_f64(hz2, 0); highpass_.z2R = vgetq_lane_f64(hz2, 1);
+#else
+        for (size_t i = 0; i < chunk; ++i) {
+            const float rawL = ptr[i * 2];
+            const float rawR = ptr[i * 2 + 1];
+            const float fL = std::isfinite(rawL) ? rawL : 0.0f;
+            const float fR = std::isfinite(rawR) ? rawR : 0.0f;
+
+            const float absL = std::fabs(fL);
+            const float absR = std::fabs(fR);
+            if (absL > peak) peak = absL;
+            if (absR > peak) peak = absR;
+
+            double sL = 0.0, sR = 0.0;
+            double yL = 0.0, yR = 0.0;
+            shelf_.processSample(static_cast<double>(fL), static_cast<double>(fR), sL, sR);
+            highpass_.processSample(sL, sR, yL, yR);
+
+            energy += yL * yL + yR * yR;
+        }
+#endif
+
+        hopEnergyAccum_ = energy;
+        framesInHop_ += chunk;
+        offset += chunk;
 
         if (framesInHop_ >= hopSize_) {
             const double subMean = hopEnergyAccum_ / static_cast<double>(hopSize_);
@@ -131,6 +254,8 @@ void LoudnessMeter::process(const float* interleavedStereo, size_t frames) noexc
             hopEnergyAccum_ = 0.0;
         }
     }
+
+    samplePeak_ = peak;
     shelf_.flushDenormals();
     highpass_.flushDenormals();
 }

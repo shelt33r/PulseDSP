@@ -3,16 +3,34 @@
 #include <cmath>
 #include <cstring>
 
+#if defined(__ARM_NEON) || defined(__aarch64__)
+#include <arm_neon.h>
+#define PULSEDSP_RS_NEON 1
+#elif defined(__SSE__) || defined(_M_X64)
+#include <emmintrin.h>
+#define PULSEDSP_RS_SSE 1
+#endif
+
 namespace pulsedsp {
 
 VarispeedResampler::VarispeedResampler() noexcept {
+    rateSmoothCoeff_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.007 * sampleRate_)));
     reset();
+}
+
+void VarispeedResampler::setSampleRate(double sampleRate) noexcept {
+    if (std::isfinite(sampleRate) && sampleRate > 8000.0 && std::fabs(sampleRate - sampleRate_) > 1.0) {
+        sampleRate_ = sampleRate;
+        rateSmoothCoeff_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.007 * sampleRate_)));
+    }
 }
 
 void VarispeedResampler::reset() noexcept {
     hist_.fill(0.0f);
     hasHistory_ = false;
     fracPos_ = 0.0;
+    smoothedRate_ = 1.0f;
+    rateInitialized_ = false;
 }
 
 float VarispeedResampler::hermite4(float xm1, float x0, float x1, float x2, float t) noexcept {
@@ -36,8 +54,14 @@ size_t VarispeedResampler::process(RingBuffer& ring,
     const float safeRate = std::isfinite(rate) ? rate : 1.0f;
     const float clampedRate = std::clamp(safeRate, kMinRate, kMaxRate);
 
-    // Zero-CPU Bypass at 1.00x: direct copy without interpolation math.
-    if (std::fabs(clampedRate - 1.0f) < 1e-5f) {
+    if (!rateInitialized_) {
+        smoothedRate_ = clampedRate;
+        rateInitialized_ = true;
+    }
+
+    // Zero-CPU Bypass at steady 1.00x: direct copy without interpolation math.
+    if (std::fabs(clampedRate - 1.0f) < 1e-5f && std::fabs(smoothedRate_ - 1.0f) < 1e-5f) {
+        smoothedRate_ = 1.0f;
         const size_t readFrames = ring.read(interleavedOut, outFrames);
         if (readFrames < outFrames) {
             std::memset(interleavedOut + readFrames * 2, 0, (outFrames - readFrames) * 2 * sizeof(float));
@@ -62,6 +86,8 @@ size_t VarispeedResampler::process(RingBuffer& ring,
 
     size_t outProduced = 0;
     size_t framesRemaining = outFrames;
+    const bool smoothingRate = std::fabs(clampedRate - smoothedRate_) > 1e-5f;
+    const float smoothC = rateSmoothCoeff_;
 
     while (framesRemaining > 0) {
         const size_t avail = ring.availableRead();
@@ -71,10 +97,10 @@ size_t VarispeedResampler::process(RingBuffer& ring,
         }
 
         const size_t chunkOut = std::min(framesRemaining, kMaxChunkFrames);
-        const double step = static_cast<double>(clampedRate);
+        const double maxStep = static_cast<double>(std::max(clampedRate, smoothedRate_));
 
         // Maximum source frames needed for this chunk (plus 4-frame interpolation window).
-        const size_t maxNeed = static_cast<size_t>(std::ceil(fracPos_ + static_cast<double>(chunkOut) * step)) + 4;
+        const size_t maxNeed = static_cast<size_t>(std::ceil(fracPos_ + static_cast<double>(chunkOut) * maxStep)) + 4;
         const size_t toPeek = std::min(avail, std::min(maxNeed, peekScratch_.size() / 2 - 4));
         if (toPeek == 0) {
             std::memset(interleavedOut + outProduced * 2, 0, framesRemaining * 2 * sizeof(float));
@@ -93,12 +119,22 @@ size_t VarispeedResampler::process(RingBuffer& ring,
             break;
         }
 
-        // In `peekScratch_`, index 4 corresponds to the first new frame in `ring` (pos = 0.0).
-        // For Hermite4 at base index `idx` (relative to ring start), we need:
-        // idx - 1, idx, idx + 1, idx + 2 => scratch indices (idx + 3), (idx + 4), (idx + 5), (idx + 6).
-        // Valid as long as idx + 2 < peeked, i.e., idx + 3 <= peeked.
         size_t chunkProduced = 0;
         double pos = fracPos_;
+        float curRate = smoothedRate_;
+        const double fixedStep = static_cast<double>(clampedRate);
+
+#if defined(PULSEDSP_RS_NEON)
+        const float32x2_t vHalf = vdup_n_f32(0.5f);
+        const float32x2_t vOneHalf = vdup_n_f32(1.5f);
+        const float32x2_t vTwo = vdup_n_f32(2.0f);
+        const float32x2_t vTwoHalf = vdup_n_f32(2.5f);
+#elif defined(PULSEDSP_RS_SSE)
+        const __m128 vHalf = _mm_set1_ps(0.5f);
+        const __m128 vOneHalf = _mm_set1_ps(1.5f);
+        const __m128 vTwo = _mm_set1_ps(2.0f);
+        const __m128 vTwoHalf = _mm_set1_ps(2.5f);
+#endif
 
         while (chunkProduced < chunkOut) {
             const int64_t idx = static_cast<int64_t>(std::floor(pos));
@@ -109,29 +145,55 @@ size_t VarispeedResampler::process(RingBuffer& ring,
             const float t = static_cast<float>(pos - static_cast<double>(idx));
             const size_t sIdx = static_cast<size_t>(idx + 4); // >= 3 when idx >= -1
 
-            const size_t iM1 = (sIdx - 1) * 2;
-            const size_t i0  = sIdx * 2;
-            const size_t iP1 = (sIdx + 1) * 2;
-            const size_t iP2 = (sIdx + 2) * 2;
+            const float* pM1 = peekScratch_.data() + (sIdx - 1) * 2;
+            const float* p0  = peekScratch_.data() + sIdx * 2;
+            const float* pP1 = peekScratch_.data() + (sIdx + 1) * 2;
+            const float* pP2 = peekScratch_.data() + (sIdx + 2) * 2;
+            float* outPtr = interleavedOut + (outProduced + chunkProduced) * 2;
 
-            const float outL = hermite4(peekScratch_[iM1], peekScratch_[i0], peekScratch_[iP1], peekScratch_[iP2], t);
-            const float outR = hermite4(peekScratch_[iM1 + 1], peekScratch_[i0 + 1], peekScratch_[iP1 + 1], peekScratch_[iP2 + 1], t);
+#if defined(PULSEDSP_RS_NEON)
+            const float32x2_t xm1 = vld1_f32(pM1);
+            const float32x2_t x0  = vld1_f32(p0);
+            const float32x2_t x1  = vld1_f32(pP1);
+            const float32x2_t x2  = vld1_f32(pP2);
+            const float32x2_t vt  = vdup_n_f32(t);
+            const float32x2_t c1 = vmul_f32(vHalf, vsub_f32(x1, xm1));
+            const float32x2_t c2 = vsub_f32(vmla_f32(vmls_f32(xm1, vTwoHalf, x0), vTwo, x1), vmul_f32(vHalf, x2));
+            const float32x2_t c3 = vmla_f32(vmul_f32(vHalf, vsub_f32(x2, xm1)), vOneHalf, vsub_f32(x0, x1));
+            const float32x2_t res = vmla_f32(x0, vmla_f32(c1, vmla_f32(c2, c3, vt), vt), vt);
+            vst1_f32(outPtr, res);
+#elif defined(PULSEDSP_RS_SSE)
+            const __m128 xm1 = _mm_castsi128_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(pM1)));
+            const __m128 x0  = _mm_castsi128_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(p0)));
+            const __m128 x1  = _mm_castsi128_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(pP1)));
+            const __m128 x2  = _mm_castsi128_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(pP2)));
+            const __m128 vt  = _mm_set1_ps(t);
+            const __m128 c1 = _mm_mul_ps(vHalf, _mm_sub_ps(x1, xm1));
+            const __m128 c2 = _mm_sub_ps(_mm_add_ps(_mm_sub_ps(xm1, _mm_mul_ps(vTwoHalf, x0)), _mm_mul_ps(vTwo, x1)), _mm_mul_ps(vHalf, x2));
+            const __m128 c3 = _mm_add_ps(_mm_mul_ps(vHalf, _mm_sub_ps(x2, xm1)), _mm_mul_ps(vOneHalf, _mm_sub_ps(x0, x1)));
+            const __m128 res = _mm_add_ps(_mm_mul_ps(_mm_add_ps(_mm_mul_ps(_mm_add_ps(_mm_mul_ps(c3, vt), c2), vt), c1), vt), x0);
+            _mm_storel_epi64(reinterpret_cast<__m128i*>(outPtr), _mm_castps_si128(res));
+#else
+            outPtr[0] = hermite4(pM1[0], p0[0], pP1[0], pP2[0], t);
+            outPtr[1] = hermite4(pM1[1], p0[1], pP1[1], pP2[1], t);
+#endif
 
-            const size_t outIdx = (outProduced + chunkProduced) * 2;
-            interleavedOut[outIdx] = outL;
-            interleavedOut[outIdx + 1] = outR;
-
-            pos += step;
+            if (smoothingRate) {
+                curRate += (clampedRate - curRate) * smoothC;
+                pos += static_cast<double>(curRate);
+            } else {
+                pos += fixedStep;
+            }
             ++chunkProduced;
         }
+
+        smoothedRate_ = smoothingRate ? curRate : clampedRate;
 
         // Consume integer frames from the ring buffer.
         const int64_t wholeConsumed = std::max<int64_t>(0, static_cast<int64_t>(std::floor(pos)));
         const size_t consumed = std::min(static_cast<size_t>(wholeConsumed), peeked);
 
         if (consumed > 0) {
-            // Update 4-frame history tail from the last 4 frames before the new ring read position.
-            // In peekScratch_, the new ring read position is at frame index (4 + consumed).
             const size_t histStartFrame = 4 + consumed - 4; // == consumed
             std::memcpy(hist_.data(), peekScratch_.data() + histStartFrame * 2, 4 * 2 * sizeof(float));
             ring.discard(consumed);
